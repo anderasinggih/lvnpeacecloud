@@ -47,12 +47,18 @@ export function useUploadManager({
   const runResumableJob = useCallback(
     async (rec: PersistedUpload, blob: Blob, initialStatus: 'uploading' | 'resuming') => {
       const initPct = rec.size > 0 ? Math.round((rec.offset / rec.size) * 100) : 0;
+      const startedAt = Date.now();
+      const startOffset = rec.offset;
+      let lastPersistAt = 0;
+
       setUploadJobs((prev) => {
         const exists = prev.some((j) => j.id === rec.id);
         const entry: UploadJob = {
           id: rec.id,
           name: rec.displayName,
           progress: initPct,
+          uploadedBytes: rec.offset,
+          totalBytes: rec.size,
           status: initialStatus,
           uploadId: rec.uploadId || undefined,
         };
@@ -74,21 +80,39 @@ export function useUploadManager({
           },
           onProgress: (pct, uploadedBytes) => {
             rec.offset = uploadedBytes;
-            void updatePendingUpload(rec.id, { offset: uploadedBytes });
+            const now = Date.now();
+            // Throttle IndexedDB offset writes to once/sec while keeping UI progress instant
+            if (now - lastPersistAt > 1000 || pct >= 100) {
+              lastPersistAt = now;
+              void updatePendingUpload(rec.id, { offset: uploadedBytes });
+            }
+            const elapsedSec = Math.max(0.2, (now - startedAt) / 1000);
+            const deltaBytes = Math.max(0, uploadedBytes - startOffset);
+            const speedBps = deltaBytes > 0 ? Math.round(deltaBytes / elapsedSec) : undefined;
             setUploadJobs((prev) =>
-              prev.map((j) => (j.id === rec.id ? { ...j, progress: pct, status: 'uploading' } : j))
+              prev.map((j) =>
+                j.id === rec.id
+                  ? { ...j, progress: pct, uploadedBytes, totalBytes: rec.size, speedBps, status: 'uploading' }
+                  : j
+              )
             );
           },
         });
         await deletePendingUpload(rec.id);
         pausedUploadsRef.current.delete(rec.id);
-        setUploadJobs((prev) => prev.map((j) => (j.id === rec.id ? { ...j, progress: 100, status: 'done' } : j)));
+        setUploadJobs((prev) =>
+          prev.map((j) =>
+            j.id === rec.id
+              ? { ...j, progress: 100, uploadedBytes: rec.size, totalBytes: rec.size, speedBps: undefined, status: 'done' }
+              : j
+          )
+        );
         onRefresh();
         return true;
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Upload failed';
         setUploadJobs((prev) =>
-          prev.map((j) => (j.id === rec.id ? { ...j, status: 'error', error: msg } : j))
+          prev.map((j) => (j.id === rec.id ? { ...j, status: 'error', speedBps: undefined, error: msg } : j))
         );
         return false;
       }
@@ -118,6 +142,8 @@ export function useUploadManager({
               id: rec.id,
               name: rec.displayName,
               progress: pct,
+              uploadedBytes: rec.offset,
+              totalBytes: rec.size,
               status: 'paused',
               uploadId: rec.uploadId || undefined,
             },
@@ -163,7 +189,15 @@ export function useUploadManager({
         } catch (err) {
           const msg = err instanceof Error ? err.message : 'Upload failed';
           setUploadJobs((prev) => [
-            { id: jobId, name: displayName, progress: 0, status: 'error', error: msg },
+            {
+              id: jobId,
+              name: displayName,
+              progress: 0,
+              uploadedBytes: 0,
+              totalBytes: item.file.size,
+              status: 'error',
+              error: msg,
+            },
             ...prev.filter((j) => j.id !== jobId),
           ]);
         }

@@ -220,6 +220,14 @@ export function ContextMenu({
                 <FolderOpen size={14} />
                 <span>Open</span>
               </button>
+              <a
+                href={api.downloadUrl(accountId, f.id)}
+                onClick={onClose}
+                className={itemCls}
+              >
+                <Download size={14} />
+                <span>Download (.zip)</span>
+              </a>
               <button type="button" className={itemCls} onClick={() => run(() => onShare(f))}>
                 <Link2 size={14} />
                 <span>Share Link</span>

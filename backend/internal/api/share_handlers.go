@@ -302,7 +302,7 @@ func (s *Server) servePublicShare(w http.ResponseWriter, r *http.Request, asAtta
 	// Downloading a shared folder (no specific fileId) streams a live .zip directly to the client!
 	if link.IsFolder && targetID == link.FileID && asAttachment {
 		_ = s.db.IncrementShareDownload(r.Context(), link.ID)
-		s.streamPublicFolderZip(w, r, link.AccountID, link.FileID, link.FileName)
+		s.streamFolderZip(w, r, link.AccountID, link.FileID, link.FileName, false)
 		return
 	}
 
@@ -312,10 +312,10 @@ func (s *Server) servePublicShare(w http.ResponseWriter, r *http.Request, asAtta
 	s.streamFileDirect(w, r, link.AccountID, targetID, asAttachment)
 }
 
-func (s *Server) streamPublicFolderZip(w http.ResponseWriter, r *http.Request, accountID int64, folderID, folderName string) {
+func (s *Server) streamFolderZip(w http.ResponseWriter, r *http.Request, accountID int64, folderID, folderName string, includeProtected bool) {
 	zipName := strings.TrimSpace(folderName)
 	if zipName == "" {
-		zipName = "Shared-Folder"
+		zipName = "Folder"
 	}
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.zip"`, strings.ReplaceAll(zipName, `"`, "")))
@@ -328,7 +328,20 @@ func (s *Server) streamPublicFolderZip(w http.ResponseWriter, r *http.Request, a
 		if depth > 12 {
 			return
 		}
-		children, err := s.db.ListPublicFolderChildren(ctx, accountID, currFolderID)
+		var (
+			children []model.FileRecord
+			err      error
+		)
+		if includeProtected {
+			children, err = s.db.ListFiles(ctx, db.ListFilesParams{
+				AccountID:        accountID,
+				ParentID:         currFolderID,
+				Section:          "drive",
+				IncludeProtected: true,
+			})
+		} else {
+			children, err = s.db.ListPublicFolderChildren(ctx, accountID, currFolderID)
+		}
 		if err != nil {
 			return
 		}

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"strings"
 
@@ -24,6 +25,7 @@ func (s *Server) handleUploadInit(w http.ResponseWriter, r *http.Request) {
 	}
 	uploadID, err := s.provider.InitUpload(r.Context(), accountID, req)
 	if err != nil {
+		log.Printf("[upload] init error (%s): %v", req.Name, err)
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
@@ -34,6 +36,7 @@ func (s *Server) handleUploadStatus(w http.ResponseWriter, r *http.Request) {
 	uploadID := r.PathValue("uploadId")
 	status, err := s.provider.QueryUploadStatus(r.Context(), uploadID)
 	if err != nil {
+		log.Printf("[upload] status error (%s): %v", uploadID, err)
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
@@ -44,6 +47,7 @@ func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 	uploadID := r.PathValue("uploadId")
 	res, err := s.provider.UploadChunk(r.Context(), uploadID, r.Header.Get("Content-Range"), r.Body, r.ContentLength)
 	if err != nil {
+		log.Printf("[upload] chunk error (%s): %v", uploadID, err)
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}

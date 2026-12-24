@@ -47,6 +47,56 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+function uploadChunkXHR<T>(
+  url: string,
+  body: ArrayBuffer,
+  contentRange: string,
+  onUploadProgress?: (loaded: number) => void
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', url, true);
+    xhr.withCredentials = true;
+    xhr.timeout = 180_000;
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    if (contentRange) {
+      xhr.setRequestHeader('Content-Range', contentRange);
+    }
+
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && onUploadProgress) {
+        onUploadProgress(e.loaded);
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText) as T);
+        } catch {
+          reject(new Error('Invalid upload response'));
+        }
+        return;
+      }
+      let msg = `Upload failed (${xhr.status})`;
+      let reason: string | undefined;
+      try {
+        const data = JSON.parse(xhr.responseText);
+        if (data?.error) msg = data.error;
+        if (data?.reason) reason = data.reason;
+      } catch {
+        // keep status message
+      }
+      reject(new ApiError(msg, xhr.status, reason));
+    };
+
+    xhr.onerror = () => reject(new Error('Connection interrupted'));
+    xhr.ontimeout = () => reject(new Error('Upload timed out'));
+    xhr.onabort = () => reject(new Error('Upload cancelled'));
+    xhr.send(body);
+  });
+}
+
 function withAccount(accountId: number | null, extra?: Record<string, string>) {
   const headers: Record<string, string> = { ...(extra || {}) };
   if (accountId) headers['X-Account-ID'] = String(accountId);
@@ -283,9 +333,10 @@ export const api = {
     }
 
     if (total === 0) {
-      const res = await request<{ completed: boolean; file?: FileRecord }>(
+      const res = await uploadChunkXHR<{ completed: boolean; file?: FileRecord }>(
         `/api/uploads/${encodeURIComponent(uploadId)}/chunk`,
-        { method: 'PUT', body: new Blob([]) }
+        new ArrayBuffer(0),
+        ''
       );
       onProgress(100, 0);
       return res.file || null;
@@ -297,6 +348,12 @@ export const api = {
     while (offset < total) {
       const end = Math.min(offset + CHUNK, total);
       const slice = file.slice(offset, end);
+      let chunkBuf: ArrayBuffer;
+      try {
+        chunkBuf = await slice.arrayBuffer();
+      } catch {
+        throw new Error('Could not read file — drag & drop folders instead of pasting');
+      }
       const contentRange = `bytes ${offset}-${end - 1}/${total}`;
 
       let chunkRes: { completed: boolean; uploadedBytes?: number; file?: FileRecord } | null = null;
@@ -304,12 +361,15 @@ export const api = {
 
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
-          chunkRes = await request<{ completed: boolean; uploadedBytes?: number; file?: FileRecord }>(
+          chunkRes = await uploadChunkXHR<{ completed: boolean; uploadedBytes?: number; file?: FileRecord }>(
             `/api/uploads/${encodeURIComponent(uploadId)}/chunk`,
-            {
-              method: 'PUT',
-              headers: { 'Content-Range': contentRange },
-              body: slice,
+            chunkBuf,
+            contentRange,
+            (loaded) => {
+              // Report smooth real-time byte progress (hold 1 byte shy of chunk end until Drive confirms)
+              const liveBytes = Math.min(offset + loaded, Math.max(offset, end - 1));
+              const pct = Math.min(99, Math.round((liveBytes / total) * 100));
+              onProgress(pct, liveBytes);
             }
           );
           lastErr = null;

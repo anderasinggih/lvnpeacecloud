@@ -572,20 +572,25 @@ func (p *Provider) UploadChunk(ctx context.Context, uploadID, contentRange strin
 		return nil, err
 	}
 
+	// Buffer the <= 4 MiB chunk in memory so Go always sends an exact Content-Length
+	// (even behind chunked dev/nginx proxies) and populates GetBody for safe HTTP/2 retries.
+	data, err := io.ReadAll(body)
+	if err != nil {
+		return nil, fmt.Errorf("read upload chunk: %w", err)
+	}
+
 	client, err := p.oauth.HTTPClientForAccount(ctx, sess.AccountID)
 	if err != nil {
 		return nil, err
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPut, sess.UploadURL, body)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPut, sess.UploadURL, bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
 	if contentRange != "" {
 		httpReq.Header.Set("Content-Range", contentRange)
 	}
-	if contentLength >= 0 {
-		httpReq.ContentLength = contentLength
-	}
+	httpReq.ContentLength = int64(len(data))
 
 	resp, err := client.Do(httpReq)
 	if err != nil {

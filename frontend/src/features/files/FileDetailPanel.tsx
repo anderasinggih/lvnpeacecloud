@@ -359,14 +359,21 @@ export function FileDetailContent({
                     Share
                   </button>
                 </div>
-                <div className="grid grid-cols-2 gap-2 sm:gap-1.5">
+                <div className="grid grid-cols-3 gap-2 sm:gap-1.5">
+                  <a
+                    href={api.downloadUrl(accountId, file.id)}
+                    style={{ background: 'var(--surface)', color: 'var(--ink)' }}
+                    className="h-10 sm:h-8 px-2 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-medium whitespace-nowrap flex items-center justify-center hover:opacity-85"
+                  >
+                    Save .zip
+                  </a>
                   <button
                     type="button"
                     onClick={() => onCompress(file)}
                     style={{ background: 'var(--card)', color: 'var(--ink)' }}
-                    className="h-10 sm:h-8 px-3 rounded-xl sm:rounded-lg b-all text-xs sm:text-[11px] font-medium whitespace-nowrap cursor-pointer"
+                    className="h-10 sm:h-8 px-2 rounded-xl sm:rounded-lg b-all text-xs sm:text-[11px] font-medium whitespace-nowrap cursor-pointer"
                   >
-                    Compress
+                    Zip
                   </button>
                   <button
                     type="button"
@@ -376,10 +383,10 @@ export function FileDetailContent({
                         ? { background: 'var(--primary-soft)', color: 'var(--primary)' }
                         : { background: 'var(--surface)', color: 'var(--ink)' }
                     }
-                    className="h-10 sm:h-8 px-3 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-85"
+                    className="h-10 sm:h-8 px-2 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-medium whitespace-nowrap inline-flex items-center justify-center gap-1 cursor-pointer hover:opacity-85"
                   >
                     {file.protected ? <LockOpen size={12} /> : <Lock size={12} />}
-                    <span>{file.protected ? 'Unprotect' : 'Protect'}</span>
+                    <span>{file.protected ? 'Unlock' : 'Lock'}</span>
                   </button>
                 </div>
               </>

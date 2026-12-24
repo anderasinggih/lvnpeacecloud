@@ -438,6 +438,14 @@ func (s *Server) streamFileDirect(w http.ResponseWriter, r *http.Request, accoun
 		writeError(w, http.StatusNotFound, "file not found")
 		return
 	}
+	if meta.IsFolder {
+		if !asAttachment {
+			writeError(w, http.StatusBadRequest, "cannot stream a folder")
+			return
+		}
+		s.streamFolderZip(w, r, accountID, meta.ID, meta.Name, s.auth.Sessions().VerifyVaultUnlock(r))
+		return
+	}
 	stream, err := s.provider.StreamFile(r.Context(), accountID, fileID, r.Header.Get("Range"))
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
