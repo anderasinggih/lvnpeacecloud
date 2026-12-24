@@ -10,16 +10,29 @@ export function formatBytes(bytes: number): string {
   return `${val >= 10 || i === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[i]}`;
 }
 
-export function formatEta(remainingBytes: number, speedBps?: number): string {
-  if (!speedBps || speedBps <= 0 || remainingBytes <= 0) return '';
-  const secs = Math.ceil(remainingBytes / speedBps);
-  if (secs < 60) return `${secs}s`;
-  const mins = Math.floor(secs / 60);
-  const remSecs = secs % 60;
+export function formatEtaSeconds(secs?: number | null): string {
+  if (!secs || !Number.isFinite(secs) || secs <= 0) return '';
+  // Finder-style step rounding so ETA counts down calmly instead of jittering every second
+  let rounded = Math.ceil(secs);
+  if (rounded >= 600) {
+    rounded = Math.round(rounded / 60) * 60;
+  } else if (rounded >= 60) {
+    rounded = Math.round(rounded / 10) * 10;
+  } else if (rounded >= 10) {
+    rounded = Math.round(rounded / 5) * 5;
+  }
+  if (rounded < 60) return `${Math.max(1, rounded)}s`;
+  const mins = Math.floor(rounded / 60);
+  const remSecs = rounded % 60;
   if (mins < 60) return remSecs > 0 ? `${mins}m ${remSecs}s` : `${mins}m`;
   const hrs = Math.floor(mins / 60);
   const remMins = mins % 60;
   return remMins > 0 ? `${hrs}h ${remMins}m` : `${hrs}h`;
+}
+
+export function formatEta(remainingBytes: number, speedBps?: number): string {
+  if (!speedBps || speedBps <= 0 || remainingBytes <= 0) return '';
+  return formatEtaSeconds(remainingBytes / speedBps);
 }
 
 export function formatDate(iso?: string | null): string {

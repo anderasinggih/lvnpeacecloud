@@ -811,6 +811,7 @@ function AuthenticatedApp() {
   // Unified chunked upload queue + live download transfer manager
   const {
     transfers,
+    batchProgress,
     pendingBadgeCount,
     draggingExternal,
     pendingConflict,
@@ -1485,6 +1486,7 @@ function AuthenticatedApp() {
                   {section === 'transfers' && !trimmedSearch ? (
                     <TransfersView
                       transfers={transfers}
+                      batchProgress={batchProgress}
                       onCancel={(id) => void cancelTransfer(id)}
                       onResumePaused={resumePausedJob}
                       onRetry={(id) => void retryUpload(id)}
@@ -2135,6 +2137,7 @@ function AuthenticatedApp() {
 
       <TransferMiniPill
         transfers={transfers}
+        batchProgress={batchProgress}
         hidden={section === 'transfers'}
         onOpenTransfers={() => handleSelectSection('transfers')}
         onCancel={(id) => void cancelTransfer(id)}

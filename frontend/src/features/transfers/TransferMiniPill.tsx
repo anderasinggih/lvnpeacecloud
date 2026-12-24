@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -10,11 +10,13 @@ import {
   RotateCw,
   X,
 } from 'lucide-react';
-import { formatBytes, formatEta } from '../../lib/format';
+import type { BatchProgress } from '../../hooks/useTransferManager';
+import { formatBytes, formatEta, formatEtaSeconds } from '../../lib/format';
 import type { TransferItem } from '../../lib/types';
 
 interface TransferMiniPillProps {
   transfers: TransferItem[];
+  batchProgress: BatchProgress | null;
   hidden: boolean;
   onOpenTransfers: () => void;
   onCancel: (id: string) => void;
@@ -27,28 +29,19 @@ interface TransferMiniPillProps {
  */
 export function TransferMiniPill({
   transfers,
+  batchProgress,
   hidden,
   onOpenTransfers,
   onCancel,
   onResumePaused,
 }: TransferMiniPillProps) {
   const [expanded, setExpanded] = useState(false);
-  const lastSpeedRef = useRef<number>(0);
 
   const activeItems = transfers.filter((t) => t.status === 'active' || t.status === 'resuming');
   const waitingItems = transfers.filter((t) => t.status === 'waiting');
   const pausedItems = transfers.filter((t) => t.status === 'paused');
   const liveItems = [...activeItems, ...waitingItems, ...pausedItems];
   const hasLive = liveItems.length > 0;
-
-  // Smooth combined speed across concurrent workers so ETA doesn't flicker between small files
-  const liveSpeedSum = activeItems.reduce((acc, t) => acc + (t.speedBps || 0), 0);
-  if (liveSpeedSum > 0) {
-    lastSpeedRef.current = liveSpeedSum;
-  } else if (!hasLive) {
-    lastSpeedRef.current = 0;
-  }
-  const effectiveSpeed = liveSpeedSum > 0 ? liveSpeedSum : activeItems.length > 0 ? lastSpeedRef.current : 0;
 
   useEffect(() => {
     if (!hasLive || hidden) setExpanded(false);
@@ -67,15 +60,18 @@ export function TransferMiniPill({
 
   const primary = activeItems[0] || pausedItems[0] || waitingItems[0];
   const queueItems = [...activeItems, ...waitingItems];
-  const totalBatchBytes = queueItems.reduce((acc, t) => acc + (t.totalBytes || 0), 0);
-  const transferredBatchBytes = queueItems.reduce(
-    (acc, t) => acc + Math.min(t.transferredBytes || 0, t.totalBytes || t.transferredBytes || 0),
-    0
-  );
-  const remainingBatchBytes = Math.max(0, totalBatchBytes - transferredBatchBytes);
+  const totalBatchBytes =
+    batchProgress?.totalBytes ?? queueItems.reduce((acc, t) => acc + (t.totalBytes || 0), 0);
+  const transferredBatchBytes =
+    batchProgress?.transferredBytes ??
+    queueItems.reduce(
+      (acc, t) => acc + Math.min(t.transferredBytes || 0, t.totalBytes || t.transferredBytes || 0),
+      0
+    );
+  const effectiveSpeed = batchProgress?.speedBps ?? 0;
   const overallPct =
     totalBatchBytes > 0 ? Math.min(99, Math.round((transferredBatchBytes / totalBatchBytes) * 100)) : 0;
-  const batchEta = activeItems.length > 0 ? formatEta(remainingBatchBytes, effectiveSpeed) : '';
+  const batchEta = formatEtaSeconds(batchProgress?.etaSeconds);
 
   const uploadingCount = liveItems.filter((t) => t.direction === 'upload').length;
   const downloadingCount = liveItems.filter((t) => t.direction === 'download').length;

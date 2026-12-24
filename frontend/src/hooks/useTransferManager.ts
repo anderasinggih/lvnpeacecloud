@@ -47,6 +47,13 @@ export interface PendingUploadConflict {
   conflicts: UploadConflict[];
 }
 
+export interface BatchProgress {
+  transferredBytes: number;
+  totalBytes: number;
+  speedBps: number;
+  etaSeconds: number | null;
+}
+
 interface PendingUploadEntry {
   id: string;
   accountId: number;
@@ -112,11 +119,15 @@ export function useTransferManager({
   onToast,
 }: UseTransferManagerArgs) {
   const [transfers, setTransfers] = useState<TransferItem[]>([]);
+  const [batchProgress, setBatchProgress] = useState<BatchProgress | null>(null);
   const [draggingExternal, setDraggingExternal] = useState(false);
   const [pendingConflict, setPendingConflict] = useState<PendingUploadConflict | null>(null);
 
   const accountIdRef = useRef(accountId);
   accountIdRef.current = accountId;
+  const transfersRef = useRef<TransferItem[]>(transfers);
+  transfersRef.current = transfers;
+  const batchCompletedBytesRef = useRef(0);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
@@ -195,6 +206,7 @@ export function useTransferManager({
       const startedAt = Date.now();
       const startOffset = rec.offset;
       let lastPersistAt = 0;
+      let smoothSpeed = 0;
 
       const ac = new AbortController();
       controllersRef.current.set(rec.id, ac);
@@ -238,9 +250,13 @@ export function useTransferManager({
                 updatePendingUpload(rec.id, { offset: uploadedBytes })
               );
             }
-            const elapsedSec = Math.max(0.2, (now - startedAt) / 1000);
+            const elapsedSec = Math.max(0.4, (now - startedAt) / 1000);
             const deltaBytes = Math.max(0, uploadedBytes - startOffset);
-            const speedBps = deltaBytes > 0 ? Math.round(deltaBytes / elapsedSec) : undefined;
+            const avgBps = deltaBytes > 0 ? deltaBytes / elapsedSec : 0;
+            if (avgBps > 0) {
+              smoothSpeed = smoothSpeed > 0 ? 0.75 * smoothSpeed + 0.25 * avgBps : avgBps;
+            }
+            const speedBps = smoothSpeed > 0 ? Math.round(smoothSpeed) : undefined;
             patchTransfer(rec.id, {
               progress: pct,
               transferredBytes: uploadedBytes,
@@ -257,6 +273,7 @@ export function useTransferManager({
         void (savePromise || Promise.resolve()).then(() => deletePendingUpload(rec.id));
         pausedUploadsRef.current.delete(rec.id);
         failedUploadsRef.current.delete(rec.id);
+        batchCompletedBytesRef.current += rec.size;
         patchTransfer(
           rec.id,
           {
@@ -1099,9 +1116,80 @@ export function useTransferManager({
   const pausedCount = transfers.filter((t) => t.status === 'paused').length;
   const failedCount = transfers.filter((t) => t.status === 'error').length;
   const pendingBadgeCount = activeCount + waitingCount + pausedCount;
+  const hasRunningQueue = activeCount + waitingCount > 0;
+
+  // Steady 1s batch meter using cumulative average + EMA so ETA never jitters across 6 parallel workers
+  useEffect(() => {
+    if (!hasRunningQueue) {
+      batchCompletedBytesRef.current = 0;
+      setBatchProgress(null);
+      return;
+    }
+
+    const startedAt = Date.now();
+    let lastSampleAt = startedAt;
+    let lastSampleBytes = batchCompletedBytesRef.current;
+    let emaSpeedBps = 0;
+
+    const sample = () => {
+      const curr = transfersRef.current;
+      const live = curr.filter(
+        (t) => t.status === 'active' || t.status === 'resuming' || t.status === 'waiting'
+      );
+      if (live.length === 0) return;
+
+      const completed = batchCompletedBytesRef.current;
+      const activeTransferred = live.reduce(
+        (acc, t) =>
+          acc +
+          (t.status === 'waiting'
+            ? 0
+            : Math.min(t.transferredBytes || 0, t.totalBytes || t.transferredBytes || 0)),
+        0
+      );
+      const totalTransferred = completed + activeTransferred;
+      const totalBytes = completed + live.reduce((acc, t) => acc + (t.totalBytes || 0), 0);
+      const remainingBytes = Math.max(0, totalBytes - totalTransferred);
+
+      const now = Date.now();
+      const elapsedSec = Math.max(0.5, (now - startedAt) / 1000);
+      const cumulativeBps = totalTransferred > 0 ? totalTransferred / elapsedSec : 0;
+      const dtSec = Math.max(0.25, (now - lastSampleAt) / 1000);
+      const windowBps = Math.max(0, (totalTransferred - lastSampleBytes) / dtSec);
+
+      if (totalTransferred > 0) {
+        if (elapsedSec < 4 || emaSpeedBps === 0) {
+          emaSpeedBps = cumulativeBps;
+        } else {
+          // Heavily weighted toward steady average + gentle adaptation to recent speed
+          emaSpeedBps = 0.7 * emaSpeedBps + 0.2 * cumulativeBps + 0.1 * windowBps;
+        }
+      }
+
+      lastSampleAt = now;
+      lastSampleBytes = totalTransferred;
+
+      const etaSeconds =
+        elapsedSec >= 1.5 && emaSpeedBps > 0 && remainingBytes > 0
+          ? Math.ceil(remainingBytes / emaSpeedBps)
+          : null;
+
+      setBatchProgress({
+        transferredBytes: totalTransferred,
+        totalBytes,
+        speedBps: Math.round(emaSpeedBps),
+        etaSeconds,
+      });
+    };
+
+    sample();
+    const timer = window.setInterval(sample, 1000);
+    return () => window.clearInterval(timer);
+  }, [hasRunningQueue]);
 
   return {
     transfers,
+    batchProgress,
     activeCount,
     waitingCount,
     pausedCount,

@@ -11,11 +11,13 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { formatBytes, formatDate, formatEta } from '../../lib/format';
+import type { BatchProgress } from '../../hooks/useTransferManager';
+import { formatBytes, formatDate, formatEta, formatEtaSeconds } from '../../lib/format';
 import type { TransferItem } from '../../lib/types';
 
 interface TransfersViewProps {
   transfers: TransferItem[];
+  batchProgress: BatchProgress | null;
   onCancel: (id: string) => void;
   onResumePaused: (id: string) => void;
   onRetry: (id: string) => void;
@@ -195,6 +197,7 @@ function TransferRow({
 
 export function TransfersView({
   transfers,
+  batchProgress,
   onCancel,
   onResumePaused,
   onRetry,
@@ -225,14 +228,16 @@ export function TransfersView({
   const splitDesktop = hasLiveColumn && hasLogColumn;
 
   const queueItems = [...active, ...waiting];
-  const combinedSpeed = active.reduce((acc, t) => acc + (t.speedBps || 0), 0);
-  const totalBatchBytes = queueItems.reduce((acc, t) => acc + (t.totalBytes || 0), 0);
-  const transferredBatchBytes = queueItems.reduce(
-    (acc, t) => acc + Math.min(t.transferredBytes || 0, t.totalBytes || t.transferredBytes || 0),
-    0
-  );
-  const remainingBatchBytes = Math.max(0, totalBatchBytes - transferredBatchBytes);
-  const totalEta = active.length > 0 ? formatEta(remainingBatchBytes, combinedSpeed) : '';
+  const combinedSpeed = batchProgress?.speedBps ?? 0;
+  const totalBatchBytes =
+    batchProgress?.totalBytes ?? queueItems.reduce((acc, t) => acc + (t.totalBytes || 0), 0);
+  const transferredBatchBytes =
+    batchProgress?.transferredBytes ??
+    queueItems.reduce(
+      (acc, t) => acc + Math.min(t.transferredBytes || 0, t.totalBytes || t.transferredBytes || 0),
+      0
+    );
+  const totalEta = formatEtaSeconds(batchProgress?.etaSeconds);
 
   const sectionLabel = 'px-1 text-[11px] font-medium uppercase tracking-wider';
 
