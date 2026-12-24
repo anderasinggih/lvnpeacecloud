@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"time"
 
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
@@ -19,10 +20,13 @@ import (
 )
 
 type OAuthManager struct {
-	driveCfg *oauth2.Config
-	loginCfg *oauth2.Config
-	encKey   []byte
-	db       *db.DB
+	driveCfg  *oauth2.Config
+	loginCfg  *oauth2.Config
+	encKey    []byte
+	db        *db.DB
+	baseHTTP  *http.Client
+	clientMu  sync.RWMutex
+	clients   map[int64]*http.Client
 }
 
 type GoogleUserInfo struct {
@@ -53,11 +57,18 @@ func NewOAuthManager(cfg config.Config, database *db.DB) *OAuthManager {
 		},
 		Endpoint: google.Endpoint,
 	}
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.MaxIdleConns = 64
+	tr.MaxIdleConnsPerHost = 32
+	tr.IdleConnTimeout = 90 * time.Second
+
 	return &OAuthManager{
 		driveCfg: driveCfg,
 		loginCfg: loginCfg,
 		encKey:   crypto.DeriveKey(cfg.TokenEncryptionKey),
 		db:       database,
+		baseHTTP: &http.Client{Transport: tr},
+		clients:  make(map[int64]*http.Client),
 	}
 }
 
@@ -101,10 +112,27 @@ func (m *OAuthManager) SaveAccountToken(ctx context.Context, info GoogleUserInfo
 	if err != nil {
 		return nil, err
 	}
-	return m.db.UpsertAccount(ctx, "gdrive", info.Email, info.Name, info.Picture, enc)
+	acc, err := m.db.UpsertAccount(ctx, "gdrive", info.Email, info.Name, info.Picture, enc)
+	if err == nil && acc != nil {
+		m.InvalidateAccount(acc.ID)
+	}
+	return acc, err
+}
+
+func (m *OAuthManager) InvalidateAccount(accountID int64) {
+	m.clientMu.Lock()
+	delete(m.clients, accountID)
+	m.clientMu.Unlock()
 }
 
 func (m *OAuthManager) HTTPClientForAccount(ctx context.Context, accountID int64) (*http.Client, error) {
+	m.clientMu.RLock()
+	if cached, ok := m.clients[accountID]; ok {
+		m.clientMu.RUnlock()
+		return cached, nil
+	}
+	m.clientMu.RUnlock()
+
 	acc, err := m.db.GetAccount(ctx, accountID)
 	if err != nil {
 		return nil, err
@@ -117,7 +145,9 @@ func (m *OAuthManager) HTTPClientForAccount(ctx context.Context, accountID int64
 	if err := json.Unmarshal(plain, &tok); err != nil {
 		return nil, fmt.Errorf("unmarshal account token: %w", err)
 	}
-	baseTS := m.driveCfg.TokenSource(ctx, &tok)
+	// Use context.Background() + pooled HTTP/2 client so cached client stays valid across requests
+	bgCtx := context.WithValue(context.Background(), oauth2.HTTPClient, m.baseHTTP)
+	baseTS := m.driveCfg.TokenSource(bgCtx, &tok)
 	ts := &persistingTokenSource{
 		accountID: accountID,
 		last:      &tok,
@@ -125,7 +155,12 @@ func (m *OAuthManager) HTTPClientForAccount(ctx context.Context, accountID int64
 		encKey:    m.encKey,
 		db:        m.db,
 	}
-	return oauth2.NewClient(ctx, ts), nil
+	client := oauth2.NewClient(bgCtx, ts)
+
+	m.clientMu.Lock()
+	m.clients[accountID] = client
+	m.clientMu.Unlock()
+	return client, nil
 }
 
 func (m *OAuthManager) DriveService(ctx context.Context, accountID int64) (*drive.Service, error) {

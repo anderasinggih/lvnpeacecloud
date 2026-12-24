@@ -69,7 +69,7 @@ function directUploadChunkXHR(
   mimeType: string,
   onUploadProgress?: (loaded: number) => void,
   signal?: AbortSignal
-): Promise<{ completed: boolean; uploadedBytes?: number; driveFileId?: string }> {
+): Promise<{ completed: boolean; uploadedBytes?: number; driveFileId?: string; driveFileMeta?: unknown }> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(new Error('Upload cancelled'));
@@ -109,13 +109,17 @@ function directUploadChunkXHR(
       }
       if (xhr.status >= 200 && xhr.status < 300) {
         let driveFileId = '';
+        let driveFileMeta: unknown;
         try {
           const parsed = JSON.parse(xhr.responseText);
-          if (parsed?.id) driveFileId = String(parsed.id);
+          if (parsed?.id) {
+            driveFileId = String(parsed.id);
+            driveFileMeta = parsed;
+          }
         } catch {
           // Finalize endpoint will probe Drive status if JSON body wasn't readable
         }
-        resolve({ completed: true, driveFileId });
+        resolve({ completed: true, driveFileId, driveFileMeta });
         return;
       }
       reject(new ApiError(`Drive upload failed (${xhr.status})`, xhr.status));
@@ -333,10 +337,10 @@ export const api = {
       file?: FileRecord;
     }>(`/api/uploads/${encodeURIComponent(uploadId)}/status`),
 
-  completeUpload: (uploadId: string, fileId?: string) =>
+  completeUpload: (uploadId: string, fileId?: string, fileMeta?: unknown) =>
     request<{ completed: boolean; file?: FileRecord }>(
       `/api/uploads/${encodeURIComponent(uploadId)}/complete`,
-      { method: 'POST', body: JSON.stringify({ fileId: fileId || '' }) }
+      { method: 'POST', body: JSON.stringify({ fileId: fileId || '', ...(fileMeta ? { fileMeta } : {}) }) }
     ),
 
   cancelUpload: (uploadId: string) =>
@@ -351,9 +355,20 @@ export const api = {
     existingUploadId?: string;
     signal?: AbortSignal;
     onSessionReady?: (uploadId: string) => void;
+    onRateLimited?: () => void;
     onProgress: (pct: number, uploadedBytes: number) => void;
   }): Promise<FileRecord | null> => {
-    const { accountId, parentId, file, fileName, mimeType, signal, onSessionReady, onProgress } = opts;
+    const {
+      accountId,
+      parentId,
+      file,
+      fileName,
+      mimeType,
+      signal,
+      onSessionReady,
+      onRateLimited,
+      onProgress,
+    } = opts;
     const total = file.size;
     const resolvedMime = mimeType || 'application/octet-stream';
     let uploadId = opts.existingUploadId || '';
@@ -406,6 +421,9 @@ export const api = {
           break;
         } catch (err) {
           initErr = err;
+          if (err instanceof ApiError && (err.status === 429 || err.status === 503)) {
+            onRateLimited?.();
+          }
           const retryable =
             !(err instanceof ApiError) ||
             err.status === 429 ||
@@ -426,7 +444,7 @@ export const api = {
 
     if (total === 0) {
       const res = await directUploadChunkXHR(uploadUrl, new ArrayBuffer(0), '', resolvedMime, undefined, signal);
-      const finalized = await api.completeUpload(uploadId, res.driveFileId);
+      const finalized = await api.completeUpload(uploadId, res.driveFileId, res.driveFileMeta);
       onProgress(100, 0);
       return finalized.file || null;
     }
@@ -454,7 +472,12 @@ export const api = {
       }
       const contentRange = `bytes ${offset}-${end - 1}/${total}`;
 
-      let chunkRes: { completed: boolean; uploadedBytes?: number; driveFileId?: string } | null = null;
+      let chunkRes: {
+        completed: boolean;
+        uploadedBytes?: number;
+        driveFileId?: string;
+        driveFileMeta?: unknown;
+      } | null = null;
       let lastErr: unknown = null;
 
       for (let attempt = 0; attempt < 3; attempt++) {
@@ -476,6 +499,9 @@ export const api = {
           break;
         } catch (err) {
           if (signal?.aborted) throw new Error('Upload cancelled');
+          if (err instanceof ApiError && (err.status === 429 || err.status === 503)) {
+            onRateLimited?.();
+          }
           lastErr = err;
           if (attempt < 2) {
             await new Promise((r) => setTimeout(r, 1000 * (attempt + 1) + Math.round(Math.random() * 400)));
@@ -502,7 +528,7 @@ export const api = {
       if (lastErr) throw lastErr;
 
       if (chunkRes?.completed) {
-        const finalized = await api.completeUpload(uploadId, chunkRes.driveFileId);
+        const finalized = await api.completeUpload(uploadId, chunkRes.driveFileId, chunkRes.driveFileMeta);
         offset = total;
         onProgress(100, total);
         uploaded = finalized.file || null;

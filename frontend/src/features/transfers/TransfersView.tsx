@@ -68,8 +68,28 @@ function TransferRow({
           : 'var(--primary)';
 
   return (
-    <div className="px-4 py-3 space-y-2">
-      <div className="flex items-center justify-between gap-3">
+    <div className="relative overflow-hidden px-4 py-3">
+      {(isRunning || item.status === 'paused') && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-y-0 left-0 pointer-events-none transition-[width] duration-200 ease-out"
+          style={{
+            width: item.totalBytes > 0 ? `${Math.max(3, item.progress)}%` : '100%',
+            background:
+              item.status === 'paused'
+                ? 'rgba(255, 159, 10, 0.11)'
+                : 'rgba(10, 132, 255, 0.12)',
+            borderRight:
+              item.totalBytes > 0 && item.progress > 0 && item.progress < 100
+                ? item.status === 'paused'
+                  ? '1px solid rgba(255, 159, 10, 0.28)'
+                  : '1px solid rgba(10, 132, 255, 0.25)'
+                : 'none',
+          }}
+        />
+      )}
+
+      <div className="relative z-10 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0 flex-1">
           <div
             className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
@@ -182,19 +202,6 @@ function TransferRow({
           </button>
         </div>
       </div>
-
-      {(isRunning || item.status === 'paused') && (
-        <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--surface)' }}>
-          <div
-            className="h-full rounded-full transition-all duration-150"
-            style={{
-              width: item.totalBytes > 0 ? `${Math.max(4, item.progress)}%` : '100%',
-              background: item.status === 'paused' ? 'var(--warning)' : 'var(--primary)',
-              opacity: item.totalBytes > 0 ? 1 : 0.65,
-            }}
-          />
-        </div>
-      )}
     </div>
   );
 }

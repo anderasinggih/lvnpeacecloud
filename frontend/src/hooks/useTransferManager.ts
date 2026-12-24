@@ -77,8 +77,9 @@ interface PendingUploadEntry {
 }
 
 const MAX_STREAM_DOWNLOAD_BYTES = 250 * 1024 * 1024; // 250 MiB in-memory blob cap
-const MAX_UPLOAD_CONCURRENCY = 6; // Up to 6 parallel direct-to-Drive uploads for photos/docs
-const MAX_HEAVY_CONCURRENCY = 3; // Cap large files (>= 25 MiB) to 3 concurrent slots for stable bandwidth & RAM
+const MIN_UPLOAD_CONCURRENCY = 3; // Floor when backing off on Google Drive 429/503 rate limits
+const MAX_UPLOAD_CONCURRENCY = 10; // Dynamic ceiling: up to 10 parallel direct-to-Drive uploads
+const MAX_HEAVY_CONCURRENCY = 4; // Cap large files (>= 25 MiB) to 4 concurrent slots for stable bandwidth & RAM
 const HEAVY_FILE_BYTES = 25 * 1024 * 1024;
 
 function triggerBrowserSave(blob: Blob, filename: string) {
@@ -151,6 +152,9 @@ export function useTransferManager({
   const conflictQueueRef = useRef<PendingUploadConflict[]>([]);
   const activeWorkersRef = useRef(0);
   const heavyWorkersRef = useRef(0);
+  const dynamicLimitRef = useRef(MAX_UPLOAD_CONCURRENCY);
+  const consecutiveOkRef = useRef(0);
+  const lastBackoffAtRef = useRef(0);
   const folderCacheRef = useRef<Map<string, Promise<string>>>(new Map());
   const batchStatsRef = useRef({ uploaded: 0, failed: 0, lastName: '' });
   const refreshTimerRef = useRef<number | undefined>(undefined);
@@ -166,7 +170,7 @@ export function useTransferManager({
         onRefresh();
         return;
       }
-      refreshTimerRef.current = window.setTimeout(() => onRefresh(), 450);
+      refreshTimerRef.current = window.setTimeout(() => onRefresh(), 1500);
     },
     [onRefresh]
   );
@@ -251,6 +255,16 @@ export function useTransferManager({
             rec.uploadId = uploadId;
             void (savePromise || Promise.resolve()).then(() => updatePendingUpload(rec.id, { uploadId }));
             patchTransfer(rec.id, { uploadId });
+          },
+          onRateLimited: () => {
+            const now = Date.now();
+            if (now - lastBackoffAtRef.current < 1500) return;
+            lastBackoffAtRef.current = now;
+            consecutiveOkRef.current = 0;
+            dynamicLimitRef.current = Math.max(
+              MIN_UPLOAD_CONCURRENCY,
+              Math.floor(dynamicLimitRef.current * 0.6)
+            );
           },
           onProgress: (pct, uploadedBytes) => {
             rec.offset = uploadedBytes;
@@ -358,6 +372,7 @@ export function useTransferManager({
     const worker = async () => {
       try {
         while (uploadQueueRef.current.length > 0) {
+          if (activeWorkersRef.current > dynamicLimitRef.current) break;
           let pickIdx = 0;
           if (heavyWorkersRef.current >= MAX_HEAVY_CONCURRENCY) {
             pickIdx = uploadQueueRef.current.findIndex((e) => e.fileSize < HEAVY_FILE_BYTES);
@@ -435,6 +450,18 @@ export function useTransferManager({
             if (ok) {
               batchStatsRef.current.uploaded++;
               batchStatsRef.current.lastName = resolvedFile.name;
+              // AIMD additive ramp-up: smoothly climb back toward 10x after any rate-limit dip
+              if (dynamicLimitRef.current < MAX_UPLOAD_CONCURRENCY) {
+                consecutiveOkRef.current++;
+                if (consecutiveOkRef.current >= 6) {
+                  consecutiveOkRef.current = 0;
+                  dynamicLimitRef.current = Math.min(MAX_UPLOAD_CONCURRENCY, dynamicLimitRef.current + 1);
+                  if (activeWorkersRef.current < dynamicLimitRef.current && uploadQueueRef.current.length > 0) {
+                    activeWorkersRef.current++;
+                    void worker();
+                  }
+                }
+              }
             } else if (!cancelledIdsRef.current.has(next.id)) {
               batchStatsRef.current.failed++;
             }
@@ -459,6 +486,8 @@ export function useTransferManager({
         activeWorkersRef.current--;
         if (activeWorkersRef.current === 0 && uploadQueueRef.current.length === 0) {
           folderCacheRef.current.clear();
+          dynamicLimitRef.current = MAX_UPLOAD_CONCURRENCY;
+          consecutiveOkRef.current = 0;
           const { uploaded, failed, lastName } = batchStatsRef.current;
           batchStatsRef.current = { uploaded: 0, failed: 0, lastName: '' };
           if (uploaded > 0 && failed > 0) {
@@ -477,7 +506,7 @@ export function useTransferManager({
       }
     };
 
-    while (activeWorkersRef.current < MAX_UPLOAD_CONCURRENCY && uploadQueueRef.current.length > 0) {
+    while (activeWorkersRef.current < dynamicLimitRef.current && uploadQueueRef.current.length > 0) {
       activeWorkersRef.current++;
       void worker();
     }

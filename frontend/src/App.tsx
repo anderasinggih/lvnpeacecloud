@@ -261,16 +261,23 @@ function AuthenticatedApp() {
     [accounts, activeAccountId]
   );
 
-  // Realtime SSE subscription (/api/events)
+  // Realtime SSE subscription (/api/events) with trailing debounce so 10x upload bursts don't hammer MySQL
   useEffect(() => {
     if (!authenticated) return;
+    let sseTimer: number | undefined;
     const es = new EventSource('/api/events', { withCredentials: true });
     es.onmessage = () => {
-      void qc.invalidateQueries({ queryKey: ['files'] });
-      void qc.invalidateQueries({ queryKey: ['counts'] });
-      void qc.invalidateQueries({ queryKey: ['accounts'] });
+      window.clearTimeout(sseTimer);
+      sseTimer = window.setTimeout(() => {
+        void qc.invalidateQueries({ queryKey: ['files'] });
+        void qc.invalidateQueries({ queryKey: ['counts'] });
+        void qc.invalidateQueries({ queryKey: ['accounts'] });
+      }, 650);
     };
-    return () => es.close();
+    return () => {
+      window.clearTimeout(sseTimer);
+      es.close();
+    };
   }, [authenticated, qc]);
 
   // PWA Service Worker update notification

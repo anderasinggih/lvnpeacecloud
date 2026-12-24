@@ -68,6 +68,6 @@ type Provider interface {
 	InitUpload(ctx context.Context, accountID int64, req UploadInitRequest) (uploadID string, err error)
 	QueryUploadStatus(ctx context.Context, uploadID string) (*UploadStatus, error)
 	UploadChunk(ctx context.Context, uploadID, contentRange string, body io.Reader, contentLength int64) (*ChunkResult, error)
-	FinalizeUpload(ctx context.Context, uploadID, driveFileID string) (*model.FileRecord, error)
+	FinalizeUpload(ctx context.Context, uploadID, driveFileID string, fileMetaJSON []byte) (*model.FileRecord, error)
 	CancelUpload(uploadID string)
 }

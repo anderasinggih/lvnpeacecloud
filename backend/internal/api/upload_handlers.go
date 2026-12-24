@@ -73,11 +73,12 @@ func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleUploadComplete(w http.ResponseWriter, r *http.Request) {
 	uploadID := r.PathValue("uploadId")
 	var body struct {
-		FileID string `json:"fileId"`
+		FileID   string          `json:"fileId"`
+		FileMeta json.RawMessage `json:"fileMeta"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 
-	rec, err := s.provider.FinalizeUpload(r.Context(), uploadID, body.FileID)
+	rec, err := s.provider.FinalizeUpload(r.Context(), uploadID, body.FileID, body.FileMeta)
 	if err != nil {
 		log.Printf("[upload] finalize error (%s): %v", uploadID, err)
 		writeError(w, http.StatusBadGateway, err.Error())

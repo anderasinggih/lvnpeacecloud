@@ -148,9 +148,23 @@ export function TransferMiniPill({
       style={{ background: 'var(--card)' }}
       className="fixed bottom-24 md:bottom-11 right-3 sm:right-4 z-40 w-[calc(100vw-24px)] max-w-[348px] rounded-2xl b-all shadow-2xl overflow-hidden flex flex-col"
     >
-      {/* Header */}
-      <div className="px-3.5 py-2.5 b-b flex items-center justify-between gap-2">
-        <div className="min-w-0 flex-1">
+      {/* Header with soft overall batch fill */}
+      <div className="relative overflow-hidden px-3.5 py-2.5 b-b flex items-center justify-between gap-2">
+        {activeItems.length > 0 && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-y-0 left-0 pointer-events-none transition-[width] duration-300 ease-out"
+            style={{
+              width: totalBatchBytes > 0 ? `${Math.max(3, overallPct)}%` : '100%',
+              background: 'rgba(10, 132, 255, 0.10)',
+              borderRight:
+                totalBatchBytes > 0 && overallPct > 0 && overallPct < 100
+                  ? '1px solid rgba(10, 132, 255, 0.22)'
+                  : 'none',
+            }}
+          />
+        )}
+        <div className="relative z-10 min-w-0 flex-1">
           <div className="text-xs font-semibold truncate">{headerTitle}</div>
           <div className="mono text-[10.5px] truncate flex items-center gap-1" style={{ color: 'var(--ink-3)' }}>
             {totalBatchBytes > 0 ? (
@@ -175,7 +189,7 @@ export function TransferMiniPill({
           </div>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="relative z-10 flex items-center gap-1 shrink-0">
           {pausedItems.length > 0 && activeItems.length === 0 && (
             <button
               type="button"
@@ -211,20 +225,6 @@ export function TransferMiniPill({
         </div>
       </div>
 
-      {/* Overall batch progress bar */}
-      {activeItems.length > 0 && (
-        <div className="w-full h-1" style={{ background: 'var(--surface)' }}>
-          <div
-            className="h-full transition-all duration-150"
-            style={{
-              width: totalBatchBytes > 0 ? `${Math.max(4, overallPct)}%` : '100%',
-              background: 'var(--primary)',
-              opacity: totalBatchBytes > 0 ? 1 : 0.65,
-            }}
-          />
-        </div>
-      )}
-
       {/* Compact scrollable list of live items */}
       <div className="max-h-60 overflow-y-auto divide-y divide-[var(--border)]">
         {liveItems.slice(0, 30).map((item) => {
@@ -234,8 +234,27 @@ export function TransferMiniPill({
           const itemEta = isRunning ? formatEta(itemRemaining, item.speedBps) : '';
 
           return (
-            <div key={item.id} className="px-3.5 py-2.5 space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
+            <div key={item.id} className="relative overflow-hidden px-3.5 py-2.5">
+              {(isRunning || item.status === 'paused') && (
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-y-0 left-0 pointer-events-none transition-[width] duration-200 ease-out"
+                  style={{
+                    width: item.totalBytes > 0 ? `${Math.max(3, item.progress)}%` : '100%',
+                    background:
+                      item.status === 'paused'
+                        ? 'rgba(255, 159, 10, 0.11)'
+                        : 'rgba(10, 132, 255, 0.12)',
+                    borderRight:
+                      item.totalBytes > 0 && item.progress > 0 && item.progress < 100
+                        ? item.status === 'paused'
+                          ? '1px solid rgba(255, 159, 10, 0.28)'
+                          : '1px solid rgba(10, 132, 255, 0.25)'
+                        : 'none',
+                  }}
+                />
+              )}
+              <div className="relative z-10 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
                   <span
                     className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
@@ -279,7 +298,7 @@ export function TransferMiniPill({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="relative z-10 flex items-center gap-1 shrink-0">
                   {isRunning && item.totalBytes > 0 && (
                     <span className="mono text-[10.5px] font-medium" style={{ color: 'var(--ink-2)' }}>
                       {item.progress}%
@@ -307,19 +326,6 @@ export function TransferMiniPill({
                   </button>
                 </div>
               </div>
-
-              {(isRunning || item.status === 'paused') && (
-                <div className="w-full h-1 rounded-full overflow-hidden" style={{ background: 'var(--surface)' }}>
-                  <div
-                    className="h-full rounded-full transition-all duration-150"
-                    style={{
-                      width: item.totalBytes > 0 ? `${Math.max(4, item.progress)}%` : '100%',
-                      background: item.status === 'paused' ? 'var(--warning)' : 'var(--primary)',
-                      opacity: item.totalBytes > 0 ? 1 : 0.65,
-                    }}
-                  />
-                </div>
-              )}
             </div>
           );
         })}

@@ -219,9 +219,15 @@ export function FileDetailContent({
         {hasPreviewThumb ? (
           <div
             onClick={() => onPreview(file)}
-            className="relative h-36 rounded-xl overflow-hidden cursor-pointer bg-zinc-900"
+            style={{ background: 'var(--bg)' }}
+            className="relative rounded-xl overflow-hidden cursor-pointer b-all flex items-center justify-center min-h-[112px]"
           >
-            <MediaThumb accountId={accountId} file={file} iconSize={36} />
+            <MediaThumb
+              accountId={accountId}
+              file={file}
+              className="w-full h-auto max-h-72 object-contain block"
+              iconSize={36}
+            />
             {file.fileType === 'video' && (
               <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                 <span className="w-10 h-10 rounded-full bg-black/50 text-white flex items-center justify-center pl-0.5">
