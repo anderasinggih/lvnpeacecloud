@@ -1,5 +1,24 @@
-import { useEffect, useRef } from 'react';
-import { LayoutGrid, List, Menu, Search, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Check,
+  CheckSquare,
+  ChevronLeft,
+  ChevronRight,
+  Ellipsis,
+  FolderPlus,
+  FolderUp,
+  LayoutGrid,
+  List,
+  Menu,
+  PanelRight,
+  RefreshCw,
+  Search,
+  Upload,
+  X,
+} from 'lucide-react';
 import type { ViewMode } from '../../lib/types';
 
 interface FloatingHeaderProps {
@@ -7,34 +26,84 @@ interface FloatingHeaderProps {
   onSearchChange: (val: string) => void;
   view: ViewMode;
   onViewChange: (v: ViewMode) => void;
+  sortBy: string;
+  sortDir: string;
+  onSortChange: (by: string, dir: string) => void;
+  showFileControls: boolean;
+  inspectorOpen: boolean;
+  onToggleInspector: () => void;
+  onBack: () => void;
+  onForward: () => void;
+  onUploadFiles: () => void;
+  onUploadFolder: () => void;
+  onNewFolder: () => void;
+  onSyncNow: () => void;
+  onSelectAll: () => void;
   onOpenSidebar: () => void;
 }
+
+const SORT_FIELDS: Array<{ key: 'name' | 'modified' | 'size'; label: string }> = [
+  { key: 'name', label: 'Name' },
+  { key: 'modified', label: 'Date Modified' },
+  { key: 'size', label: 'Size' },
+];
 
 export function FloatingHeader({
   search,
   onSearchChange,
   view,
   onViewChange,
+  sortBy,
+  sortDir,
+  onSortChange,
+  showFileControls,
+  inspectorOpen,
+  onToggleInspector,
+  onBack,
+  onForward,
+  onUploadFiles,
+  onUploadFolder,
+  onNewFolder,
+  onSyncNow,
+  onSelectAll,
   onOpenSidebar,
 }: FloatingHeaderProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const menuWrapRef = useRef<HTMLDivElement>(null);
+  const [openMenu, setOpenMenu] = useState<'sort' | 'more' | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         inputRef.current?.focus();
+      } else if (e.key === 'Escape' && openMenu) {
+        setOpenMenu(null);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [openMenu]);
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const onDown = (e: MouseEvent) => {
+      if (menuWrapRef.current && !menuWrapRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [openMenu]);
+
+  const iconBtn =
+    'h-8 w-8 rounded-full flex items-center justify-center hover:bg-[var(--hover)] cursor-pointer transition-colors shrink-0';
 
   return (
     <div className="absolute top-0 inset-x-0 z-20 floating-top-wrap px-2.5 sm:px-5 pointer-events-none">
-      <header className="ios-glass pointer-events-auto h-11 rounded-full px-2 sm:px-3 flex items-center justify-between gap-2 max-w-full">
-        {/* Left: Menu (mobile) + Seamless Search (zero nested boxes) */}
-        <div className="flex items-center gap-1 flex-1 min-w-0">
+      <header className="ios-glass pointer-events-auto h-11 rounded-full px-1.5 sm:px-2.5 flex items-center justify-between gap-1.5 max-w-full">
+        {/* Left: Mobile Menu + Finder Back/Forward + Seamless Search */}
+        <div className="flex items-center gap-0.5 flex-1 min-w-0">
           <button
             type="button"
             aria-label="Open menu"
@@ -44,6 +113,31 @@ export function FloatingHeader({
           >
             <Menu size={16} />
           </button>
+
+          {/* macOS Finder Back / Forward */}
+          <div className="hidden sm:flex items-center shrink-0">
+            <button
+              type="button"
+              title="Back"
+              aria-label="Back"
+              onClick={onBack}
+              style={{ color: 'var(--ink-2)' }}
+              className={iconBtn}
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <button
+              type="button"
+              title="Forward"
+              aria-label="Forward"
+              onClick={onForward}
+              style={{ color: 'var(--ink-2)' }}
+              className={iconBtn}
+            >
+              <ChevronRight size={16} />
+            </button>
+            <div className="h-4 w-px mx-1" style={{ background: 'var(--border)' }} />
+          </div>
 
           <div className="relative flex-1 min-w-0 flex items-center">
             <Search
@@ -74,35 +168,219 @@ export function FloatingHeader({
           </div>
         </div>
 
-        {/* Right: Clean View Switch (Settings lives in Sidebar — zero duplicates) */}
-        <div className="flex items-center gap-0.5 shrink-0">
-          <div className="h-4 w-px mx-1" style={{ background: 'var(--border)' }} />
-          <button
-            type="button"
-            title="List view"
-            aria-label="List view"
-            onClick={() => onViewChange('list')}
-            style={{
-              background: view === 'list' ? 'var(--primary-soft)' : 'transparent',
-              color: view === 'list' ? 'var(--primary)' : 'var(--ink-3)',
-            }}
-            className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-[var(--hover)] cursor-pointer transition-colors"
-          >
-            <List size={15} />
-          </button>
-          <button
-            type="button"
-            title="Grid view"
-            aria-label="Grid view"
-            onClick={() => onViewChange('grid')}
-            style={{
-              background: view === 'grid' ? 'var(--primary-soft)' : 'transparent',
-              color: view === 'grid' ? 'var(--primary)' : 'var(--ink-3)',
-            }}
-            className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-[var(--hover)] cursor-pointer transition-colors"
-          >
-            <LayoutGrid size={15} />
-          </button>
+        {/* Right: Clean macOS Finder Toolbar Controls */}
+        <div ref={menuWrapRef} className="relative flex items-center gap-0.5 shrink-0">
+          {showFileControls && (
+            <>
+              <div className="h-4 w-px mx-1" style={{ background: 'var(--border)' }} />
+
+              {/* View Switch */}
+              <button
+                type="button"
+                title="List view"
+                aria-label="List view"
+                onClick={() => onViewChange('list')}
+                style={{
+                  background: view === 'list' ? 'var(--primary-soft)' : 'transparent',
+                  color: view === 'list' ? 'var(--primary)' : 'var(--ink-3)',
+                }}
+                className={iconBtn}
+              >
+                <List size={15} />
+              </button>
+              <button
+                type="button"
+                title="Grid view"
+                aria-label="Grid view"
+                onClick={() => onViewChange('grid')}
+                style={{
+                  background: view === 'grid' ? 'var(--primary-soft)' : 'transparent',
+                  color: view === 'grid' ? 'var(--primary)' : 'var(--ink-3)',
+                }}
+                className={iconBtn}
+              >
+                <LayoutGrid size={15} />
+              </button>
+
+              {/* Sort By Popover Button */}
+              <button
+                type="button"
+                title="Sort by"
+                aria-label="Sort by"
+                onClick={() => setOpenMenu((m) => (m === 'sort' ? null : 'sort'))}
+                style={{
+                  background: openMenu === 'sort' ? 'var(--primary-soft)' : 'transparent',
+                  color: openMenu === 'sort' ? 'var(--primary)' : 'var(--ink-2)',
+                }}
+                className={iconBtn}
+              >
+                <ArrowUpDown size={14.5} />
+              </button>
+
+              {/* Desktop Inspector Toggle */}
+              <button
+                type="button"
+                title={inspectorOpen ? 'Hide Inspector' : 'Show Inspector'}
+                aria-label={inspectorOpen ? 'Hide Inspector' : 'Show Inspector'}
+                onClick={onToggleInspector}
+                style={{
+                  background: inspectorOpen ? 'var(--primary-soft)' : 'transparent',
+                  color: inspectorOpen ? 'var(--primary)' : 'var(--ink-3)',
+                }}
+                className="hidden lg:flex h-8 w-8 rounded-full items-center justify-center hover:bg-[var(--hover)] cursor-pointer transition-colors shrink-0"
+              >
+                <PanelRight size={15} />
+              </button>
+
+              {/* Finder Action Menu (...) */}
+              <button
+                type="button"
+                title="Actions"
+                aria-label="Actions"
+                onClick={() => setOpenMenu((m) => (m === 'more' ? null : 'more'))}
+                style={{
+                  background: openMenu === 'more' ? 'var(--primary-soft)' : 'transparent',
+                  color: openMenu === 'more' ? 'var(--primary)' : 'var(--ink-2)',
+                }}
+                className={iconBtn}
+              >
+                <Ellipsis size={15} />
+              </button>
+            </>
+          )}
+
+          {/* macOS Sort By Popover */}
+          {openMenu === 'sort' && (
+            <div
+              style={{ background: 'var(--card)' }}
+              className="absolute right-0 top-11 w-48 rounded-2xl b-all shadow-2xl p-1.5 text-xs z-40"
+            >
+              <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+                Sort By
+              </div>
+              {SORT_FIELDS.map((item) => {
+                const active = sortBy === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => {
+                      onSortChange(item.key, active ? sortDir : item.key === 'name' ? 'asc' : 'desc');
+                      setOpenMenu(null);
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-[var(--hover)] cursor-pointer"
+                    style={{ color: active ? 'var(--primary)' : 'var(--ink)' }}
+                  >
+                    <span className={active ? 'font-medium' : ''}>{item.label}</span>
+                    {active && <Check size={13} />}
+                  </button>
+                );
+              })}
+
+              <div className="my-1 b-t" />
+
+              <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+                Order
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onSortChange(sortBy, 'asc');
+                  setOpenMenu(null);
+                }}
+                className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-[var(--hover)] cursor-pointer"
+                style={{ color: sortDir === 'asc' ? 'var(--primary)' : 'var(--ink)' }}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <ArrowUp size={12.5} />
+                  <span>Ascending</span>
+                </span>
+                {sortDir === 'asc' && <Check size={13} />}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onSortChange(sortBy, 'desc');
+                  setOpenMenu(null);
+                }}
+                className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-[var(--hover)] cursor-pointer"
+                style={{ color: sortDir === 'desc' ? 'var(--primary)' : 'var(--ink)' }}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <ArrowDown size={12.5} />
+                  <span>Descending</span>
+                </span>
+                {sortDir === 'desc' && <Check size={13} />}
+              </button>
+            </div>
+          )}
+
+          {/* macOS Finder More Actions Popover */}
+          {openMenu === 'more' && (
+            <div
+              style={{ background: 'var(--card)' }}
+              className="absolute right-0 top-11 w-48 rounded-2xl b-all shadow-2xl p-1.5 text-xs z-40"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  onNewFolder();
+                }}
+                className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 hover:bg-[var(--hover)] cursor-pointer"
+              >
+                <FolderPlus size={14} style={{ color: 'var(--ink-2)' }} />
+                <span>New Folder</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  onUploadFiles();
+                }}
+                className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 hover:bg-[var(--hover)] cursor-pointer"
+              >
+                <Upload size={14} style={{ color: 'var(--ink-2)' }} />
+                <span>Upload Files</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  onUploadFolder();
+                }}
+                className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 hover:bg-[var(--hover)] cursor-pointer"
+              >
+                <FolderUp size={14} style={{ color: 'var(--ink-2)' }} />
+                <span>Upload Folder</span>
+              </button>
+
+              <div className="my-1 b-t" />
+
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  onSelectAll();
+                }}
+                className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 hover:bg-[var(--hover)] cursor-pointer"
+              >
+                <CheckSquare size={14} style={{ color: 'var(--ink-2)' }} />
+                <span>Select All</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  onSyncNow();
+                }}
+                className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 hover:bg-[var(--hover)] cursor-pointer"
+              >
+                <RefreshCw size={14} style={{ color: 'var(--ink-2)' }} />
+                <span>Sync Now</span>
+              </button>
+            </div>
+          )}
         </div>
       </header>
     </div>

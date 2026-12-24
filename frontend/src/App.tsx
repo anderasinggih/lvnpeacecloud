@@ -2,8 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
-  ArrowDown,
-  ArrowUp,
   ChevronRight,
   ClipboardPaste,
   Cloud,
@@ -96,6 +94,9 @@ function AuthenticatedApp() {
   });
   const [sortBy, setSortBy] = useState(() => localStorage.getItem('lvn-sortBy') || 'name');
   const [sortDir, setSortDir] = useState(() => localStorage.getItem('lvn-sortDir') || 'asc');
+  const [inspectorOpen, setInspectorOpen] = useState<boolean>(
+    () => localStorage.getItem('lvn-inspector') !== 'false'
+  );
   const [autoLockMins, setAutoLockMins] = useState<number>(() => {
     const saved = Number(localStorage.getItem('lvn-autoLockMins'));
     return saved === 15 || saved === 30 || saved === 60 ? saved : 0;
@@ -1183,6 +1184,38 @@ function AuthenticatedApp() {
                 setView(v);
                 localStorage.setItem('lvn-view', v);
               }}
+              sortBy={sortBy}
+              sortDir={sortDir}
+              onSortChange={handleSortChange}
+              showFileControls={
+                Boolean(activeAccount) &&
+                section !== 'dashboard' &&
+                section !== 'transfers' &&
+                section !== 'shares'
+              }
+              inspectorOpen={inspectorOpen}
+              onToggleInspector={() => {
+                const next = !inspectorOpen;
+                setInspectorOpen(next);
+                localStorage.setItem('lvn-inspector', String(next));
+              }}
+              onBack={() => window.history.back()}
+              onForward={() => window.history.forward()}
+              onUploadFiles={() => fileInputRef.current?.click()}
+              onUploadFolder={() => void openFolderPicker()}
+              onNewFolder={() => setNewFolderOpen(true)}
+              onSyncNow={async () => {
+                if (!accId) return;
+                await api.triggerSync(accId, false);
+                showToast('Syncing changes...');
+                refreshData();
+              }}
+              onSelectAll={() => {
+                if (files.length > 0) {
+                  setSelectedIds(new Set(files.map((f) => f.id)));
+                  setLastSelectedId(files[0].id);
+                }
+              }}
               onOpenSidebar={() => setSidebarOpen(true)}
             />
 
@@ -1449,29 +1482,6 @@ function AuthenticatedApp() {
                           );
                         })}
 
-                        {view === 'grid' && !(fileType === 'image' && !trimmedSearch) && (
-                          <button
-                            type="button"
-                            title="Cycle sort order (Name / Modified / Size)"
-                            onClick={() => {
-                              const order: Array<[string, string]> = [
-                                ['name', 'asc'],
-                                ['name', 'desc'],
-                                ['modified', 'desc'],
-                                ['size', 'desc'],
-                              ];
-                              const idx = order.findIndex(([b, d]) => b === sortBy && d === sortDir);
-                              const [nextBy, nextDir] = order[(idx + 1) % order.length];
-                              handleSortChange(nextBy, nextDir);
-                            }}
-                            style={{ background: 'var(--card)', color: 'var(--ink-2)', borderColor: 'var(--border)' }}
-                            className="px-2.5 py-1 rounded-full text-[11px] border font-medium inline-flex items-center gap-1 hover:opacity-85 cursor-pointer whitespace-nowrap"
-                          >
-                            <span className="capitalize">{sortBy}</span>
-                            {sortDir === 'asc' ? <ArrowUp size={10} /> : <ArrowDown size={10} />}
-                          </button>
-                        )}
-
                         {organizerConfigured && section === 'drive' && !activeTagId && !trimmedSearch && !isViewLocked && (
                           <button
                             type="button"
@@ -1631,8 +1641,8 @@ function AuthenticatedApp() {
             )}
           </div>
 
-          {/* Desktop Right Detail Inspector (hidden on Analytics & Transfers so full canvas breathes) */}
-          {activeAccount && section !== 'dashboard' && section !== 'transfers' && (
+          {/* Desktop Right Detail Inspector (toggleable from macOS toolbar, hidden on Analytics & Transfers) */}
+          {activeAccount && inspectorOpen && section !== 'dashboard' && section !== 'transfers' && (
             <aside
               style={{ background: 'var(--sidebar)' }}
               className="hidden lg:flex w-72 shrink-0 b-l flex-col overflow-y-auto p-4 text-sm"
