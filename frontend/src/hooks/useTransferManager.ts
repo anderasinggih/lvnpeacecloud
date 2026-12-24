@@ -149,6 +149,7 @@ export function useTransferManager({
   const pausedUploadsRef = useRef<Map<string, PersistedUpload>>(new Map());
   const failedUploadsRef = useRef<Map<string, PendingUploadEntry>>(new Map());
   const savePromisesRef = useRef<Map<string, Promise<void>>>(new Map());
+  const inFlightKeysRef = useRef<Map<string, string>>(new Map());
   const uploadQueueRef = useRef<PendingUploadEntry[]>([]);
   const conflictQueueRef = useRef<PendingUploadConflict[]>([]);
   const activeWorkersRef = useRef(0);
@@ -386,6 +387,7 @@ export function useTransferManager({
           }
           const isHeavy = next.fileSize >= HEAVY_FILE_BYTES;
           if (isHeavy) heavyWorkersRef.current++;
+          inFlightKeysRef.current.set(next.id, `${next.accountId}|${next.baseParent}|${next.displayName}`);
           try {
             // Keep reference in memory so 1-click Retry works even for huge files
             failedUploadsRef.current.set(next.id, next);
@@ -480,6 +482,7 @@ export function useTransferManager({
               next.accountId
             );
           } finally {
+            inFlightKeysRef.current.delete(next.id);
             if (isHeavy) heavyWorkersRef.current--;
           }
         }
@@ -722,18 +725,75 @@ export function useTransferManager({
     replaceFileId,
   });
 
-  // Check for existing files before queuing uploads; prompt Skip / Replace / Keep Both if any collide
+  // Check for existing files before queuing uploads; deduplicates against live queue & prompts Skip / Replace / Keep Both for Drive collisions
   const uploadItems = useCallback(
     async (items: QueuedUploadItem[]) => {
       if (items.length === 0 || !accountId) return;
       const baseParent = section === 'drive' ? folderId : 'root';
+
+      // 1. Deduplicate against files ALREADY active or waiting in the current queue (prevents 7,000 -> 14,000!)
+      const liveKeys = new Set<string>(inFlightKeysRef.current.values());
+      for (const q of uploadQueueRef.current) {
+        liveKeys.add(`${q.accountId}|${q.baseParent}|${q.displayName}`);
+      }
+
+      // If re-dropping items that are sitting in Paused, cleanly replace the stale Paused entries
+      const pausedByKey = new Map<string, string>();
+      for (const [pid, rec] of pausedUploadsRef.current.entries()) {
+        pausedByKey.set(`${rec.accountId}|${rec.parentId}|${rec.displayName}`, pid);
+      }
+
+      const filteredItems: QueuedUploadItem[] = [];
+      const stalePausedIds: string[] = [];
+      let alreadyQueuedCount = 0;
+
+      for (const it of items) {
+        const displayName = it.relativeDir ? `${it.relativeDir}/${it.file.name}` : it.file.name;
+        const key = `${accountId}|${baseParent}|${displayName}`;
+        if (liveKeys.has(key)) {
+          alreadyQueuedCount++;
+          continue;
+        }
+        liveKeys.add(key);
+        const pausedId = pausedByKey.get(key);
+        if (pausedId) {
+          stalePausedIds.push(pausedId);
+          pausedByKey.delete(key);
+        }
+        filteredItems.push(it);
+      }
+
+      if (stalePausedIds.length > 0) {
+        const staleSet = new Set(stalePausedIds);
+        for (const id of stalePausedIds) {
+          pausedUploadsRef.current.delete(id);
+          savePromisesRef.current.delete(id);
+        }
+        void deletePendingUploadsBatch(stalePausedIds);
+        setTransfers((prev) => prev.filter((t) => !staleSet.has(t.id)));
+      }
+
+      if (filteredItems.length === 0) {
+        onToast(
+          alreadyQueuedCount === 1
+            ? 'File is already in upload queue'
+            : `Already in upload queue (${alreadyQueuedCount.toLocaleString()} files)`
+        );
+        return;
+      }
+
+      if (alreadyQueuedCount > 0) {
+        onToast(
+          `Skipped ${alreadyQueuedCount.toLocaleString()} already queued · checking ${filteredItems.length.toLocaleString()} new`
+        );
+      }
 
       let conflicts: UploadConflict[] = [];
       try {
         const check = await api.checkUploadConflicts(
           accountId,
           baseParent,
-          items.map((it) => ({
+          filteredItems.map((it) => ({
             relativeDir: it.relativeDir,
             name: it.file.name,
             size: it.file.size,
@@ -746,7 +806,7 @@ export function useTransferManager({
       }
 
       if (conflicts.length > 0) {
-        const batch: PendingUploadConflict = { accountId, baseParent, items, conflicts };
+        const batch: PendingUploadConflict = { accountId, baseParent, items: filteredItems, conflicts };
         setPendingConflict((curr) => {
           if (curr) {
             conflictQueueRef.current.push(batch);
@@ -758,7 +818,7 @@ export function useTransferManager({
       }
 
       const now = Date.now();
-      const entries: PendingUploadEntry[] = items.map((item, idx) =>
+      const entries: PendingUploadEntry[] = filteredItems.map((item, idx) =>
         toPendingEntry(
           `up-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
           accountId,
@@ -768,7 +828,7 @@ export function useTransferManager({
       );
       enqueueUploadEntries(entries);
     },
-    [accountId, folderId, section, enqueueUploadEntries]
+    [accountId, folderId, section, enqueueUploadEntries, onToast]
   );
 
   const popNextConflict = useCallback(() => {
