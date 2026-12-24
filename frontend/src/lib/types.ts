@@ -1,6 +1,6 @@
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type ViewMode = 'grid' | 'list';
-export type Section = 'drive' | 'dashboard' | 'recent' | 'starred' | 'shares' | 'trash';
+export type Section = 'drive' | 'dashboard' | 'transfers' | 'recent' | 'starred' | 'shares' | 'trash';
 export type FileTypeFilter = 'all' | 'image' | 'video' | 'audio' | 'pdf' | 'code' | 'doc' | 'archive';
 
 export interface OwnerProfile {
@@ -207,6 +207,20 @@ export interface AnalyticsOverview {
   totalShareDownloads: number;
   duplicateWastedBytes: number;
   duplicateGroupsCount: number;
+}
+
+export interface TransferItem {
+  id: string;
+  direction: 'upload' | 'download';
+  name: string;
+  progress: number;
+  transferredBytes: number;
+  totalBytes: number;
+  speedBps?: number;
+  status: 'waiting' | 'active' | 'resuming' | 'paused' | 'done' | 'error';
+  uploadId?: string;
+  error?: string;
+  createdAt: number;
 }
 
 export interface AnalyticsReport {

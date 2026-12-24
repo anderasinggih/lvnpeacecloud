@@ -27,7 +27,7 @@ import { buildRouteUrl, parseRoute, type AppRoute } from './lib/route';
 import type { Breadcrumb, FileRecord, FileTypeFilter, Section, ThemeMode, ViewMode } from './lib/types';
 import { useFinderKeyboard } from './hooks/useFinderKeyboard';
 import { usePullToRefresh } from './hooks/usePullToRefresh';
-import { useUploadManager } from './hooks/useUploadManager';
+import { useTransferManager } from './hooks/useTransferManager';
 import { SetupScreen, UnlockScreen } from './features/auth/AuthScreens';
 import { VaultUnlockModal } from './features/auth/VaultUnlockModal';
 import { LegalPage } from './features/legal/LegalPage';
@@ -51,7 +51,8 @@ import {
 import { MediaPreviewModal } from './features/preview/MediaPreviewModal';
 import { PublicSharePage, ShareCreateModal, SharesView } from './features/shares/SharesFeature';
 import { SettingsPage } from './features/settings/SettingsPage';
-import { UploadQueueToast } from './features/upload/UploadQueue';
+import { TransfersView } from './features/transfers/TransfersView';
+import { TransferMiniPill } from './features/transfers/TransferMiniPill';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 
 const TYPE_CHIPS: Array<[FileTypeFilter, string]> = [
@@ -304,7 +305,7 @@ function AuthenticatedApp() {
 
   const filesQuery = useQuery({
     queryKey: ['files', accId, section, folderId, activeTagId, fileType, sortBy, sortDir, trimmedSearch, vaultUnlocked],
-    enabled: authenticated && accId > 0 && section !== 'shares' && section !== 'dashboard',
+    enabled: authenticated && accId > 0 && section !== 'shares' && section !== 'dashboard' && section !== 'transfers',
     retry: (failureCount, err) => !(err instanceof ApiError && err.status === 423) && failureCount < 2,
     queryFn: async () => {
       if (trimmedSearch) {
@@ -786,19 +787,21 @@ function AuthenticatedApp() {
     [accId, files, requestTrashFiles]
   );
 
-  // Modular chunked resumable upload manager (IndexedDB auto-resume + recursive folder drop)
+  // Unified chunked upload queue + live download transfer manager
   const {
-    uploadJobs,
+    transfers,
+    pendingBadgeCount,
     draggingExternal,
     fileInputRef,
     folderInputRef,
     resumeInputRef,
     uploadItems,
+    startDownload,
     resumePausedJob,
     handleResumePickedFile,
-    cancelUploadJob,
-    clearUploadJobs,
-  } = useUploadManager({
+    cancelTransfer,
+    clearCompleted,
+  } = useTransferManager({
     authenticated,
     accountId: accId,
     section,
@@ -845,7 +848,7 @@ function AuthenticatedApp() {
 
   const handlePasteInternal = useCallback(async () => {
     if (!accId || !clipboard || clipboard.files.length === 0) return;
-    if (section === 'trash' || section === 'shares' || section === 'dashboard') return;
+    if (section === 'trash' || section === 'shares' || section === 'dashboard' || section === 'transfers') return;
 
     const destId = section === 'drive' ? folderId : 'root';
     const resolvedDest = destId === 'root' ? activeAccount?.rootFolderId || 'root' : destId;
@@ -1126,6 +1129,7 @@ function AuthenticatedApp() {
             clearSelection();
           }}
           counts={countsQuery.data}
+          transferCount={pendingBadgeCount}
           tags={tags}
           vaultUnlocked={vaultUnlocked}
           onUploadClick={() => fileInputRef.current?.click()}
@@ -1161,7 +1165,7 @@ function AuthenticatedApp() {
                 if (!selectMode && selectedIds.size > 0) clearSelection();
               }}
               onContextMenu={(e) => {
-                if (!activeAccount || section === 'shares' || section === 'dashboard') return;
+                if (!activeAccount || section === 'shares' || section === 'dashboard' || section === 'transfers') return;
                 e.preventDefault();
                 setContextMenu({ x: e.clientX, y: e.clientY, file: null });
               }}
@@ -1264,7 +1268,7 @@ function AuthenticatedApp() {
 
                     <div className={`${selectMode ? 'hidden lg:flex' : 'flex'} items-center justify-between gap-2 min-w-0`}>
                       {/* Mobile inline clickable breadcrumb when inside a subfolder; otherwise clean title */}
-                      {section !== 'dashboard' && section !== 'shares' && finderPathItems.length > 1 ? (
+                      {section !== 'dashboard' && section !== 'shares' && section !== 'transfers' && finderPathItems.length > 1 ? (
                         <div className="md:hidden flex items-center gap-0.5 overflow-x-auto no-scrollbar whitespace-nowrap min-w-0 text-[13px]">
                           {finderPathItems.map((seg, idx) => {
                             const isLast = idx === finderPathItems.length - 1;
@@ -1293,7 +1297,7 @@ function AuthenticatedApp() {
 
                       <div
                         className={`${
-                          section !== 'dashboard' && section !== 'shares' && finderPathItems.length > 1
+                          section !== 'dashboard' && section !== 'shares' && section !== 'transfers' && finderPathItems.length > 1
                             ? 'hidden md:flex'
                             : 'flex'
                         } items-center gap-2 min-w-0 text-sm font-semibold tracking-[-0.01em] truncate`}
@@ -1308,7 +1312,9 @@ function AuthenticatedApp() {
                               ? 'Shared Links'
                               : section === 'dashboard'
                                 ? 'Storage Analytics'
-                                : section}
+                                : section === 'transfers'
+                                  ? 'Transfers'
+                                  : section}
                           </span>
                         ) : (
                           <span className="truncate">{crumbs[crumbs.length - 1]?.name || 'My Drive'}</span>
@@ -1316,7 +1322,7 @@ function AuthenticatedApp() {
                       </div>
 
                       {/* Mobile/tablet compact right controls flush on the exact same title line */}
-                      {section !== 'dashboard' && section !== 'shares' && (
+                      {section !== 'dashboard' && section !== 'shares' && section !== 'transfers' && (
                         <div className="lg:hidden flex items-center gap-1.5 shrink-0">
                           {files.length > 0 && !isViewLocked && (
                             <button
@@ -1390,7 +1396,7 @@ function AuthenticatedApp() {
                       </button>
                     )}
 
-                    {section !== 'shares' && section !== 'trash' && section !== 'dashboard' && (
+                    {section !== 'shares' && section !== 'trash' && section !== 'dashboard' && section !== 'transfers' && (
                       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 -mx-2.5 px-2.5 sm:mx-0 sm:px-0">
                         {TYPE_CHIPS.map(([key, label]) => {
                           const active = fileType === key;
@@ -1442,7 +1448,14 @@ function AuthenticatedApp() {
                   </div>
 
                   {/* Main View */}
-                  {section === 'dashboard' && !trimmedSearch ? (
+                  {section === 'transfers' && !trimmedSearch ? (
+                    <TransfersView
+                      transfers={transfers}
+                      onCancel={(id) => void cancelTransfer(id)}
+                      onResumePaused={resumePausedJob}
+                      onClearCompleted={clearCompleted}
+                    />
+                  ) : section === 'dashboard' && !trimmedSearch ? (
                     <DashboardView
                       accountId={accId}
                       report={analyticsQuery.data}
@@ -1546,8 +1559,8 @@ function AuthenticatedApp() {
               )}
             </main>
 
-            {/* Desktop-only macOS Finder Bottom Path + Status + Zoom Bar (hidden on Dashboard & Mobile) */}
-            {activeAccount && section !== 'dashboard' && (
+            {/* Desktop-only macOS Finder Bottom Path + Status + Zoom Bar (hidden on Dashboard, Transfers & Mobile) */}
+            {activeAccount && section !== 'dashboard' && section !== 'transfers' && (
               <FinderPathBar
                 items={finderPathItems}
                 totalCount={files.length}
@@ -1568,8 +1581,8 @@ function AuthenticatedApp() {
             )}
           </div>
 
-          {/* Desktop Right Detail Inspector (hidden on Analytics Dashboard so full canvas breathes) */}
-          {activeAccount && section !== 'dashboard' && (
+          {/* Desktop Right Detail Inspector (hidden on Analytics & Transfers so full canvas breathes) */}
+          {activeAccount && section !== 'dashboard' && section !== 'transfers' && (
             <aside
               style={{ background: 'var(--sidebar)' }}
               className="hidden lg:flex w-72 shrink-0 b-l flex-col overflow-y-auto p-4 text-sm"
@@ -1580,6 +1593,7 @@ function AuthenticatedApp() {
                   selectedFiles={selectedFiles}
                   onOpenFolder={openFolder}
                   onPreview={(f) => setPreviewFile(f)}
+                  onDownload={(f) => void startDownload(f)}
                   onNativeShare={(f) => void handleNativeShare([f])}
                   onShare={(f) => setShareFile(f)}
                   onCopy={(f) => handleCopyFiles([f])}
@@ -1640,6 +1654,10 @@ function AuthenticatedApp() {
                 setMobileSheetOpen(false);
                 setPreviewFile(f);
               }}
+              onDownload={(f) => {
+                setMobileSheetOpen(false);
+                void startDownload(f);
+              }}
               onNativeShare={(f) => {
                 setMobileSheetOpen(false);
                 void handleNativeShare([f]);
@@ -1689,15 +1707,15 @@ function AuthenticatedApp() {
         <>
           <ContextMenu
             menu={contextMenu}
-            accountId={accId}
             view={view}
             selectedCount={contextMenu?.file && selectedIds.has(contextMenu.file.id) ? selectedFiles.length : 1}
             clipboardCount={clipboard?.files.length || 0}
             clipboardMode={clipboard?.mode || null}
-            canPasteHere={section !== 'trash' && section !== 'shares' && section !== 'dashboard'}
+            canPasteHere={section !== 'trash' && section !== 'shares' && section !== 'dashboard' && section !== 'transfers'}
             onClose={() => setContextMenu(null)}
             onOpenFolder={openFolder}
             onPreview={(f) => setPreviewFile(f)}
+            onDownload={(f) => void startDownload(f)}
             onNativeShare={(f) => {
               const targets = selectedIds.has(f.id) && selectedFiles.length > 1 ? selectedFiles : [f];
               void handleNativeShare(targets);
@@ -1768,6 +1786,7 @@ function AuthenticatedApp() {
             file={previewFile}
             onClose={() => setPreviewFile(null)}
             onStep={handleStepPreview}
+            onDownload={(f) => void startDownload(f)}
             onNativeShare={(f) => void handleNativeShare([f])}
             onExtract={(f) => {
               setPreviewFile(null);
@@ -1902,7 +1921,8 @@ function AuthenticatedApp() {
         selectedFiles.length <= 1 &&
         section !== 'trash' &&
         section !== 'shares' &&
-        section !== 'dashboard' && (
+        section !== 'dashboard' &&
+        section !== 'transfers' && (
           <div className="fixed bottom-24 md:bottom-12 left-1/2 -translate-x-1/2 z-30">
             <div className="ios-glass pl-3 pr-1.5 py-1.5 rounded-full flex items-center gap-2 text-xs whitespace-nowrap">
               <button
@@ -2054,11 +2074,10 @@ function AuthenticatedApp() {
         </div>
       )}
 
-      <UploadQueueToast
-        jobs={uploadJobs}
-        onClear={clearUploadJobs}
-        onResumePaused={resumePausedJob}
-        onCancelJob={(id) => void cancelUploadJob(id)}
+      <TransferMiniPill
+        transfers={transfers}
+        hidden={section === 'transfers'}
+        onOpenTransfers={() => handleSelectSection('transfers')}
       />
 
       {swUpdateReg && (

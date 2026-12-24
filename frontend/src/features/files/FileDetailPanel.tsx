@@ -10,6 +10,7 @@ interface FileDetailContentProps {
   selectedFiles?: FileRecord[];
   onOpenFolder: (id: string) => void;
   onPreview: (f: FileRecord) => void;
+  onDownload: (f: FileRecord) => void;
   onNativeShare: (f: FileRecord) => void;
   onShare: (f: FileRecord) => void;
   onCopy?: (f: FileRecord) => void;
@@ -37,6 +38,7 @@ export function FileDetailContent({
   selectedFiles = [],
   onOpenFolder,
   onPreview,
+  onDownload,
   onNativeShare,
   onShare,
   onCopy,
@@ -360,13 +362,14 @@ export function FileDetailContent({
                   </button>
                 </div>
                 <div className="grid grid-cols-3 gap-2 sm:gap-1.5">
-                  <a
-                    href={api.downloadUrl(accountId, file.id)}
+                  <button
+                    type="button"
+                    onClick={() => onDownload(file)}
                     style={{ background: 'var(--surface)', color: 'var(--ink)' }}
-                    className="h-10 sm:h-8 px-2 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-medium whitespace-nowrap flex items-center justify-center hover:opacity-85"
+                    className="h-10 sm:h-8 px-2 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-medium whitespace-nowrap flex items-center justify-center hover:opacity-85 cursor-pointer"
                   >
                     Save .zip
-                  </a>
+                  </button>
                   <button
                     type="button"
                     onClick={() => onCompress(file)}
@@ -421,13 +424,14 @@ export function FileDetailContent({
                   >
                     Link
                   </button>
-                  <a
-                    href={api.downloadUrl(accountId, file.id)}
+                  <button
+                    type="button"
+                    onClick={() => onDownload(file)}
                     style={{ background: 'var(--surface)', color: 'var(--ink)' }}
-                    className="h-10 sm:h-8 px-2 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-medium whitespace-nowrap flex items-center justify-center hover:opacity-85"
+                    className="h-10 sm:h-8 px-2 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-medium whitespace-nowrap flex items-center justify-center hover:opacity-85 cursor-pointer"
                   >
                     Save
-                  </a>
+                  </button>
                   {isExtractableArchive(file.name) ? (
                     <button
                       type="button"

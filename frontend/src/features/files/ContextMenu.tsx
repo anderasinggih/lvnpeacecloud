@@ -24,7 +24,6 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { api } from '../../lib/api';
 import { isExtractableArchive } from '../../lib/format';
 import type { FileRecord, ViewMode } from '../../lib/types';
 
@@ -36,7 +35,6 @@ export interface ContextMenuState {
 
 interface ContextMenuProps {
   menu: ContextMenuState | null;
-  accountId: number;
   view: ViewMode;
   selectedCount: number;
   clipboardCount: number;
@@ -45,6 +43,7 @@ interface ContextMenuProps {
   onClose: () => void;
   onOpenFolder: (id: string) => void;
   onPreview: (f: FileRecord) => void;
+  onDownload: (f: FileRecord) => void;
   onNativeShare: (f: FileRecord) => void;
   onShare: (f: FileRecord) => void;
   onCopy: (f: FileRecord) => void;
@@ -69,7 +68,6 @@ interface ContextMenuProps {
 
 export function ContextMenu({
   menu,
-  accountId,
   view,
   selectedCount,
   clipboardCount,
@@ -78,6 +76,7 @@ export function ContextMenu({
   onClose,
   onOpenFolder,
   onPreview,
+  onDownload,
   onNativeShare,
   onShare,
   onCopy,
@@ -220,14 +219,10 @@ export function ContextMenu({
                 <FolderOpen size={14} />
                 <span>Open</span>
               </button>
-              <a
-                href={api.downloadUrl(accountId, f.id)}
-                onClick={onClose}
-                className={itemCls}
-              >
+              <button type="button" className={itemCls} onClick={() => run(() => onDownload(f))}>
                 <Download size={14} />
                 <span>Download (.zip)</span>
-              </a>
+              </button>
               <button type="button" className={itemCls} onClick={() => run(() => onShare(f))}>
                 <Link2 size={14} />
                 <span>Share Link</span>
@@ -247,14 +242,10 @@ export function ContextMenu({
                 <Share size={14} />
                 <span>Send…</span>
               </button>
-              <a
-                href={api.downloadUrl(accountId, f.id)}
-                onClick={onClose}
-                className={itemCls}
-              >
+              <button type="button" className={itemCls} onClick={() => run(() => onDownload(f))}>
                 <Download size={14} />
                 <span>Download</span>
-              </a>
+              </button>
               <button type="button" className={itemCls} onClick={() => run(() => onShare(f))}>
                 <Link2 size={14} />
                 <span>Share Link</span>

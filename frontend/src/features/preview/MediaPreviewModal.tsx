@@ -24,6 +24,7 @@ interface MediaPreviewModalProps {
   file: FileRecord | null;
   onClose: () => void;
   onStep: (dir: -1 | 1) => void;
+  onDownload?: (f: FileRecord) => void;
   onNativeShare?: (f: FileRecord) => void;
   onExtract?: (f: FileRecord) => void;
   onToast: (msg: string) => void;
@@ -54,6 +55,7 @@ export function MediaPreviewModal({
   file,
   onClose,
   onStep,
+  onDownload,
   onNativeShare,
   onExtract,
   onToast,
@@ -261,13 +263,24 @@ export function MediaPreviewModal({
               <span className="hidden md:inline">Google Drive</span>
             </a>
           )}
-          <a
-            href={dlUrl}
-            className="h-8 px-3 rounded-full text-xs font-medium bg-white text-black inline-flex items-center gap-1.5 hover:opacity-90"
-          >
-            <Download size={13} />
-            <span className="hidden sm:inline">Download</span>
-          </a>
+          {onDownload ? (
+            <button
+              type="button"
+              onClick={() => onDownload(file)}
+              className="h-8 px-3 rounded-full text-xs font-medium bg-white text-black inline-flex items-center gap-1.5 hover:opacity-90 cursor-pointer"
+            >
+              <Download size={13} />
+              <span className="hidden sm:inline">Download</span>
+            </button>
+          ) : (
+            <a
+              href={dlUrl}
+              className="h-8 px-3 rounded-full text-xs font-medium bg-white text-black inline-flex items-center gap-1.5 hover:opacity-90"
+            >
+              <Download size={13} />
+              <span className="hidden sm:inline">Download</span>
+            </a>
+          )}
           <button
             type="button"
             aria-label="Close"

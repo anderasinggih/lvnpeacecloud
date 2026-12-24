@@ -9,7 +9,7 @@ export interface AppRoute {
   search: string;
 }
 
-const VALID_TYPES = new Set<FileTypeFilter>(['all', 'image', 'video', 'pdf', 'code', 'doc', 'archive']);
+const VALID_TYPES = new Set<FileTypeFilter>(['all', 'image', 'video', 'audio', 'pdf', 'code', 'doc', 'archive']);
 
 export function parseRoute(pathname: string, searchStr: string): AppRoute {
   const cleanPath = pathname.replace(/\/+$/, '') || '/';
@@ -56,6 +56,7 @@ export function parseRoute(pathname: string, searchStr: string): AppRoute {
 
   if (
     cleanPath === '/dashboard' ||
+    cleanPath === '/transfers' ||
     cleanPath === '/recent' ||
     cleanPath === '/starred' ||
     cleanPath === '/shares' ||

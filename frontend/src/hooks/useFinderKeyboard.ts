@@ -72,7 +72,7 @@ export function useFinderKeyboard({
     const onPaste = (e: ClipboardEvent) => {
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (section === 'trash' || section === 'shares' || section === 'dashboard') return;
+      if (section === 'trash' || section === 'shares' || section === 'dashboard' || section === 'transfers') return;
 
       const osFiles = extractPastedFiles(e);
       const hasInternal = Boolean(clipboard && clipboard.files.length > 0);
@@ -107,7 +107,7 @@ export function useFinderKeyboard({
     const onKey = (e: KeyboardEvent) => {
       const tag = document.activeElement?.tagName;
       const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
-      const inBrowser = section !== 'shares' && section !== 'dashboard';
+      const inBrowser = section !== 'shares' && section !== 'dashboard' && section !== 'transfers';
       const mod = e.metaKey || e.ctrlKey;
 
       if (mod && !isTyping && !previewFile && inBrowser) {

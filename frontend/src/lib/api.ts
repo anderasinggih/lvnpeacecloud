@@ -51,9 +51,14 @@ function uploadChunkXHR<T>(
   url: string,
   body: ArrayBuffer,
   contentRange: string,
-  onUploadProgress?: (loaded: number) => void
+  onUploadProgress?: (loaded: number) => void,
+  signal?: AbortSignal
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error('Upload cancelled'));
+      return;
+    }
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', url, true);
     xhr.withCredentials = true;
@@ -63,6 +68,10 @@ function uploadChunkXHR<T>(
       xhr.setRequestHeader('Content-Range', contentRange);
     }
 
+    const onAbort = () => xhr.abort();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const cleanup = () => signal?.removeEventListener('abort', onAbort);
+
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && onUploadProgress) {
         onUploadProgress(e.loaded);
@@ -70,6 +79,7 @@ function uploadChunkXHR<T>(
     };
 
     xhr.onload = () => {
+      cleanup();
       if (xhr.status >= 200 && xhr.status < 300) {
         try {
           resolve(JSON.parse(xhr.responseText) as T);
@@ -90,9 +100,18 @@ function uploadChunkXHR<T>(
       reject(new ApiError(msg, xhr.status, reason));
     };
 
-    xhr.onerror = () => reject(new Error('Connection interrupted'));
-    xhr.ontimeout = () => reject(new Error('Upload timed out'));
-    xhr.onabort = () => reject(new Error('Upload cancelled'));
+    xhr.onerror = () => {
+      cleanup();
+      reject(new Error('Connection interrupted'));
+    };
+    xhr.ontimeout = () => {
+      cleanup();
+      reject(new Error('Upload timed out'));
+    };
+    xhr.onabort = () => {
+      cleanup();
+      reject(new Error('Upload cancelled'));
+    };
     xhr.send(body);
   });
 }
@@ -286,10 +305,11 @@ export const api = {
     fileName: string;
     mimeType: string;
     existingUploadId?: string;
+    signal?: AbortSignal;
     onSessionReady?: (uploadId: string) => void;
     onProgress: (pct: number, uploadedBytes: number) => void;
   }): Promise<FileRecord | null> => {
-    const { accountId, parentId, file, fileName, mimeType, onSessionReady, onProgress } = opts;
+    const { accountId, parentId, file, fileName, mimeType, signal, onSessionReady, onProgress } = opts;
     const total = file.size;
     let uploadId = opts.existingUploadId || '';
     let offset = 0;
@@ -336,7 +356,9 @@ export const api = {
       const res = await uploadChunkXHR<{ completed: boolean; file?: FileRecord }>(
         `/api/uploads/${encodeURIComponent(uploadId)}/chunk`,
         new ArrayBuffer(0),
-        ''
+        '',
+        undefined,
+        signal
       );
       onProgress(100, 0);
       return res.file || null;
@@ -346,6 +368,7 @@ export const api = {
     let uploaded: FileRecord | null = null;
 
     while (offset < total) {
+      if (signal?.aborted) throw new Error('Upload cancelled');
       const end = Math.min(offset + CHUNK, total);
       const slice = file.slice(offset, end);
       let chunkBuf: ArrayBuffer;
@@ -360,6 +383,7 @@ export const api = {
       let lastErr: unknown = null;
 
       for (let attempt = 0; attempt < 3; attempt++) {
+        if (signal?.aborted) throw new Error('Upload cancelled');
         try {
           chunkRes = await uploadChunkXHR<{ completed: boolean; uploadedBytes?: number; file?: FileRecord }>(
             `/api/uploads/${encodeURIComponent(uploadId)}/chunk`,
@@ -370,11 +394,13 @@ export const api = {
               const liveBytes = Math.min(offset + loaded, Math.max(offset, end - 1));
               const pct = Math.min(99, Math.round((liveBytes / total) * 100));
               onProgress(pct, liveBytes);
-            }
+            },
+            signal
           );
           lastErr = null;
           break;
         } catch (err) {
+          if (signal?.aborted) throw new Error('Upload cancelled');
           lastErr = err;
           if (attempt < 2) {
             await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  ArrowUpDown,
   BarChart3,
   Clock,
   Cloud,
@@ -29,6 +30,7 @@ interface SidebarProps {
   onSelectSection: (s: Section) => void;
   onSelectTag: (id: number) => void;
   counts?: FolderCounts;
+  transferCount?: number;
   tags: Tag[];
   vaultUnlocked: boolean;
   onUploadClick: () => void;
@@ -50,6 +52,7 @@ export function Sidebar({
   onSelectSection,
   onSelectTag,
   counts,
+  transferCount = 0,
   tags,
   vaultUnlocked,
   onUploadClick,
@@ -68,6 +71,7 @@ export function Sidebar({
   const navItems: Array<{ id: Section; label: string; icon: typeof Folder; count?: number }> = [
     { id: 'drive', label: 'My Drive', icon: Folder, count: counts?.all },
     { id: 'dashboard', label: 'Analytics', icon: BarChart3 },
+    { id: 'transfers', label: 'Transfers', icon: ArrowUpDown, count: transferCount > 0 ? transferCount : undefined },
     { id: 'recent', label: 'Recent', icon: Clock, count: counts?.recent },
     { id: 'starred', label: 'Starred', icon: Star, count: counts?.starred },
     { id: 'shares', label: 'Shared Links', icon: Link2, count: counts?.shares },
