@@ -55,6 +55,7 @@ import { PublicSharePage, ShareCreateModal, SharesView } from './features/shares
 import { SettingsPage } from './features/settings/SettingsPage';
 import { TransfersView } from './features/transfers/TransfersView';
 import { TransferMiniPill } from './features/transfers/TransferMiniPill';
+import { UploadConflictModal } from './features/transfers/UploadConflictModal';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 
 const TYPE_CHIPS: Array<[FileTypeFilter, string]> = [
@@ -804,15 +805,18 @@ function AuthenticatedApp() {
     transfers,
     pendingBadgeCount,
     draggingExternal,
+    pendingConflict,
     fileInputRef,
     folderInputRef,
     resumeInputRef,
     uploadItems,
+    resolveConflict,
+    cancelConflict,
     startDownload,
     resumePausedJob,
     handleResumePickedFile,
     cancelTransfer,
-    clearCompleted,
+    clearLogs,
   } = useTransferManager({
     authenticated,
     accountId: accId,
@@ -1473,7 +1477,7 @@ function AuthenticatedApp() {
                       transfers={transfers}
                       onCancel={(id) => void cancelTransfer(id)}
                       onResumePaused={resumePausedJob}
-                      onClearCompleted={clearCompleted}
+                      onClearLogs={clearLogs}
                     />
                   ) : section === 'dashboard' && !trimmedSearch ? (
                     <DashboardView
@@ -1930,6 +1934,11 @@ function AuthenticatedApp() {
               refreshData();
               showToast(msg);
             }}
+          />
+          <UploadConflictModal
+            conflict={pendingConflict}
+            onResolve={resolveConflict}
+            onCancel={cancelConflict}
           />
         </>
       )}

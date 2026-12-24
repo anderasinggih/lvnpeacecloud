@@ -1,16 +1,27 @@
 import { useState } from 'react';
-import { ArrowDown, ArrowUp, CheckCircle2, Clock, PauseCircle, RotateCw, X, AlertCircle } from 'lucide-react';
-import { formatBytes } from '../../lib/format';
+import {
+  AlertCircle,
+  ArrowDown,
+  ArrowUp,
+  CheckCircle2,
+  Clock,
+  PauseCircle,
+  RotateCw,
+  SkipForward,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { formatBytes, formatDate } from '../../lib/format';
 import type { TransferItem } from '../../lib/types';
 
 interface TransfersViewProps {
   transfers: TransferItem[];
   onCancel: (id: string) => void;
   onResumePaused: (id: string) => void;
-  onClearCompleted: () => void;
+  onClearLogs: (scope: 'all' | 'failed' | 'history') => void;
 }
 
-type DirectionFilter = 'all' | 'upload' | 'download';
+type ViewFilter = 'all' | 'upload' | 'download' | 'failed';
 
 function formatEta(remainingBytes: number, speedBps?: number): string {
   if (!speedBps || speedBps <= 0 || remainingBytes <= 0) return '';
@@ -34,6 +45,26 @@ function TransferRow({
   const remaining = Math.max(0, item.totalBytes - item.transferredBytes);
   const eta = item.status === 'active' ? formatEta(remaining, item.speedBps) : '';
   const isRunning = item.status === 'active' || item.status === 'resuming';
+  const isLogEntry = item.status === 'done' || item.status === 'error' || item.status === 'skipped';
+  const timestamp = isLogEntry ? formatDate(new Date(item.finishedAt ?? item.createdAt).toISOString()) : '';
+
+  const iconBg =
+    item.status === 'error'
+      ? 'rgba(255, 69, 58, 0.14)'
+      : item.status === 'done'
+        ? 'rgba(48, 209, 88, 0.14)'
+        : item.status === 'skipped'
+          ? 'var(--surface)'
+          : 'var(--primary-soft)';
+
+  const iconColor =
+    item.status === 'error'
+      ? 'var(--error)'
+      : item.status === 'done'
+        ? 'var(--success)'
+        : item.status === 'skipped'
+          ? 'var(--ink-2)'
+          : 'var(--primary)';
 
   return (
     <div className="px-4 py-3 space-y-2">
@@ -41,25 +72,14 @@ function TransferRow({
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <div
             className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
-            style={{
-              background:
-                item.status === 'error'
-                  ? 'rgba(255, 69, 58, 0.14)'
-                  : item.status === 'done'
-                    ? 'rgba(48, 209, 88, 0.14)'
-                    : 'var(--primary-soft)',
-              color:
-                item.status === 'error'
-                  ? 'var(--error)'
-                  : item.status === 'done'
-                    ? 'var(--success)'
-                    : 'var(--primary)',
-            }}
+            style={{ background: iconBg, color: iconColor }}
           >
             {item.status === 'done' ? (
               <CheckCircle2 size={15} />
             ) : item.status === 'error' ? (
               <AlertCircle size={15} />
+            ) : item.status === 'skipped' ? (
+              <SkipForward size={15} />
             ) : item.status === 'waiting' ? (
               <Clock size={15} />
             ) : item.status === 'paused' ? (
@@ -79,6 +99,11 @@ function TransferRow({
                 <span>Waiting{item.totalBytes > 0 ? ` · ${formatBytes(item.totalBytes)}` : ''}</span>
               ) : item.status === 'done' ? (
                 <span>{item.totalBytes > 0 ? formatBytes(item.totalBytes) : 'Complete'}</span>
+              ) : item.status === 'skipped' ? (
+                <span>
+                  Skipped (already exists)
+                  {item.totalBytes > 0 ? ` · ${formatBytes(item.totalBytes)}` : ''}
+                </span>
               ) : item.status === 'error' ? (
                 <span style={{ color: 'var(--error)' }}>{item.error || 'Failed'}</span>
               ) : item.totalBytes > 0 ? (
@@ -94,6 +119,12 @@ function TransferRow({
                   <span>
                     {formatBytes(item.speedBps)}/s{eta ? ` · ${eta}` : ''}
                   </span>
+                </>
+              )}
+              {timestamp && (
+                <>
+                  <span>·</span>
+                  <span>{timestamp}</span>
                 </>
               )}
             </div>
@@ -119,7 +150,7 @@ function TransferRow({
           )}
           <button
             type="button"
-            title={item.status === 'done' || item.status === 'error' ? 'Remove' : 'Cancel'}
+            title={isLogEntry ? 'Remove log entry (keeps Drive file)' : 'Cancel'}
             onClick={() => onCancel(item.id)}
             style={{ color: 'var(--ink-3)' }}
             className="w-7 h-7 rounded-full hover:bg-[var(--hover)] flex items-center justify-center cursor-pointer"
@@ -149,30 +180,41 @@ export function TransfersView({
   transfers,
   onCancel,
   onResumePaused,
-  onClearCompleted,
+  onClearLogs,
 }: TransfersViewProps) {
-  const [filter, setFilter] = useState<DirectionFilter>('all');
+  const [filter, setFilter] = useState<ViewFilter>('all');
 
-  const filtered = filter === 'all' ? transfers : transfers.filter((t) => t.direction === filter);
+  const totalFailed = transfers.filter((t) => t.status === 'error').length;
+  const totalHistory = transfers.filter((t) => t.status === 'done' || t.status === 'skipped').length;
+  const hasAnyLogs = totalFailed > 0 || totalHistory > 0;
+
+  const filtered =
+    filter === 'all'
+      ? transfers
+      : filter === 'failed'
+        ? transfers.filter((t) => t.status === 'error')
+        : transfers.filter((t) => t.direction === filter);
+
   const active = filtered.filter((t) => t.status === 'active' || t.status === 'resuming');
   const waiting = filtered.filter((t) => t.status === 'waiting');
   const paused = filtered.filter((t) => t.status === 'paused');
-  const finished = filtered.filter((t) => t.status === 'done' || t.status === 'error');
-  const hasAnyFinished = transfers.some((t) => t.status === 'done' || t.status === 'error');
+  const failed = filtered.filter((t) => t.status === 'error');
+  const history = filtered.filter((t) => t.status === 'done' || t.status === 'skipped');
 
   const sectionLabel = 'px-1 text-[11px] font-medium uppercase tracking-wider';
 
   return (
     <div className="w-full max-w-3xl space-y-5 pb-6">
-      {/* Top Filter Chips + Clear Completed */}
+      {/* Top Filter Chips + Clear All Logs */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 flex-wrap">
           {(
             [
               ['all', 'All'],
               ['upload', 'Uploads'],
               ['download', 'Downloads'],
-            ] as Array<[DirectionFilter, string]>
+              ['failed', totalFailed > 0 ? `Failed (${totalFailed})` : 'Failed'],
+            ] as Array<[ViewFilter, string]>
           ).map(([key, label]) => {
             const selected = filter === key;
             return (
@@ -183,7 +225,11 @@ export function TransfersView({
                 style={
                   selected
                     ? { background: 'var(--primary)', color: 'var(--primary-ink)', borderColor: 'var(--primary)' }
-                    : { background: 'var(--card)', color: 'var(--ink-2)', borderColor: 'var(--border)' }
+                    : {
+                        background: 'var(--card)',
+                        color: key === 'failed' && totalFailed > 0 ? 'var(--error)' : 'var(--ink-2)',
+                        borderColor: 'var(--border)',
+                      }
                 }
                 className="px-3 py-1 rounded-full text-xs border font-medium transition-colors cursor-pointer"
               >
@@ -193,14 +239,15 @@ export function TransfersView({
           })}
         </div>
 
-        {hasAnyFinished && (
+        {hasAnyLogs && (
           <button
             type="button"
-            onClick={onClearCompleted}
+            onClick={() => onClearLogs(filter === 'failed' ? 'failed' : 'all')}
             style={{ color: 'var(--ink-2)', background: 'var(--card)', borderColor: 'var(--border)' }}
-            className="px-3 py-1 rounded-full border text-xs font-medium hover:opacity-80 cursor-pointer"
+            className="px-3 py-1 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 hover:opacity-80 cursor-pointer"
           >
-            Clear Completed
+            <Trash2 size={11} />
+            <span>{filter === 'failed' ? 'Clear Failed Logs' : 'Clear Logs'}</span>
           </button>
         )}
       </div>
@@ -211,9 +258,13 @@ export function TransfersView({
           className="rounded-2xl b-all p-12 text-center space-y-1.5"
         >
           <div className="text-sm font-medium" style={{ color: 'var(--ink)' }}>
-            No transfers
+            {filter === 'failed' ? 'No failed transfers' : 'No transfers'}
           </div>
-          <div className="text-xs">Uploads and downloads will appear here.</div>
+          <div className="text-xs">
+            {filter === 'failed'
+              ? 'Interrupted or failed uploads and downloads are logged here.'
+              : 'Uploads and downloads will appear here.'}
+          </div>
         </div>
       ) : (
         <div className="space-y-5">
@@ -256,17 +307,56 @@ export function TransfersView({
             </section>
           )}
 
-          {finished.length > 0 && (
+          {failed.length > 0 && (
             <section className="space-y-2">
-              <div className={sectionLabel} style={{ color: 'var(--ink-3)' }}>
-                Completed ({finished.length})
+              <div className="flex items-center justify-between px-1">
+                <div className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--error)' }}>
+                  Failed ({failed.length})
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onClearLogs('failed')}
+                  style={{ color: 'var(--ink-3)' }}
+                  className="text-[11px] font-medium hover:opacity-80 cursor-pointer"
+                >
+                  Clear Failed
+                </button>
               </div>
               <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">
-                {finished.map((item) => (
+                {failed.map((item) => (
                   <TransferRow key={item.id} item={item} onCancel={onCancel} onResumePaused={onResumePaused} />
                 ))}
               </div>
             </section>
+          )}
+
+          {history.length > 0 && (
+            <section className="space-y-2">
+              <div className="flex items-center justify-between px-1">
+                <div className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+                  History ({history.length})
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onClearLogs('history')}
+                  style={{ color: 'var(--ink-3)' }}
+                  className="text-[11px] font-medium hover:opacity-80 cursor-pointer"
+                >
+                  Clear History
+                </button>
+              </div>
+              <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">
+                {history.map((item) => (
+                  <TransferRow key={item.id} item={item} onCancel={onCancel} onResumePaused={onResumePaused} />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {hasAnyLogs && (
+            <p className="px-1 text-[11px]" style={{ color: 'var(--ink-3)' }}>
+              Removing entries clears the transfer log only — files on Google Drive are never deleted.
+            </p>
           )}
         </div>
       )}

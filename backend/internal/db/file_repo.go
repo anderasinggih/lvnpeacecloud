@@ -341,6 +341,45 @@ func (d *DB) GetFile(ctx context.Context, accountID int64, fileID string) (*mode
 	return &f, nil
 }
 
+// FindChildFolder looks up an existing non-trashed owned subfolder by name under parentID.
+func (d *DB) FindChildFolder(ctx context.Context, accountID int64, parentID, name string) (*model.FileRecord, error) {
+	row := d.sql.QueryRowContext(ctx, fmt.Sprintf(`
+		SELECT %s
+		FROM files f
+		LEFT JOIN files p ON p.account_id = f.account_id AND p.id = f.parent_id
+		LEFT JOIN protected_folders pf ON pf.account_id = f.account_id AND pf.folder_id = f.id
+		WHERE f.account_id = ? AND f.parent_id = ? AND f.is_folder = 1 AND f.trashed = 0 AND f.owned_by_me = 1 AND f.name = ?
+		ORDER BY f.modified_time DESC
+		LIMIT 1
+	`, fileSelectCols), accountID, parentID, strings.TrimSpace(name))
+
+	f, err := scanFile(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &f, nil
+}
+
+// ListDirectChildrenFast returns direct non-trashed owned children of parentID without heavy recursive size CTEs.
+func (d *DB) ListDirectChildrenFast(ctx context.Context, accountID int64, parentID string) ([]model.FileRecord, error) {
+	rows, err := d.sql.QueryContext(ctx, fmt.Sprintf(`
+		SELECT %s
+		FROM files f
+		LEFT JOIN files p ON p.account_id = f.account_id AND p.id = f.parent_id
+		LEFT JOIN protected_folders pf ON pf.account_id = f.account_id AND pf.folder_id = f.id
+		WHERE f.account_id = ? AND f.parent_id = ? AND f.trashed = 0 AND f.owned_by_me = 1
+		LIMIT 5000
+	`, fileSelectCols), accountID, parentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanFiles(rows)
+}
+
 // AttachFolderSizes computes exact recursive byte totals & descendant item counts for all folders in items in one CTE.
 func (d *DB) AttachFolderSizes(ctx context.Context, accountID int64, items []model.FileRecord, includeTrashed bool) error {
 	folderIDs := make([]string, 0)

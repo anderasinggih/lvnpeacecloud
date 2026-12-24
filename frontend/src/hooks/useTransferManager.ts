@@ -7,13 +7,26 @@ import {
   type QueuedUploadItem,
 } from '../lib/folderUpload';
 import {
+  clearTransferLog,
+  deleteTransferLogEntry,
+  isTerminalTransferStatus,
+  loadTransferLog,
+  upsertTransferLog,
+} from '../lib/transferLog';
+import {
   deletePendingUpload,
   listPendingUploads,
   savePendingUpload,
   updatePendingUpload,
   type PersistedUpload,
 } from '../lib/uploadStore';
-import type { FileRecord, Section, TransferItem } from '../lib/types';
+import type {
+  ConflictResolution,
+  FileRecord,
+  Section,
+  TransferItem,
+  UploadConflict,
+} from '../lib/types';
 
 interface UseTransferManagerArgs {
   authenticated: boolean;
@@ -24,12 +37,20 @@ interface UseTransferManagerArgs {
   onToast: (msg: string) => void;
 }
 
+export interface PendingUploadConflict {
+  accountId: number;
+  baseParent: string;
+  items: QueuedUploadItem[];
+  conflicts: UploadConflict[];
+}
+
 interface PendingUploadEntry {
   id: string;
   accountId: number;
   baseParent: string;
   item: QueuedUploadItem;
   displayName: string;
+  replaceFileId?: string;
 }
 
 const MAX_STREAM_DOWNLOAD_BYTES = 250 * 1024 * 1024; // 250 MiB in-memory blob cap
@@ -46,11 +67,34 @@ function triggerBrowserSave(blob: Blob, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+function splitFileName(name: string): { stem: string; ext: string } {
+  const dot = name.lastIndexOf('.');
+  if (dot <= 0) return { stem: name, ext: '' };
+  return { stem: name.slice(0, dot), ext: name.slice(dot) };
+}
+
+function buildKeepBothName(name: string, usedKeys: Set<string>, dirPrefix: string): string {
+  const { stem, ext } = splitFileName(name);
+  let n = 2;
+  while (n < 10_000) {
+    const candidate = `${stem} (${n})${ext}`;
+    const key = `${dirPrefix}/${candidate}`;
+    if (!usedKeys.has(key)) {
+      usedKeys.add(key);
+      return candidate;
+    }
+    n++;
+  }
+  return `${stem} (${Date.now()})${ext}`;
+}
+
 /**
  * Unified, modular Upload & Download Transfer Manager:
- * - Immediate waiting queue for multi-file & folder uploads
+ * - Smart pre-upload duplicate detection (Skip / Replace / Keep Both)
+ * - Immediate waiting queue for multi-file & folder uploads (3x parallel direct-to-Drive)
  * - Real-time MB/MB progress, speed, and cancel support for uploads & downloads
  * - IndexedDB silent auto-resume across page reloads
+ * - Persistent Failed / Completed / Skipped history logs (log-only deletion; never touches Drive files)
  */
 export function useTransferManager({
   authenticated,
@@ -62,6 +106,10 @@ export function useTransferManager({
 }: UseTransferManagerArgs) {
   const [transfers, setTransfers] = useState<TransferItem[]>([]);
   const [draggingExternal, setDraggingExternal] = useState(false);
+  const [pendingConflict, setPendingConflict] = useState<PendingUploadConflict | null>(null);
+
+  const accountIdRef = useRef(accountId);
+  accountIdRef.current = accountId;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
@@ -69,6 +117,7 @@ export function useTransferManager({
   const resumingRecordRef = useRef<PersistedUpload | null>(null);
   const pausedUploadsRef = useRef<Map<string, PersistedUpload>>(new Map());
   const uploadQueueRef = useRef<PendingUploadEntry[]>([]);
+  const conflictQueueRef = useRef<PendingUploadConflict[]>([]);
   const activeWorkersRef = useRef(0);
   const folderCacheRef = useRef<Map<string, Promise<string>>>(new Map());
   const batchStatsRef = useRef({ uploaded: 0, lastName: '' });
@@ -90,9 +139,35 @@ export function useTransferManager({
     [onRefresh]
   );
 
-  const patchTransfer = useCallback((id: string, patch: Partial<TransferItem>) => {
-    setTransfers((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
-  }, []);
+  const patchTransfer = useCallback(
+    (id: string, patch: Partial<TransferItem>, persistForAccount?: number) => {
+      setTransfers((prev) =>
+        prev.map((t) => {
+          if (t.id !== id) return t;
+          const next: TransferItem = { ...t, ...patch };
+          if (persistForAccount && isTerminalTransferStatus(next.status)) {
+            upsertTransferLog(persistForAccount, next);
+          }
+          return next;
+        })
+      );
+    },
+    []
+  );
+
+  // Load saved transfer logs (Failed / Completed / Skipped) whenever the active account changes
+  useEffect(() => {
+    if (!authenticated || !accountId) {
+      setTransfers([]);
+      return;
+    }
+    const saved = loadTransferLog(accountId);
+    setTransfers((prev) => {
+      const live = prev.filter((t) => !isTerminalTransferStatus(t.status));
+      const liveIds = new Set(live.map((t) => t.id));
+      return [...live, ...saved.filter((s) => !liveIds.has(s.id))];
+    });
+  }, [authenticated, accountId]);
 
   const runResumableJob = useCallback(
     async (
@@ -170,14 +245,19 @@ export function useTransferManager({
         // Clean up IndexedDB after any non-blocking initial save finishes (zero race, zero zombie entries)
         void (savePromise || Promise.resolve()).then(() => deletePendingUpload(rec.id));
         pausedUploadsRef.current.delete(rec.id);
-        patchTransfer(rec.id, {
-          progress: 100,
-          transferredBytes: rec.size,
-          totalBytes: rec.size,
-          speedBps: undefined,
-          status: 'done',
-          error: undefined,
-        });
+        patchTransfer(
+          rec.id,
+          {
+            progress: 100,
+            transferredBytes: rec.size,
+            totalBytes: rec.size,
+            speedBps: undefined,
+            status: 'done',
+            error: undefined,
+            finishedAt: Date.now(),
+          },
+          rec.accountId
+        );
         scheduleRefresh(false);
         return true;
       } catch (err) {
@@ -189,7 +269,16 @@ export function useTransferManager({
           return false;
         }
         const msg = err instanceof Error ? err.message : 'Upload failed';
-        patchTransfer(rec.id, { status: 'error', speedBps: undefined, error: msg });
+        patchTransfer(
+          rec.id,
+          {
+            status: 'error',
+            speedBps: undefined,
+            error: msg,
+            finishedAt: Date.now(),
+          },
+          rec.accountId
+        );
         return false;
       }
     },
@@ -213,6 +302,12 @@ export function useTransferManager({
               next.item.relativeDir,
               folderCacheRef.current
             );
+
+            // Replace mode: safely move conflicting old Drive file to Trash before uploading replacement
+            if (next.replaceFileId) {
+              await api.updateFile(next.accountId, next.replaceFileId, { trashed: true }).catch(() => {});
+            }
+
             const persisted: PersistedUpload = {
               id: next.id,
               accountId: next.accountId,
@@ -236,7 +331,16 @@ export function useTransferManager({
             }
           } catch (err) {
             const msg = err instanceof Error ? err.message : 'Upload failed';
-            patchTransfer(next.id, { status: 'error', speedBps: undefined, error: msg });
+            patchTransfer(
+              next.id,
+              {
+                status: 'error',
+                speedBps: undefined,
+                error: msg,
+                finishedAt: Date.now(),
+              },
+              next.accountId
+            );
           }
         }
       } finally {
@@ -298,24 +402,10 @@ export function useTransferManager({
     })();
   }, [authenticated, accountId, runResumableJob, onToast]);
 
-  // Enqueue all selected/dropped files immediately into the Waiting List
-  const uploadItems = useCallback(
-    (items: QueuedUploadItem[]) => {
-      if (items.length === 0 || !accountId) return;
-      const baseParent = section === 'drive' ? folderId : 'root';
+  const enqueueUploadEntries = useCallback(
+    (entries: PendingUploadEntry[]) => {
+      if (entries.length === 0) return;
       const now = Date.now();
-
-      const entries: PendingUploadEntry[] = items.map((item, idx) => {
-        const displayName = item.relativeDir ? `${item.relativeDir}/${item.file.name}` : item.file.name;
-        return {
-          id: `up-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-          accountId,
-          baseParent,
-          item,
-          displayName,
-        };
-      });
-
       setTransfers((prev) => [
         ...entries.map<TransferItem>((e) => ({
           id: e.id,
@@ -333,14 +423,172 @@ export function useTransferManager({
       uploadQueueRef.current.push(...entries);
       void drainUploadQueue();
     },
-    [accountId, folderId, section, drainUploadQueue]
+    [drainUploadQueue]
   );
+
+  // Check for existing files before queuing uploads; prompt Skip / Replace / Keep Both if any collide
+  const uploadItems = useCallback(
+    async (items: QueuedUploadItem[]) => {
+      if (items.length === 0 || !accountId) return;
+      const baseParent = section === 'drive' ? folderId : 'root';
+
+      let conflicts: UploadConflict[] = [];
+      try {
+        const check = await api.checkUploadConflicts(
+          accountId,
+          baseParent,
+          items.map((it) => ({
+            relativeDir: it.relativeDir,
+            name: it.file.name,
+            size: it.file.size,
+          }))
+        );
+        conflicts = check.conflicts || [];
+      } catch {
+        // Fail open if index check fails so uploads are never blocked
+        conflicts = [];
+      }
+
+      if (conflicts.length > 0) {
+        const batch: PendingUploadConflict = { accountId, baseParent, items, conflicts };
+        setPendingConflict((curr) => {
+          if (curr) {
+            conflictQueueRef.current.push(batch);
+            return curr;
+          }
+          return batch;
+        });
+        return;
+      }
+
+      const now = Date.now();
+      const entries: PendingUploadEntry[] = items.map((item, idx) => ({
+        id: `up-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        accountId,
+        baseParent,
+        item,
+        displayName: item.relativeDir ? `${item.relativeDir}/${item.file.name}` : item.file.name,
+      }));
+      enqueueUploadEntries(entries);
+    },
+    [accountId, folderId, section, enqueueUploadEntries]
+  );
+
+  const popNextConflict = useCallback(() => {
+    const next = conflictQueueRef.current.shift() || null;
+    setPendingConflict(next);
+  }, []);
+
+  const resolveConflict = useCallback(
+    (mode: ConflictResolution) => {
+      if (!pendingConflict) return;
+      const { accountId: targetAccountId, baseParent, items, conflicts } = pendingConflict;
+      const conflictByIdx = new Map<number, UploadConflict>();
+      for (const c of conflicts) conflictByIdx.set(c.index, c);
+
+      const now = Date.now();
+      const entries: PendingUploadEntry[] = [];
+      const skippedLogs: TransferItem[] = [];
+
+      if (mode === 'skip') {
+        items.forEach((item, idx) => {
+          const displayName = item.relativeDir ? `${item.relativeDir}/${item.file.name}` : item.file.name;
+          if (conflictByIdx.has(idx)) {
+            const logItem: TransferItem = {
+              id: `skip-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+              direction: 'upload',
+              name: displayName,
+              progress: 100,
+              transferredBytes: item.file.size,
+              totalBytes: item.file.size,
+              status: 'skipped',
+              createdAt: now,
+              finishedAt: now,
+            };
+            skippedLogs.push(logItem);
+            upsertTransferLog(targetAccountId, logItem);
+          } else {
+            entries.push({
+              id: `up-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+              accountId: targetAccountId,
+              baseParent,
+              item,
+              displayName,
+            });
+          }
+        });
+
+        if (skippedLogs.length > 0) {
+          setTransfers((prev) => [...skippedLogs, ...prev]);
+        }
+        if (entries.length === 0) {
+          onToast(
+            skippedLogs.length === 1
+              ? `Skipped "${skippedLogs[0].name}"`
+              : `Skipped ${skippedLogs.length} existing files`
+          );
+        } else {
+          onToast(`Skipping ${skippedLogs.length} existing · uploading ${entries.length} new`);
+          enqueueUploadEntries(entries);
+        }
+      } else if (mode === 'replace') {
+        items.forEach((item, idx) => {
+          const c = conflictByIdx.get(idx);
+          const displayName = item.relativeDir ? `${item.relativeDir}/${item.file.name}` : item.file.name;
+          entries.push({
+            id: `up-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+            accountId: targetAccountId,
+            baseParent,
+            item,
+            displayName,
+            replaceFileId: c?.existingFileId,
+          });
+        });
+        enqueueUploadEntries(entries);
+      } else {
+        // keep_both: auto-suffix conflicting filenames cleanly e.g. photo (2).jpg
+        const usedKeys = new Set<string>(
+          items.map((it) => `${it.relativeDir}/${it.file.name}`)
+        );
+        items.forEach((item, idx) => {
+          let finalItem = item;
+          if (conflictByIdx.has(idx)) {
+            const newName = buildKeepBothName(item.file.name, usedKeys, item.relativeDir);
+            const renamed = new File([item.file], newName, {
+              type: item.file.type,
+              lastModified: item.file.lastModified,
+            });
+            finalItem = { file: renamed, relativeDir: item.relativeDir };
+          }
+          const displayName = finalItem.relativeDir
+            ? `${finalItem.relativeDir}/${finalItem.file.name}`
+            : finalItem.file.name;
+          entries.push({
+            id: `up-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+            accountId: targetAccountId,
+            baseParent,
+            item: finalItem,
+            displayName,
+          });
+        });
+        enqueueUploadEntries(entries);
+      }
+
+      popNextConflict();
+    },
+    [pendingConflict, enqueueUploadEntries, onToast, popNextConflict]
+  );
+
+  const cancelConflict = useCallback(() => {
+    popNextConflict();
+  }, [popNextConflict]);
 
   // Tracked File / Folder(.zip) Download with live MB/MB + speed + cancel
   const startDownload = useCallback(
     async (file: FileRecord) => {
       if (!accountId) return;
-      const dlUrl = api.downloadUrl(accountId, file.id);
+      const targetAccountId = accountId;
+      const dlUrl = api.downloadUrl(targetAccountId, file.id);
       const saveName = file.isFolder
         ? `${file.name}.zip`
         : file.mimeType.startsWith('application/vnd.google-apps.') && !file.name.toLowerCase().endsWith('.pdf')
@@ -398,13 +646,18 @@ export function useTransferManager({
         if (!res.body) {
           const blob = await res.blob();
           triggerBrowserSave(blob, saveName);
-          patchTransfer(id, {
-            progress: 100,
-            transferredBytes: blob.size,
-            totalBytes: blob.size,
-            speedBps: undefined,
-            status: 'done',
-          });
+          patchTransfer(
+            id,
+            {
+              progress: 100,
+              transferredBytes: blob.size,
+              totalBytes: blob.size,
+              speedBps: undefined,
+              status: 'done',
+              finishedAt: Date.now(),
+            },
+            targetAccountId
+          );
           controllersRef.current.delete(id);
           return;
         }
@@ -440,13 +693,18 @@ export function useTransferManager({
         const blob = new Blob(chunks, { type: contentType });
         triggerBrowserSave(blob, saveName);
         controllersRef.current.delete(id);
-        patchTransfer(id, {
-          progress: 100,
-          transferredBytes: loaded,
-          totalBytes: loaded,
-          speedBps: undefined,
-          status: 'done',
-        });
+        patchTransfer(
+          id,
+          {
+            progress: 100,
+            transferredBytes: loaded,
+            totalBytes: loaded,
+            speedBps: undefined,
+            status: 'done',
+            finishedAt: Date.now(),
+          },
+          targetAccountId
+        );
       } catch (err) {
         controllersRef.current.delete(id);
         if (ac.signal.aborted || cancelledIdsRef.current.has(id)) {
@@ -454,7 +712,16 @@ export function useTransferManager({
           return;
         }
         const msg = err instanceof Error ? err.message : 'Download failed';
-        patchTransfer(id, { status: 'error', speedBps: undefined, error: msg });
+        patchTransfer(
+          id,
+          {
+            status: 'error',
+            speedBps: undefined,
+            error: msg,
+            finishedAt: Date.now(),
+          },
+          targetAccountId
+        );
       }
     },
     [accountId, onToast, patchTransfer]
@@ -491,7 +758,7 @@ export function useTransferManager({
       setDraggingExternal(false);
       if (e.dataTransfer) {
         void extractDroppedEntries(e.dataTransfer).then((queued) => {
-          if (queued.length > 0) uploadItems(queued);
+          if (queued.length > 0) void uploadItems(queued);
         });
       }
     };
@@ -530,6 +797,7 @@ export function useTransferManager({
     [runResumableJob, onToast]
   );
 
+  // Cancels active/waiting/paused transfer OR removes a log entry ONLY (never touches Google Drive files)
   const cancelTransfer = useCallback(async (id: string) => {
     cancelledIdsRef.current.add(id);
     uploadQueueRef.current = uploadQueueRef.current.filter((e) => e.id !== id);
@@ -544,16 +812,27 @@ export function useTransferManager({
     }
     pausedUploadsRef.current.delete(id);
     await deletePendingUpload(id);
+    deleteTransferLogEntry(accountIdRef.current, id);
     setTransfers((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const clearCompleted = useCallback(() => {
-    setTransfers((prev) => prev.filter((t) => t.status !== 'done' && t.status !== 'error'));
+  // Strictly clears local transfer log entries — NEVER deletes files on Google Drive
+  const clearLogs = useCallback((scope: 'all' | 'failed' | 'history') => {
+    clearTransferLog(accountIdRef.current, scope);
+    setTransfers((prev) =>
+      prev.filter((t) => {
+        if (!isTerminalTransferStatus(t.status)) return true;
+        if (scope === 'all') return false;
+        if (scope === 'failed') return t.status !== 'error';
+        return t.status === 'error';
+      })
+    );
   }, []);
 
   const activeCount = transfers.filter((t) => t.status === 'active' || t.status === 'resuming').length;
   const waitingCount = transfers.filter((t) => t.status === 'waiting').length;
   const pausedCount = transfers.filter((t) => t.status === 'paused').length;
+  const failedCount = transfers.filter((t) => t.status === 'error').length;
   const pendingBadgeCount = activeCount + waitingCount + pausedCount;
 
   return {
@@ -561,16 +840,20 @@ export function useTransferManager({
     activeCount,
     waitingCount,
     pausedCount,
+    failedCount,
     pendingBadgeCount,
     draggingExternal,
+    pendingConflict,
     fileInputRef,
     folderInputRef,
     resumeInputRef,
     uploadItems,
+    resolveConflict,
+    cancelConflict,
     startDownload,
     resumePausedJob,
     handleResumePickedFile,
     cancelTransfer,
-    clearCompleted,
+    clearLogs,
   };
 }

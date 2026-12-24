@@ -145,8 +145,8 @@ export async function ensureFolderPath(
     let pending = cache.get(key);
     if (!pending) {
       pending = api
-        .createFolder(accountId, currParent, seg)
-        .then((created) => created.id)
+        .ensureFolder(accountId, currParent, seg)
+        .then((folder) => folder.id)
         .catch((err) => {
           cache.delete(key);
           throw err;

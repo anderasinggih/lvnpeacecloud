@@ -218,11 +218,23 @@ export interface TransferItem {
   transferredBytes: number;
   totalBytes: number;
   speedBps?: number;
-  status: 'waiting' | 'active' | 'resuming' | 'paused' | 'done' | 'error';
+  status: 'waiting' | 'active' | 'resuming' | 'paused' | 'done' | 'error' | 'skipped';
   uploadId?: string;
   error?: string;
   createdAt: number;
+  finishedAt?: number;
 }
+
+export interface UploadConflict {
+  index: number;
+  relativeDir: string;
+  name: string;
+  existingFileId: string;
+  existingSize: number;
+  sameSize: boolean;
+}
+
+export type ConflictResolution = 'skip' | 'replace' | 'keep_both';
 
 export interface OrganizerConfig {
   configured: boolean;

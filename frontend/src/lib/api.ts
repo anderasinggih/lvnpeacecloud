@@ -14,6 +14,7 @@ import type {
   PublicShareMeta,
   ShareLink,
   Tag,
+  UploadConflict,
 } from './types';
 
 export class ApiError extends Error {
@@ -253,6 +254,22 @@ export const api = {
       method: 'POST',
       headers: withAccount(accountId),
       body: JSON.stringify({ parentId, name }),
+    }),
+  ensureFolder: (accountId: number, parentId: string, name: string) =>
+    request<FileRecord>('/api/folders/ensure', {
+      method: 'POST',
+      headers: withAccount(accountId),
+      body: JSON.stringify({ parentId, name }),
+    }),
+  checkUploadConflicts: (
+    accountId: number,
+    parentId: string,
+    items: Array<{ relativeDir: string; name: string; size: number }>
+  ) =>
+    request<{ conflicts: UploadConflict[] }>('/api/uploads/check-conflicts', {
+      method: 'POST',
+      headers: withAccount(accountId),
+      body: JSON.stringify({ parentId, items }),
     }),
   setFolderProtected: (accountId: number, folderId: string, isProtected: boolean) =>
     request<FileRecord>(`/api/folders/${encodeURIComponent(folderId)}/protect`, {

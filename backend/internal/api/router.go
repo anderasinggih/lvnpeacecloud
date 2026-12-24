@@ -109,6 +109,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/files/{id}/preview", s.requireAuth(s.handleDocumentPreview))
 	mux.HandleFunc("GET /api/search", s.requireAuth(s.handleSearchFiles))
 	mux.HandleFunc("POST /api/folders", s.requireAuth(s.handleCreateFolder))
+	mux.HandleFunc("POST /api/folders/ensure", s.requireAuth(s.handleEnsureFolder))
 	mux.HandleFunc("PUT /api/folders/{id}/protect", s.requireAuth(s.handleSetFolderProtected))
 	mux.HandleFunc("PATCH /api/files/{id}", s.requireAuth(s.handleUpdateFile))
 	mux.HandleFunc("POST /api/files/copy", s.requireAuth(s.handleCopyFiles))
@@ -117,6 +118,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/trash/empty", s.requireAuth(s.handleEmptyTrash))
 
 	// 4MB Chunked Resumable Upload (100% direct browser -> Google Drive + persisted auto-resume)
+	mux.HandleFunc("POST /api/uploads/check-conflicts", s.requireAuth(s.handleCheckUploadConflicts))
 	mux.HandleFunc("POST /api/uploads/init", s.requireAuth(s.handleUploadInit))
 	mux.HandleFunc("GET /api/uploads/{uploadId}/status", s.requireAuth(s.handleUploadStatus))
 	mux.HandleFunc("PUT /api/uploads/{uploadId}/chunk", s.requireAuth(s.handleUploadChunk))
