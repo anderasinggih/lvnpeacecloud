@@ -34,7 +34,7 @@ export function FloatingHeader({
 
   return (
     <div className="absolute top-0 inset-x-0 z-20 floating-top-wrap px-3 sm:px-5 pointer-events-none">
-      <header className="ios-glass pointer-events-auto h-[52px] rounded-[20px] px-2 sm:px-2.5 flex items-center justify-between gap-2 max-w-full">
+      <header className="ios-glass pointer-events-auto h-[52px] rounded-full px-2.5 sm:px-3 flex items-center justify-between gap-2 max-w-full">
         {/* Left: Menu (mobile) + Search */}
         <div className="flex items-center gap-1.5 flex-1 min-w-0">
           <button
@@ -50,7 +50,7 @@ export function FloatingHeader({
           <div className="relative flex-1 min-w-0 max-w-md">
             <Search
               size={15}
-              className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
               style={{ color: 'var(--ink-3)' }}
             />
             <input
@@ -59,29 +59,20 @@ export function FloatingHeader({
               value={search}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search Drive..."
-              style={{ background: 'transparent', color: 'var(--ink)' }}
-              className="w-full h-9 pl-9 pr-11 text-[13px] rounded-full focus:outline-none"
+              style={{ background: 'var(--bg)', color: 'var(--ink)' }}
+              className="w-full h-9 pl-9 pr-8 text-[13px] rounded-full b-all focus:outline-none focus:border-[var(--primary)]"
             />
-            <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center">
-              {search ? (
-                <button
-                  type="button"
-                  aria-label="Clear search"
-                  onClick={() => onSearchChange('')}
-                  className="p-1 rounded-full cursor-pointer"
-                  style={{ color: 'var(--ink-3)' }}
-                >
-                  <X size={13} />
-                </button>
-              ) : (
-                <kbd
-                  className="hidden sm:inline-block mono text-[10px] px-1.5 py-0.5 rounded-md b-all"
-                  style={{ color: 'var(--ink-3)', background: 'var(--card)' }}
-                >
-                  ⌘K
-                </kbd>
-              )}
-            </div>
+            {search && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => onSearchChange('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full cursor-pointer"
+                style={{ color: 'var(--ink-3)' }}
+              >
+                <X size={13} />
+              </button>
+            )}
           </div>
         </div>
 
