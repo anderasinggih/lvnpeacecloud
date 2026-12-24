@@ -27,22 +27,12 @@ import (
 
 const fileFields = "id,name,mimeType,parents,size,starred,trashed,shared,ownedByMe,capabilities(canRename,canMoveItemWithinDrive,canTrash,canDelete),modifiedTime,createdTime,webViewLink,thumbnailLink,md5Checksum"
 
-type uploadSession struct {
-	accountID int64
-	uploadURL string
-	parentID  string
-	createdAt time.Time
-}
-
 type Provider struct {
 	cfg      config.Config
 	db       *db.DB
 	oauth    *OAuthManager
 	broker   *realtime.Broker
 	syncLock sync.Map // accountID -> *sync.Mutex
-
-	upMu    sync.Mutex
-	uploads map[string]uploadSession
 }
 
 var _ storage.Provider = (*Provider)(nil)
@@ -50,11 +40,10 @@ var _ storage.Provider = (*Provider)(nil)
 func NewProvider(cfg config.Config, database *db.DB, oauth *OAuthManager, broker *realtime.Broker) *Provider {
 	_ = os.MkdirAll(cfg.ThumbCacheDir, 0o755)
 	return &Provider{
-		cfg:     cfg,
-		db:      database,
-		oauth:   oauth,
-		broker:  broker,
-		uploads: make(map[string]uploadSession),
+		cfg:    cfg,
+		db:     database,
+		oauth:  oauth,
+		broker: broker,
 	}
 }
 
@@ -351,37 +340,138 @@ func (p *Provider) InitUpload(ctx context.Context, accountID int64, req storage.
 	if err != nil {
 		return "", err
 	}
-	p.upMu.Lock()
-	// Prune stale sessions older than 6 hours
-	cutoff := time.Now().Add(-6 * time.Hour)
-	for k, v := range p.uploads {
-		if v.createdAt.Before(cutoff) {
-			delete(p.uploads, k)
-		}
+	_ = p.db.PruneExpiredUploadSessions(ctx, 48*time.Hour)
+	mimeType := strings.TrimSpace(req.MimeType)
+	if mimeType == "" {
+		mimeType = "application/octet-stream"
 	}
-	p.uploads[uploadID] = uploadSession{
-		accountID: accountID,
-		uploadURL: loc,
-		parentID:  parentID,
-		createdAt: time.Now(),
+	if err := p.db.CreateUploadSession(ctx, db.UploadSession{
+		ID:            uploadID,
+		AccountID:     accountID,
+		ParentID:      parentID,
+		FileName:      strings.TrimSpace(req.Name),
+		MimeType:      mimeType,
+		TotalSize:     req.Size,
+		UploadURL:     loc,
+		UploadedBytes: 0,
+	}); err != nil {
+		return "", err
 	}
-	p.upMu.Unlock()
 	return uploadID, nil
 }
 
-func (p *Provider) UploadChunk(ctx context.Context, uploadID, contentRange string, body io.Reader, contentLength int64) (*storage.ChunkResult, error) {
-	p.upMu.Lock()
-	sess, ok := p.uploads[uploadID]
-	p.upMu.Unlock()
-	if !ok {
-		return nil, errors.New("upload session not found or expired")
+// parseDriveRangeEnd extracts the next byte offset from Google Drive's "Range: bytes=0-<end>" header.
+func parseDriveRangeEnd(rangeHdr string) (int64, bool) {
+	rangeHdr = strings.TrimSpace(rangeHdr)
+	if rangeHdr == "" {
+		return 0, false
 	}
+	idx := strings.LastIndexByte(rangeHdr, '-')
+	if idx < 0 || idx+1 >= len(rangeHdr) {
+		return 0, false
+	}
+	end, err := strconv.ParseInt(strings.TrimSpace(rangeHdr[idx+1:]), 10, 64)
+	if err != nil || end < 0 {
+		return 0, false
+	}
+	return end + 1, true
+}
 
-	client, err := p.oauth.HTTPClientForAccount(ctx, sess.accountID)
+func (p *Provider) QueryUploadStatus(ctx context.Context, uploadID string) (*storage.UploadStatus, error) {
+	sess, err := p.db.GetUploadSession(ctx, uploadID)
+	if errors.Is(err, db.ErrNotFound) {
+		return &storage.UploadStatus{UploadID: uploadID, Expired: true}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPut, sess.uploadURL, body)
+
+	client, err := p.oauth.HTTPClientForAccount(ctx, sess.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPut, sess.UploadURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	if sess.TotalSize > 0 {
+		httpReq.Header.Set("Content-Range", fmt.Sprintf("bytes */%d", sess.TotalSize))
+	} else {
+		httpReq.Header.Set("Content-Range", "bytes */*")
+	}
+	httpReq.ContentLength = 0
+
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	// 308 Resume Incomplete -> exact confirmed offset from Google Drive
+	if resp.StatusCode == http.StatusPermanentRedirect {
+		var offset int64
+		if next, ok := parseDriveRangeEnd(resp.Header.Get("Range")); ok {
+			offset = next
+		}
+		_ = p.db.UpdateUploadSessionOffset(ctx, uploadID, offset)
+		return &storage.UploadStatus{
+			UploadID:      uploadID,
+			UploadedBytes: offset,
+			TotalSize:     sess.TotalSize,
+			Completed:     false,
+		}, nil
+	}
+
+	// Already completed on Drive before browser saw response
+	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusCreated {
+		var df drive.File
+		var recPtr *model.FileRecord
+		if err := json.NewDecoder(resp.Body).Decode(&df); err == nil && df.Id != "" {
+			rec := mapDriveFile(sess.AccountID, &df)
+			if rec.ParentID == "" {
+				rec.ParentID = sess.ParentID
+			}
+			_ = p.db.UpsertFile(ctx, rec)
+			recPtr = &rec
+			p.broker.Publish(realtime.Event{Type: "files_updated", AccountID: sess.AccountID, Detail: "upload"})
+		}
+		_ = p.db.DeleteUploadSession(ctx, uploadID)
+		return &storage.UploadStatus{
+			UploadID:      uploadID,
+			UploadedBytes: sess.TotalSize,
+			TotalSize:     sess.TotalSize,
+			Completed:     true,
+			File:          recPtr,
+		}, nil
+	}
+
+	// 404 / 410 -> expired Google Drive resumable session
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
+		_ = p.db.DeleteUploadSession(ctx, uploadID)
+		return &storage.UploadStatus{UploadID: uploadID, Expired: true}, nil
+	}
+
+	return &storage.UploadStatus{
+		UploadID:      uploadID,
+		UploadedBytes: sess.UploadedBytes,
+		TotalSize:     sess.TotalSize,
+	}, nil
+}
+
+func (p *Provider) UploadChunk(ctx context.Context, uploadID, contentRange string, body io.Reader, contentLength int64) (*storage.ChunkResult, error) {
+	sess, err := p.db.GetUploadSession(ctx, uploadID)
+	if errors.Is(err, db.ErrNotFound) {
+		return nil, errors.New("upload session not found or expired")
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	client, err := p.oauth.HTTPClientForAccount(ctx, sess.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPut, sess.UploadURL, body)
 	if err != nil {
 		return nil, err
 	}
@@ -400,7 +490,12 @@ func (p *Provider) UploadChunk(ctx context.Context, uploadID, contentRange strin
 
 	// 308 Resume Incomplete -> intermediate chunk accepted
 	if resp.StatusCode == http.StatusPermanentRedirect {
-		return &storage.ChunkResult{Completed: false}, nil
+		var uploaded int64
+		if next, ok := parseDriveRangeEnd(resp.Header.Get("Range")); ok {
+			uploaded = next
+			_ = p.db.UpdateUploadSessionOffset(ctx, uploadID, uploaded)
+		}
+		return &storage.ChunkResult{Completed: false, UploadedBytes: uploaded}, nil
 	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
@@ -412,25 +507,33 @@ func (p *Provider) UploadChunk(ctx context.Context, uploadID, contentRange strin
 		return nil, fmt.Errorf("decode uploaded file: %w", err)
 	}
 
-	p.upMu.Lock()
-	delete(p.uploads, uploadID)
-	p.upMu.Unlock()
+	_ = p.db.DeleteUploadSession(ctx, uploadID)
 
-	rec := mapDriveFile(sess.accountID, &df)
+	rec := mapDriveFile(sess.AccountID, &df)
 	if rec.ParentID == "" {
-		rec.ParentID = sess.parentID
+		rec.ParentID = sess.ParentID
 	}
 	if err := p.db.UpsertFile(ctx, rec); err != nil {
 		return nil, err
 	}
-	p.broker.Publish(realtime.Event{Type: "files_updated", AccountID: sess.accountID, Detail: "upload"})
-	return &storage.ChunkResult{Completed: true, File: &rec}, nil
+	p.broker.Publish(realtime.Event{Type: "files_updated", AccountID: sess.AccountID, Detail: "upload"})
+	return &storage.ChunkResult{Completed: true, UploadedBytes: sess.TotalSize, File: &rec}, nil
 }
 
 func (p *Provider) CancelUpload(uploadID string) {
-	p.upMu.Lock()
-	delete(p.uploads, uploadID)
-	p.upMu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	sess, err := p.db.GetUploadSession(ctx, uploadID)
+	if err == nil {
+		if client, err := p.oauth.HTTPClientForAccount(ctx, sess.AccountID); err == nil {
+			if req, err := http.NewRequestWithContext(ctx, http.MethodDelete, sess.UploadURL, nil); err == nil {
+				if resp, err := client.Do(req); err == nil {
+					_ = resp.Body.Close()
+				}
+			}
+		}
+	}
+	_ = p.db.DeleteUploadSession(ctx, uploadID)
 }
 
 func mapDriveFile(accountID int64, df *drive.File) model.FileRecord {

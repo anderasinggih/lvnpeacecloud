@@ -31,8 +31,18 @@ type UploadInitRequest struct {
 }
 
 type ChunkResult struct {
-	Completed bool              `json:"completed"`
-	File      *model.FileRecord `json:"file,omitempty"`
+	Completed     bool              `json:"completed"`
+	UploadedBytes int64             `json:"uploadedBytes,omitempty"`
+	File          *model.FileRecord `json:"file,omitempty"`
+}
+
+type UploadStatus struct {
+	UploadID      string            `json:"uploadId"`
+	UploadedBytes int64             `json:"uploadedBytes"`
+	TotalSize     int64             `json:"totalSize"`
+	Completed     bool              `json:"completed"`
+	Expired       bool              `json:"expired"`
+	File          *model.FileRecord `json:"file,omitempty"`
 }
 
 // Provider defines the modular storage contract so additional backends (R2, S3, VPS, SFTP)
@@ -53,6 +63,7 @@ type Provider interface {
 	FetchThumbnail(ctx context.Context, accountID int64, fileID string) (filePath string, contentType string, err error)
 
 	InitUpload(ctx context.Context, accountID int64, req UploadInitRequest) (uploadID string, err error)
+	QueryUploadStatus(ctx context.Context, uploadID string) (*UploadStatus, error)
 	UploadChunk(ctx context.Context, uploadID, contentRange string, body io.Reader, contentLength int64) (*ChunkResult, error)
 	CancelUpload(uploadID string)
 }

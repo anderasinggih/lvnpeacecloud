@@ -9,6 +9,13 @@ import {
   isInternalDrag,
   type QueuedUploadItem,
 } from './lib/folderUpload';
+import {
+  deletePendingUpload,
+  listPendingUploads,
+  savePendingUpload,
+  updatePendingUpload,
+  type PersistedUpload,
+} from './lib/uploadStore';
 import { shareNativeFiles } from './lib/nativeShare';
 import { buildRouteUrl, parseRoute, type AppRoute } from './lib/route';
 import type { Breadcrumb, FileRecord, FileTypeFilter, Section, ThemeMode, ViewMode } from './lib/types';
@@ -120,6 +127,10 @@ function AuthenticatedApp() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
+  const resumeInputRef = useRef<HTMLInputElement>(null);
+  const resumingRecordRef = useRef<PersistedUpload | null>(null);
+  const pausedUploadsRef = useRef<Map<string, PersistedUpload>>(new Map());
+  const resumedAccountRef = useRef<number>(0);
   const dragCounter = useRef(0);
   const toastTimer = useRef<number | undefined>(undefined);
 
@@ -740,7 +751,95 @@ function AuthenticatedApp() {
     [accId, files, runBatchAction]
   );
 
-  // Chunked Upload handler (supports both individual files and recursive nested folders!)
+  const runResumableJob = useCallback(
+    async (rec: PersistedUpload, blob: Blob, initialStatus: 'uploading' | 'resuming') => {
+      const initPct = rec.size > 0 ? Math.round((rec.offset / rec.size) * 100) : 0;
+      setUploadJobs((prev) => {
+        const exists = prev.some((j) => j.id === rec.id);
+        const entry: UploadJob = {
+          id: rec.id,
+          name: rec.displayName,
+          progress: initPct,
+          status: initialStatus,
+          uploadId: rec.uploadId || undefined,
+        };
+        return exists ? prev.map((j) => (j.id === rec.id ? entry : j)) : [entry, ...prev];
+      });
+
+      try {
+        await api.uploadFileResumable({
+          accountId: rec.accountId,
+          parentId: rec.parentId,
+          file: blob,
+          fileName: rec.name,
+          mimeType: rec.mimeType,
+          existingUploadId: rec.uploadId || undefined,
+          onSessionReady: (uploadId) => {
+            rec.uploadId = uploadId;
+            void updatePendingUpload(rec.id, { uploadId });
+            setUploadJobs((prev) => prev.map((j) => (j.id === rec.id ? { ...j, uploadId } : j)));
+          },
+          onProgress: (pct, uploadedBytes) => {
+            rec.offset = uploadedBytes;
+            void updatePendingUpload(rec.id, { offset: uploadedBytes });
+            setUploadJobs((prev) =>
+              prev.map((j) => (j.id === rec.id ? { ...j, progress: pct, status: 'uploading' } : j))
+            );
+          },
+        });
+        await deletePendingUpload(rec.id);
+        pausedUploadsRef.current.delete(rec.id);
+        setUploadJobs((prev) => prev.map((j) => (j.id === rec.id ? { ...j, progress: 100, status: 'done' } : j)));
+        refreshData();
+        return true;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Upload failed';
+        setUploadJobs((prev) =>
+          prev.map((j) => (j.id === rec.id ? { ...j, status: 'error', error: msg } : j))
+        );
+        return false;
+      }
+    },
+    [refreshData]
+  );
+
+  // Silent Auto-Resume after browser refresh / network drop (reads IndexedDB queue + Google Drive byte offset)
+  useEffect(() => {
+    if (!authenticated || !accId || resumedAccountRef.current === accId) return;
+    resumedAccountRef.current = accId;
+
+    void (async () => {
+      const pending = await listPendingUploads(accId);
+      if (pending.length === 0) return;
+
+      let resumedCount = 0;
+      for (const rec of pending) {
+        if (rec.file) {
+          const ok = await runResumableJob(rec, rec.file, 'resuming');
+          if (ok) resumedCount++;
+        } else {
+          // Huge file (>300 MB): keep resumable session ready for 1-click re-attach
+          pausedUploadsRef.current.set(rec.id, rec);
+          const pct = rec.size > 0 ? Math.round((rec.offset / rec.size) * 100) : 0;
+          setUploadJobs((prev) => [
+            {
+              id: rec.id,
+              name: rec.displayName,
+              progress: pct,
+              status: 'paused',
+              uploadId: rec.uploadId || undefined,
+            },
+            ...prev.filter((j) => j.id !== rec.id),
+          ]);
+        }
+      }
+      if (resumedCount > 0) {
+        showToast(resumedCount === 1 ? 'Resumed & finished upload' : `Resumed & finished ${resumedCount} uploads`);
+      }
+    })();
+  }, [authenticated, accId, runResumableJob, showToast]);
+
+  // Chunked Persistent Resumable Upload handler (supports individual files + recursive nested folders!)
   const handleUploadItems = useCallback(
     async (items: QueuedUploadItem[]) => {
       if (items.length === 0 || !accId) return;
@@ -751,19 +850,31 @@ function AuthenticatedApp() {
       for (const item of items) {
         const displayName = item.relativeDir ? `${item.relativeDir}/${item.file.name}` : item.file.name;
         const jobId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-        setUploadJobs((prev) => [{ id: jobId, name: displayName, progress: 0, status: 'uploading' }, ...prev]);
         try {
           const targetParent = await ensureFolderPath(accId, baseParent, item.relativeDir, folderCache);
-          await api.uploadFileChunked(accId, targetParent, item.file, (pct) => {
-            setUploadJobs((prev) => prev.map((j) => (j.id === jobId ? { ...j, progress: pct } : j)));
-          });
-          setUploadJobs((prev) => prev.map((j) => (j.id === jobId ? { ...j, progress: 100, status: 'done' } : j)));
-          uploadedCount++;
+          const persisted: PersistedUpload = {
+            id: jobId,
+            accountId: accId,
+            parentId: targetParent,
+            name: item.file.name,
+            displayName,
+            mimeType: item.file.type || 'application/octet-stream',
+            size: item.file.size,
+            lastModified: item.file.lastModified,
+            uploadId: '',
+            offset: 0,
+            file: item.file,
+            createdAt: Date.now(),
+          };
+          await savePendingUpload(persisted);
+          const ok = await runResumableJob(persisted, item.file, 'uploading');
+          if (ok) uploadedCount++;
         } catch (err) {
           const msg = err instanceof Error ? err.message : 'Upload failed';
-          setUploadJobs((prev) =>
-            prev.map((j) => (j.id === jobId ? { ...j, status: 'error', error: msg } : j))
-          );
+          setUploadJobs((prev) => [
+            { id: jobId, name: displayName, progress: 0, status: 'error', error: msg },
+            ...prev.filter((j) => j.id !== jobId),
+          ]);
         }
       }
       if (uploadedCount > 0) {
@@ -771,8 +882,25 @@ function AuthenticatedApp() {
         showToast(uploadedCount === 1 ? `Uploaded ${items[0].file.name}` : `Uploaded ${uploadedCount} files`);
       }
     },
-    [accId, folderId, section, refreshData, showToast]
+    [accId, folderId, section, runResumableJob, refreshData, showToast]
   );
+
+  const handleResumePausedJob = useCallback((jobId: string) => {
+    const rec = pausedUploadsRef.current.get(jobId);
+    if (!rec) return;
+    resumingRecordRef.current = rec;
+    resumeInputRef.current?.click();
+  }, []);
+
+  const handleCancelUploadJob = useCallback(async (jobId: string) => {
+    const rec = pausedUploadsRef.current.get(jobId);
+    if (rec?.uploadId) {
+      await api.cancelUpload(rec.uploadId).catch(() => {});
+    }
+    pausedUploadsRef.current.delete(jobId);
+    await deletePendingUpload(jobId);
+    setUploadJobs((prev) => prev.filter((j) => j.id !== jobId));
+  }, []);
 
   // Full-window OS file & folder drag & drop listeners (ignores internal Finder drag-to-move)
   useEffect(() => {
@@ -1060,6 +1188,25 @@ function AuthenticatedApp() {
         onChange={(e) => {
           void handleUploadItems(extractInputFiles(e.target.files));
           e.target.value = '';
+        }}
+      />
+      <input
+        ref={resumeInputRef}
+        type="file"
+        className="hidden"
+        onChange={(e) => {
+          const picked = e.target.files?.[0];
+          const rec = resumingRecordRef.current;
+          resumingRecordRef.current = null;
+          e.target.value = '';
+          if (!picked || !rec) return;
+          if (picked.size !== rec.size) {
+            showToast(`Please select the original "${rec.name}" to resume from ${Math.round((rec.offset / rec.size) * 100)}%`);
+            return;
+          }
+          void runResumableJob(rec, picked, 'resuming').then((ok) => {
+            if (ok) showToast(`Finished uploading ${rec.name}`);
+          });
         }}
       />
 
@@ -1838,7 +1985,12 @@ function AuthenticatedApp() {
         </div>
       )}
 
-      <UploadQueueToast jobs={uploadJobs} onClear={() => setUploadJobs([])} />
+      <UploadQueueToast
+        jobs={uploadJobs}
+        onClear={() => setUploadJobs([])}
+        onResumePaused={handleResumePausedJob}
+        onCancelJob={(id) => void handleCancelUploadJob(id)}
+      />
 
       {swUpdateReg && (
         <div

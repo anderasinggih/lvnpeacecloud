@@ -107,8 +107,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/files/batch-delete", s.requireAuth(s.handleBatchDeleteFiles))
 	mux.HandleFunc("POST /api/trash/empty", s.requireAuth(s.handleEmptyTrash))
 
-	// 4MB Chunked Resumable Upload
+	// 4MB Chunked Resumable Upload (persisted in MySQL for auto-resume across refreshes)
 	mux.HandleFunc("POST /api/uploads/init", s.requireAuth(s.handleUploadInit))
+	mux.HandleFunc("GET /api/uploads/{uploadId}/status", s.requireAuth(s.handleUploadStatus))
 	mux.HandleFunc("PUT /api/uploads/{uploadId}/chunk", s.requireAuth(s.handleUploadChunk))
 	mux.HandleFunc("DELETE /api/uploads/{uploadId}", s.requireAuth(s.handleUploadCancel))
 

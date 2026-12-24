@@ -30,6 +30,16 @@ func (s *Server) handleUploadInit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]string{"uploadId": uploadID})
 }
 
+func (s *Server) handleUploadStatus(w http.ResponseWriter, r *http.Request) {
+	uploadID := r.PathValue("uploadId")
+	status, err := s.provider.QueryUploadStatus(r.Context(), uploadID)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, status)
+}
+
 func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 	uploadID := r.PathValue("uploadId")
 	res, err := s.provider.UploadChunk(r.Context(), uploadID, r.Header.Get("Content-Range"), r.Body, r.ContentLength)

@@ -209,50 +209,141 @@ export const api = {
       headers: withAccount(accountId),
     }),
 
-  // 4MB Chunked Resumable Upload
-  uploadFileChunked: async (
-    accountId: number,
-    parentId: string,
-    file: File,
-    onProgress: (pct: number) => void
-  ): Promise<FileRecord | null> => {
-    const { uploadId } = await request<{ uploadId: string }>('/api/uploads/init', {
-      method: 'POST',
-      headers: withAccount(accountId),
-      body: JSON.stringify({
-        name: file.name,
-        mimeType: file.type || 'application/octet-stream',
-        size: file.size,
-        parentId,
-      }),
-    });
+  // 4MB Chunked Resumable Upload (persistent across reloads + automatic network retry)
+  queryUploadStatus: (uploadId: string) =>
+    request<{
+      uploadId: string;
+      uploadedBytes: number;
+      totalSize: number;
+      completed: boolean;
+      expired: boolean;
+      file?: FileRecord;
+    }>(`/api/uploads/${encodeURIComponent(uploadId)}/status`),
 
-    const CHUNK = 4 * 1024 * 1024; // 4 MiB (multiple of 256 KiB required by Google Drive)
+  cancelUpload: (uploadId: string) =>
+    request<{ ok: boolean }>(`/api/uploads/${encodeURIComponent(uploadId)}`, { method: 'DELETE' }),
+
+  uploadFileResumable: async (opts: {
+    accountId: number;
+    parentId: string;
+    file: Blob;
+    fileName: string;
+    mimeType: string;
+    existingUploadId?: string;
+    onSessionReady?: (uploadId: string) => void;
+    onProgress: (pct: number, uploadedBytes: number) => void;
+  }): Promise<FileRecord | null> => {
+    const { accountId, parentId, file, fileName, mimeType, onSessionReady, onProgress } = opts;
     const total = file.size;
+    let uploadId = opts.existingUploadId || '';
+    let offset = 0;
+
+    // 1. If resuming an existing session, probe Google Drive for exact confirmed byte offset
+    if (uploadId) {
+      try {
+        const status = await api.queryUploadStatus(uploadId);
+        if (status.completed) {
+          onProgress(100, total);
+          return status.file || null;
+        }
+        if (status.expired) {
+          uploadId = '';
+          offset = 0;
+        } else {
+          offset = Math.min(status.uploadedBytes || 0, total);
+          onProgress(total > 0 ? Math.round((offset / total) * 100) : 0, offset);
+        }
+      } catch {
+        uploadId = '';
+        offset = 0;
+      }
+    }
+
+    // 2. Initialize a new persistent resumable session if needed
+    if (!uploadId) {
+      const init = await request<{ uploadId: string }>('/api/uploads/init', {
+        method: 'POST',
+        headers: withAccount(accountId),
+        body: JSON.stringify({
+          name: fileName,
+          mimeType: mimeType || 'application/octet-stream',
+          size: total,
+          parentId,
+        }),
+      });
+      uploadId = init.uploadId;
+      offset = 0;
+      onSessionReady?.(uploadId);
+    }
 
     if (total === 0) {
-      const res = await request<{ completed: boolean; file?: FileRecord }>(`/api/uploads/${uploadId}/chunk`, {
-        method: 'PUT',
-        body: new Blob([]),
-      });
-      onProgress(100);
+      const res = await request<{ completed: boolean; file?: FileRecord }>(
+        `/api/uploads/${encodeURIComponent(uploadId)}/chunk`,
+        { method: 'PUT', body: new Blob([]) }
+      );
+      onProgress(100, 0);
       return res.file || null;
     }
 
-    let offset = 0;
+    const CHUNK = 4 * 1024 * 1024; // 4 MiB (multiple of 256 KiB required by Google Drive)
     let uploaded: FileRecord | null = null;
+
     while (offset < total) {
       const end = Math.min(offset + CHUNK, total);
       const slice = file.slice(offset, end);
       const contentRange = `bytes ${offset}-${end - 1}/${total}`;
-      const res = await request<{ completed: boolean; file?: FileRecord }>(`/api/uploads/${uploadId}/chunk`, {
-        method: 'PUT',
-        headers: { 'Content-Range': contentRange },
-        body: slice,
-      });
-      offset = end;
-      onProgress(Math.round((offset / total) * 100));
-      if (res.completed && res.file) uploaded = res.file;
+
+      let chunkRes: { completed: boolean; uploadedBytes?: number; file?: FileRecord } | null = null;
+      let lastErr: unknown = null;
+
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          chunkRes = await request<{ completed: boolean; uploadedBytes?: number; file?: FileRecord }>(
+            `/api/uploads/${encodeURIComponent(uploadId)}/chunk`,
+            {
+              method: 'PUT',
+              headers: { 'Content-Range': contentRange },
+              body: slice,
+            }
+          );
+          lastErr = null;
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (attempt < 2) {
+            await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+            // Re-probe exact offset in case Drive received the chunk before connection dropped
+            try {
+              const st = await api.queryUploadStatus(uploadId);
+              if (st.completed) {
+                onProgress(100, total);
+                return st.file || null;
+              }
+              if (!st.expired && st.uploadedBytes > offset) {
+                offset = st.uploadedBytes;
+                chunkRes = { completed: false, uploadedBytes: offset };
+                lastErr = null;
+                break;
+              }
+            } catch {
+              // continue retry loop
+            }
+          }
+        }
+      }
+
+      if (lastErr) throw lastErr;
+
+      offset = chunkRes?.completed
+        ? total
+        : chunkRes?.uploadedBytes && chunkRes.uploadedBytes > offset
+          ? chunkRes.uploadedBytes
+          : end;
+      onProgress(Math.round((offset / total) * 100), offset);
+      if (chunkRes?.completed && chunkRes.file) {
+        uploaded = chunkRes.file;
+        break;
+      }
     }
     return uploaded;
   },
