@@ -1,0 +1,107 @@
+package model
+
+import "time"
+
+const FolderMimeType = "application/vnd.google-apps.folder"
+
+type Owner struct {
+	ID             int64     `json:"id"`
+	UserHandle     []byte    `json:"-"`
+	OwnerEmail     string    `json:"ownerEmail"`
+	DisplayName    string    `json:"displayName"`
+	PassphraseHash string    `json:"-"`
+	CreatedAt      time.Time `json:"createdAt"`
+}
+
+type PasskeyRecord struct {
+	ID             int64      `json:"id"`
+	CredentialID   []byte     `json:"-"`
+	CredentialJSON []byte     `json:"-"`
+	Name           string     `json:"name"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	LastUsedAt     *time.Time `json:"lastUsedAt"`
+}
+
+type Account struct {
+	ID               int64      `json:"id"`
+	Provider         string     `json:"provider"` // "gdrive" (extensible for r2/s3/local)
+	Email            string     `json:"email"`
+	DisplayName      string     `json:"displayName"`
+	AvatarURL        string     `json:"avatarUrl"`
+	EncryptedToken   []byte     `json:"-"`
+	RootFolderID     string     `json:"rootFolderId"`
+	StartPageToken   string     `json:"-"`
+	WebhookChannelID string     `json:"-"`
+	WebhookResource  string     `json:"-"`
+	WebhookExpiresAt *time.Time `json:"webhookExpiresAt,omitempty"`
+	SyncStatus       string     `json:"syncStatus"` // idle | syncing | error
+	LastSyncError    string     `json:"lastSyncError,omitempty"`
+	IndexedCount     int        `json:"indexedCount"`
+	StorageUsed      int64      `json:"storageUsed"`
+	StorageLimit     int64      `json:"storageLimit"`
+	LastFullSyncAt   *time.Time `json:"lastFullSyncAt"`
+	LastDeltaSyncAt  *time.Time `json:"lastDeltaSyncAt"`
+	CreatedAt        time.Time  `json:"createdAt"`
+}
+
+type FileRecord struct {
+	ID            string     `json:"id"`
+	AccountID     int64      `json:"accountId"`
+	Name          string     `json:"name"`
+	MimeType      string     `json:"mimeType"`
+	FileType      string     `json:"fileType"`
+	IsFolder      bool       `json:"isFolder"`
+	ParentID      string     `json:"parentId"`
+	ParentName    string     `json:"parentName,omitempty"`
+	Size          int64      `json:"size"`
+	Starred       bool       `json:"starred"`
+	Trashed       bool       `json:"trashed"`
+	Shared        bool       `json:"shared"`
+	OwnedByMe     bool       `json:"ownedByMe"`
+	CanRename     bool       `json:"canRename"`
+	CanMove       bool       `json:"canMove"`
+	CanTrash      bool       `json:"canTrash"`
+	CanDelete     bool       `json:"canDelete"`
+	ModifiedTime  *time.Time `json:"modifiedTime"`
+	CreatedTime   *time.Time `json:"createdTime"`
+	WebViewLink   string     `json:"webViewLink"`
+	ThumbnailLink string     `json:"thumbnailLink"`
+	MD5Checksum   string     `json:"md5Checksum"`
+	Tags          []Tag      `json:"tags,omitempty"`
+}
+
+type Breadcrumb struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type FolderCounts struct {
+	All     int `json:"all"`
+	Recent  int `json:"recent"`
+	Starred int `json:"starred"`
+	Shares  int `json:"shares"`
+	Trash   int `json:"trash"`
+}
+
+type Tag struct {
+	ID        int64  `json:"id"`
+	AccountID int64  `json:"accountId"`
+	Name      string `json:"name"`
+	Color     string `json:"color"`
+	FileCount int    `json:"fileCount,omitempty"`
+}
+
+type ShareLink struct {
+	ID            int64      `json:"id"`
+	AccountID     int64      `json:"accountId"`
+	Slug          string     `json:"slug"`
+	FileID        string     `json:"fileId"`
+	FileName      string     `json:"fileName,omitempty"`
+	FileMimeType  string     `json:"fileMimeType,omitempty"`
+	FileSize      int64      `json:"fileSize,omitempty"`
+	HasPassword   bool       `json:"hasPassword"`
+	PasswordHash  string     `json:"-"`
+	ExpiresAt     *time.Time `json:"expiresAt"`
+	DownloadCount int        `json:"downloadCount"`
+	CreatedAt     time.Time  `json:"createdAt"`
+}

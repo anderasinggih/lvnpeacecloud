@@ -1,0 +1,246 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  Archive,
+  Download,
+  Eye,
+  FolderInput,
+  FolderOpen,
+  FolderPlus,
+  LayoutGrid,
+  Link2,
+  List,
+  PackageOpen,
+  Pencil,
+  RefreshCw,
+  RotateCcw,
+  Star,
+  Tag,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { api } from '../../lib/api';
+import { isExtractableArchive } from '../../lib/format';
+import type { FileRecord, ViewMode } from '../../lib/types';
+
+export interface ContextMenuState {
+  x: number;
+  y: number;
+  file: FileRecord | null; // null = right-clicked empty canvas space
+}
+
+interface ContextMenuProps {
+  menu: ContextMenuState | null;
+  accountId: number;
+  view: ViewMode;
+  onClose: () => void;
+  onOpenFolder: (id: string) => void;
+  onPreview: (f: FileRecord) => void;
+  onShare: (f: FileRecord) => void;
+  onToggleStar: (f: FileRecord) => void;
+  onEditTags: (f: FileRecord) => void;
+  onRename: (f: FileRecord) => void;
+  onMove: (f: FileRecord) => void;
+  onCompress: (f: FileRecord) => void;
+  onExtract: (f: FileRecord) => void;
+  onTrash: (f: FileRecord) => void;
+  onRestore: (f: FileRecord) => void;
+  onDeletePermanent: (f: FileRecord) => void;
+  onNewFolder: () => void;
+  onUpload: () => void;
+  onSync: () => void;
+  onToggleView: () => void;
+}
+
+export function ContextMenu({
+  menu,
+  accountId,
+  view,
+  onClose,
+  onOpenFolder,
+  onPreview,
+  onShare,
+  onToggleStar,
+  onEditTags,
+  onRename,
+  onMove,
+  onCompress,
+  onExtract,
+  onTrash,
+  onRestore,
+  onDeletePermanent,
+  onNewFolder,
+  onUpload,
+  onSync,
+  onToggleView,
+}: ContextMenuProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: 0, top: 0 });
+
+  useLayoutEffect(() => {
+    if (!menu || !ref.current) return;
+    const rect = ref.current.getBoundingClientRect();
+    const pad = 10;
+    const left = Math.min(menu.x, window.innerWidth - rect.width - pad);
+    const top = Math.min(menu.y, window.innerHeight - rect.height - pad);
+    setPos({ left: Math.max(pad, left), top: Math.max(pad, top) });
+  }, [menu]);
+
+  useEffect(() => {
+    if (!menu) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', onClose, true);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', onClose, true);
+    };
+  }, [menu, onClose]);
+
+  if (!menu) return null;
+
+  const itemCls =
+    'w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs text-left whitespace-nowrap transition-colors hover:bg-[var(--primary)] hover:text-white cursor-pointer';
+
+  const run = (fn: () => void) => {
+    onClose();
+    fn();
+  };
+
+  const f = menu.file;
+
+  return (
+    <div
+      ref={ref}
+      style={{ left: pos.left, top: pos.top }}
+      onContextMenu={(e) => e.preventDefault()}
+      className="ios-glass fixed z-50 min-w-[196px] p-1.5 rounded-xl space-y-0.5 select-none"
+    >
+      {!f ? (
+        <>
+          <button type="button" className={itemCls} onClick={() => run(onNewFolder)}>
+            <FolderPlus size={14} />
+            <span>New Folder</span>
+          </button>
+          <button type="button" className={itemCls} onClick={() => run(onUpload)}>
+            <Upload size={14} />
+            <span>Upload Files</span>
+          </button>
+          <button type="button" className={itemCls} onClick={() => run(onSync)}>
+            <RefreshCw size={14} />
+            <span>Sync Now</span>
+          </button>
+          <div className="my-1 b-t" />
+          <button type="button" className={itemCls} onClick={() => run(onToggleView)}>
+            {view === 'grid' ? <List size={14} /> : <LayoutGrid size={14} />}
+            <span>Switch to {view === 'grid' ? 'List' : 'Grid'} View</span>
+          </button>
+        </>
+      ) : f.trashed ? (
+        <>
+          {f.canTrash && (
+            <button type="button" className={itemCls} onClick={() => run(() => onRestore(f))}>
+              <RotateCcw size={14} />
+              <span>Restore</span>
+            </button>
+          )}
+          {f.canDelete && (
+            <button
+              type="button"
+              style={{ color: 'var(--error)' }}
+              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs text-left whitespace-nowrap transition-colors hover:bg-red-600 hover:text-white cursor-pointer"
+              onClick={() => run(() => onDeletePermanent(f))}
+            >
+              <Trash2 size={14} />
+              <span>Delete Permanently</span>
+            </button>
+          )}
+          {!f.canTrash && !f.canDelete && (
+            <div className="px-2.5 py-1.5 text-xs" style={{ color: 'var(--ink-3)' }}>
+              View only
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          {f.isFolder ? (
+            <button type="button" className={itemCls} onClick={() => run(() => onOpenFolder(f.id))}>
+              <FolderOpen size={14} />
+              <span>Open Folder</span>
+            </button>
+          ) : (
+            <>
+              <button type="button" className={itemCls} onClick={() => run(() => onPreview(f))}>
+                <Eye size={14} />
+                <span>Preview</span>
+              </button>
+              <a
+                href={api.downloadUrl(accountId, f.id)}
+                onClick={onClose}
+                className={itemCls}
+              >
+                <Download size={14} />
+                <span>Download</span>
+              </a>
+              <button type="button" className={itemCls} onClick={() => run(() => onShare(f))}>
+                <Link2 size={14} />
+                <span>Share Link</span>
+              </button>
+            </>
+          )}
+
+          <button type="button" className={itemCls} onClick={() => run(() => onToggleStar(f))}>
+            <Star size={14} fill={f.starred ? 'currentColor' : 'none'} />
+            <span>{f.starred ? 'Remove Star' : 'Add to Starred'}</span>
+          </button>
+          <button type="button" className={itemCls} onClick={() => run(() => onEditTags(f))}>
+            <Tag size={14} />
+            <span>Edit Tags</span>
+          </button>
+          <button type="button" className={itemCls} onClick={() => run(() => onCompress(f))}>
+            <Archive size={14} />
+            <span>Compress to .zip</span>
+          </button>
+          {!f.isFolder && isExtractableArchive(f.name) && (
+            <button type="button" className={itemCls} onClick={() => run(() => onExtract(f))}>
+              <PackageOpen size={14} />
+              <span>Extract Archive</span>
+            </button>
+          )}
+
+          {(f.canRename || f.canMove || f.canTrash) && <div className="my-1 b-t" />}
+
+          {f.canRename && (
+            <button type="button" className={itemCls} onClick={() => run(() => onRename(f))}>
+              <Pencil size={14} />
+              <span>Rename</span>
+            </button>
+          )}
+          {f.canMove && (
+            <button type="button" className={itemCls} onClick={() => run(() => onMove(f))}>
+              <FolderInput size={14} />
+              <span>Move to…</span>
+            </button>
+          )}
+          {f.canTrash && (
+            <button
+              type="button"
+              style={{ color: 'var(--error)' }}
+              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs text-left whitespace-nowrap transition-colors hover:bg-red-600 hover:text-white cursor-pointer"
+              onClick={() => run(() => onTrash(f))}
+            >
+              <Trash2 size={14} />
+              <span>Move to Trash</span>
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,279 @@
+import {
+  Clock,
+  Cloud,
+  Folder,
+  FolderPlus,
+  Link2,
+  Plus,
+  Settings,
+  Star,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { formatBytes } from '../../lib/format';
+import type { Account, FolderCounts, Section, Tag } from '../../lib/types';
+
+interface SidebarProps {
+  open: boolean;
+  onClose: () => void;
+  accounts: Account[];
+  activeAccount: Account | null;
+  onSelectAccount: (id: number) => void;
+  section: Section;
+  activeTagId: number | null;
+  onSelectSection: (s: Section) => void;
+  onSelectTag: (id: number) => void;
+  counts?: FolderCounts;
+  tags: Tag[];
+  onUploadClick: () => void;
+  onNewFolderClick: () => void;
+  onNewTagClick: () => void;
+  onOpenSettings: () => void;
+}
+
+export function Sidebar({
+  open,
+  onClose,
+  accounts,
+  activeAccount,
+  onSelectAccount,
+  section,
+  activeTagId,
+  onSelectSection,
+  onSelectTag,
+  counts,
+  tags,
+  onUploadClick,
+  onNewFolderClick,
+  onNewTagClick,
+  onOpenSettings,
+}: SidebarProps) {
+  const usedPct =
+    activeAccount && activeAccount.storageLimit > 0
+      ? Math.min(100, (activeAccount.storageUsed / activeAccount.storageLimit) * 100)
+      : 0;
+
+  const navItems: Array<{ id: Section; label: string; icon: typeof Folder; count?: number }> = [
+    { id: 'drive', label: 'My Drive', icon: Folder, count: counts?.all },
+    { id: 'recent', label: 'Recent', icon: Clock, count: counts?.recent },
+    { id: 'starred', label: 'Starred', icon: Star, count: counts?.starred },
+    { id: 'shares', label: 'Shared Links', icon: Link2, count: counts?.shares },
+    { id: 'trash', label: 'Trash', icon: Trash2, count: counts?.trash },
+  ];
+
+  return (
+    <>
+      {open && (
+        <div
+          className="fixed inset-0 bg-black/40 z-30 md:hidden"
+          onClick={onClose}
+        />
+      )}
+
+      <aside
+        style={{ background: 'var(--sidebar)' }}
+        className={`fixed md:static inset-y-0 left-0 z-40 w-64 md:w-60 shrink-0 b-r flex flex-col justify-between transition-transform duration-200 ease-out ${
+          open ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
+        }`}
+      >
+        <div className="px-3.5 pb-3.5 pt-safe-sidebar space-y-5 overflow-y-auto">
+          {/* Brand + Account Switcher */}
+          <div className="flex items-center justify-between px-1.5 pt-0.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+              >
+                <Cloud size={16} />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold leading-tight tracking-[-0.01em] truncate">LVN Drive</div>
+                {accounts.length > 1 ? (
+                  <select
+                    aria-label="Switch storage account"
+                    value={activeAccount?.id || ''}
+                    onChange={(e) => onSelectAccount(Number(e.target.value))}
+                    style={{ color: 'var(--ink-3)', background: 'transparent' }}
+                    className="text-xs max-w-[140px] truncate focus:outline-none cursor-pointer -ml-0.5"
+                  >
+                    {accounts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.email}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="text-xs truncate" style={{ color: 'var(--ink-3)' }}>
+                    {activeAccount?.email || 'No Drive connected'}
+                  </div>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="md:hidden p-1.5 rounded-md cursor-pointer"
+              style={{ color: 'var(--ink-3)' }}
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          {/* Primary Actions */}
+          <div className="grid grid-cols-2 gap-2 px-0.5">
+            <button
+              type="button"
+              disabled={!activeAccount}
+              onClick={() => {
+                onClose();
+                onUploadClick();
+              }}
+              style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+              className="h-9 px-2.5 rounded-lg text-xs font-medium whitespace-nowrap flex items-center justify-center gap-1.5 hover:brightness-95 active:scale-[0.98] disabled:opacity-50 transition-all cursor-pointer"
+            >
+              <Upload size={14} className="shrink-0" />
+              <span>Upload</span>
+            </button>
+            <button
+              type="button"
+              disabled={!activeAccount}
+              onClick={() => {
+                onClose();
+                onNewFolderClick();
+              }}
+              style={{ background: 'var(--card)', color: 'var(--ink)' }}
+              className="h-9 px-2.5 rounded-lg b-all text-xs font-medium whitespace-nowrap flex items-center justify-center gap-1.5 hover:opacity-80 active:scale-[0.98] disabled:opacity-50 transition-all cursor-pointer"
+            >
+              <FolderPlus size={14} className="shrink-0" />
+              <span>Folder</span>
+            </button>
+          </div>
+
+          {/* Main Navigation */}
+          <nav className="space-y-0.5 text-[13px]">
+            {navItems.map(({ id, label, icon: Icon, count }) => {
+              const active = !activeTagId && section === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    onSelectSection(id);
+                    onClose();
+                  }}
+                  style={
+                    active
+                      ? { background: 'var(--primary-soft)', color: 'var(--primary)', fontWeight: 500 }
+                      : { color: 'var(--ink-2)' }
+                  }
+                  className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-left hover:opacity-90 transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon size={16} className="shrink-0" />
+                    <span>{label}</span>
+                  </span>
+                  {typeof count === 'number' && <span className="mono text-xs opacity-70">{count}</span>}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Local Custom Tags */}
+          <div className="pt-3 b-t space-y-2">
+            <div className="flex items-center justify-between px-2">
+              <span className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+                Tags
+              </span>
+              <button
+                type="button"
+                disabled={!activeAccount}
+                onClick={onNewTagClick}
+                className="text-xs px-1.5 py-0.5 rounded inline-flex items-center gap-0.5 hover:opacity-75 disabled:opacity-40 cursor-pointer"
+                style={{ color: 'var(--ink-2)' }}
+              >
+                <Plus size={12} />
+                <span>New</span>
+              </button>
+            </div>
+            <div className="space-y-0.5 text-[13px]">
+              {tags.map((t) => {
+                const active = activeTagId === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectTag(t.id);
+                      onClose();
+                    }}
+                    style={
+                      active
+                        ? { background: 'var(--primary-soft)', color: 'var(--primary)', fontWeight: 500 }
+                        : { color: 'var(--ink-2)' }
+                    }
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: t.color }} />
+                      <span className="truncate">{t.name}</span>
+                    </span>
+                    <span className="mono text-xs opacity-70">{t.fileCount ?? 0}</span>
+                  </button>
+                );
+              })}
+              {tags.length === 0 && (
+                <div className="px-2.5 py-1 text-xs" style={{ color: 'var(--ink-3)' }}>
+                  No tags yet
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Footer: Storage & Settings */}
+        <div className="p-3.5 b-t space-y-3 text-xs pb-safe">
+          {activeAccount && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span style={{ color: 'var(--ink-2)' }}>Storage</span>
+                <span className="mono font-medium">
+                  {formatBytes(activeAccount.storageUsed)} / {formatBytes(activeAccount.storageLimit)}
+                </span>
+              </div>
+              <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--surface)' }}>
+                <div className="h-full rounded-full" style={{ width: `${usedPct}%`, background: 'var(--primary)' }} />
+              </div>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenSettings();
+            }}
+            style={{ color: 'var(--ink-2)' }}
+            className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg hover:opacity-80 cursor-pointer"
+          >
+            <span className="flex items-center gap-2">
+              <Settings size={15} />
+              <span className="font-medium">Settings</span>
+            </span>
+            <span
+              className="w-2 h-2 rounded-full"
+              style={{
+                background:
+                  activeAccount?.syncStatus === 'syncing'
+                    ? 'var(--warning)'
+                    : activeAccount?.syncStatus === 'error'
+                      ? 'var(--error)'
+                      : 'var(--success)',
+              }}
+            />
+          </button>
+        </div>
+      </aside>
+    </>
+  );
+}

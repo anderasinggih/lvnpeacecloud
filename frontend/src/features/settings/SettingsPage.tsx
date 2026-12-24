@@ -1,0 +1,585 @@
+import { useEffect, useState } from 'react';
+import {
+  ArrowLeft,
+  Check,
+  Cloud,
+  Copy,
+  Download,
+  Fingerprint,
+  HardDrive,
+  KeyRound,
+  LogOut,
+  Plus,
+  RefreshCw,
+  Shield,
+  SlidersHorizontal,
+  Trash2,
+} from 'lucide-react';
+import { api } from '../../lib/api';
+import { formatBytes, formatRelative } from '../../lib/format';
+import { createPasskeyCredential, isWebAuthnSupported } from '../../lib/webauthn';
+import type { Account, AuthStatus, PasskeyRecord, ThemeMode, ViewMode } from '../../lib/types';
+import { RecoveryPhraseGrid } from '../auth/AuthScreens';
+
+type SettingsTab = 'preferences' | 'storage' | 'security';
+
+interface SettingsPageProps {
+  authStatus: AuthStatus;
+  theme: ThemeMode;
+  onThemeChange: (t: ThemeMode) => void;
+  view: ViewMode;
+  onViewChange: (v: ViewMode) => void;
+  sortBy: string;
+  sortDir: string;
+  onSortChange: (by: string, dir: string) => void;
+  accounts: Account[];
+  activeAccountId: number | null;
+  onSelectAccount: (id: number) => void;
+  onAccountsChanged: () => void;
+  onSyncNow: (full: boolean) => void;
+  onLogout: () => void;
+  onBack: () => void;
+  onToast: (msg: string) => void;
+}
+
+function downloadPhraseTxt(phrase: string) {
+  const blob = new Blob(
+    [
+      'LVN Drive — 12-Word BIP-39 Recovery Phrase\n==========================================\n\n',
+      phrase,
+      '\n\nKeep this in a safe place. Only needed if you lose Face ID / Touch ID access.\n',
+    ],
+    { type: 'text/plain;charset=utf-8' }
+  );
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'lvn-drive-recovery-phrase.txt';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export function SettingsPage({
+  authStatus,
+  theme,
+  onThemeChange,
+  view,
+  onViewChange,
+  sortBy,
+  sortDir,
+  onSortChange,
+  accounts,
+  activeAccountId,
+  onSelectAccount,
+  onAccountsChanged,
+  onSyncNow,
+  onLogout,
+  onBack,
+  onToast,
+}: SettingsPageProps) {
+  const [tab, setTab] = useState<SettingsTab>('preferences');
+  const [passkeys, setPasskeys] = useState<PasskeyRecord[]>([]);
+  const [pkName, setPkName] = useState('');
+  const [newPhrase, setNewPhrase] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api
+      .listPasskeys()
+      .then((res) => setPasskeys(res.passkeys))
+      .catch(() => {});
+  }, []);
+
+  async function handleAddPasskey() {
+    setBusy(true);
+    try {
+      const { ceremonyId, options } = await api.beginPasskeyRegister();
+      const cred = await createPasskeyCredential(options);
+      const created = await api.finishPasskeyRegister(ceremonyId, pkName.trim() || 'Face ID / Touch ID', cred);
+      setPasskeys((prev) => [created, ...prev]);
+      setPkName('');
+      onToast('Passkey added');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to register passkey');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDeletePasskey(id: number) {
+    try {
+      await api.deletePasskey(id);
+      setPasskeys((prev) => prev.filter((p) => p.id !== id));
+      onToast('Passkey removed');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to remove passkey');
+    }
+  }
+
+  async function handleRemoveAccount(id: number) {
+    try {
+      await api.deleteAccount(id);
+      onAccountsChanged();
+      onToast('Account disconnected');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to disconnect account');
+    }
+  }
+
+  async function handleRegeneratePhrase() {
+    setBusy(true);
+    try {
+      const { recoveryPhrase } = await api.regenerateRecoveryPhrase();
+      setNewPhrase(recoveryPhrase);
+      onToast('New 12-word recovery phrase generated');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to regenerate phrase');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const tabs: Array<{ id: SettingsTab; label: string; desc: string; icon: typeof SlidersHorizontal }> = [
+    { id: 'preferences', label: 'Preferences', desc: 'Appearance, view & sorting', icon: SlidersHorizontal },
+    { id: 'storage', label: 'Storage & Sync', desc: 'Connected Google Drive accounts', icon: HardDrive },
+    { id: 'security', label: 'Security', desc: 'Face ID, Touch ID & recovery phrase', icon: Shield },
+  ];
+
+  // Shared deck components so desktop shows tabbed decks & mobile stacks all decks cleanly like Instagram/iOS
+  const preferencesDeck = (
+    <div className="space-y-5">
+      <div className="space-y-2">
+        <div className="px-1 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+          Appearance
+        </div>
+        <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden divide-y divide-[var(--border)]">
+          <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div className="text-[13px] font-medium">Theme</div>
+              <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
+                Match your device or choose manually
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl b-all sm:w-56" style={{ background: 'var(--bg)' }}>
+              {(['light', 'dark', 'system'] as ThemeMode[]).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => onThemeChange(m)}
+                  style={{
+                    background: theme === m ? 'var(--card)' : 'transparent',
+                    color: theme === m ? 'var(--ink)' : 'var(--ink-3)',
+                  }}
+                  className={`py-1.5 rounded-lg text-xs capitalize font-medium whitespace-nowrap cursor-pointer ${
+                    theme === m ? 'b-all' : ''
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <div className="px-1 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+          Browsing
+        </div>
+        <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden divide-y divide-[var(--border)]">
+          <div className="p-4 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-[13px] font-medium">Default View</div>
+              <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
+                Frameless photo grid or compact list
+              </div>
+            </div>
+            <div className="inline-flex p-1 rounded-xl b-all" style={{ background: 'var(--bg)' }}>
+              {(['grid', 'list'] as ViewMode[]).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => onViewChange(v)}
+                  style={{
+                    background: view === v ? 'var(--card)' : 'transparent',
+                    color: view === v ? 'var(--ink)' : 'var(--ink-3)',
+                  }}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs capitalize font-medium whitespace-nowrap cursor-pointer ${
+                    view === v ? 'b-all' : ''
+                  }`}
+                >
+                  {v}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="p-4 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-[13px] font-medium">Default Sort Order</div>
+              <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
+                Folders always stay grouped first
+              </div>
+            </div>
+            <select
+              value={`${sortBy}:${sortDir}`}
+              onChange={(e) => {
+                const [by, dir] = e.target.value.split(':');
+                onSortChange(by, dir);
+              }}
+              style={{ background: 'var(--bg)', color: 'var(--ink)' }}
+              className="h-9 px-3 rounded-xl b-all text-xs focus:outline-none cursor-pointer"
+            >
+              <option value="name:asc">Name (A–Z)</option>
+              <option value="name:desc">Name (Z–A)</option>
+              <option value="modified:desc">Recently Modified</option>
+              <option value="size:desc">Largest Size</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  const storageDeck = (
+    <div className="space-y-5">
+      <div className="space-y-2">
+        <div className="px-1 flex items-center justify-between">
+          <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+            Connected Accounts
+          </span>
+          <span className="mono text-[11px]" style={{ color: 'var(--ink-3)' }}>
+            sync: {authStatus.syncMode}
+          </span>
+        </div>
+
+        <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden divide-y divide-[var(--border)]">
+          {accounts.map((acc) => {
+            const active = acc.id === activeAccountId;
+            const pct = acc.storageLimit > 0 ? Math.min(100, (acc.storageUsed / acc.storageLimit) * 100) : 0;
+            return (
+              <div key={acc.id} className="p-4 flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => onSelectAccount(acc.id)}
+                  className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                >
+                  <div
+                    className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 text-xs font-semibold"
+                    style={{
+                      background: active ? 'var(--primary)' : 'var(--surface)',
+                      color: active ? 'var(--primary-ink)' : 'var(--ink-2)',
+                    }}
+                  >
+                    {active ? <Check size={16} /> : acc.email.slice(0, 1).toUpperCase()}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[13px] font-medium truncate">{acc.email}</span>
+                      {active && (
+                        <span
+                          className="text-[10px] px-1.5 py-0.5 rounded-md font-medium shrink-0"
+                          style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
+                        >
+                          Active
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs mono" style={{ color: 'var(--ink-3)' }}>
+                      {acc.indexedCount} items · {formatBytes(acc.storageUsed)} / {formatBytes(acc.storageLimit)} ·{' '}
+                      {formatRelative(acc.lastDeltaSyncAt)}
+                    </div>
+                    <div className="w-full max-w-xs h-1 rounded-full overflow-hidden" style={{ background: 'var(--surface)' }}>
+                      <div className="h-full rounded-full" style={{ width: `${pct}%`, background: 'var(--primary)' }} />
+                    </div>
+                  </div>
+                </button>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {active && (
+                    <button
+                      type="button"
+                      title="Sync now"
+                      onClick={() => onSyncNow(false)}
+                      style={{ background: 'var(--surface)', color: 'var(--ink)' }}
+                      className="h-8 w-8 rounded-full flex items-center justify-center hover:opacity-80 cursor-pointer"
+                    >
+                      <RefreshCw size={14} className={acc.syncStatus === 'syncing' ? 'animate-spin' : ''} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    title="Disconnect account"
+                    onClick={() => handleRemoveAccount(acc.id)}
+                    style={{ color: 'var(--error)' }}
+                    className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-red-500/10 cursor-pointer"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+
+          {authStatus.googleOAuthConfigured && (
+            <a
+              href="/api/accounts/connect/google"
+              style={{ color: 'var(--primary)' }}
+              className="p-4 flex items-center gap-2.5 text-[13px] font-medium hover:bg-[var(--hover)] transition-colors"
+            >
+              <Plus size={16} />
+              <span>Add Google Drive Account</span>
+            </a>
+          )}
+        </div>
+      </div>
+
+      {activeAccountId && (
+        <div className="space-y-2">
+          <div className="px-1 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+            Maintenance
+          </div>
+          <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden divide-y divide-[var(--border)]">
+            <button
+              type="button"
+              onClick={() => onSyncNow(true)}
+              className="w-full p-4 flex items-center justify-between text-left hover:bg-[var(--hover)] transition-colors cursor-pointer"
+            >
+              <div>
+                <div className="text-[13px] font-medium">Force Full Re-index</div>
+                <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
+                  Rebuild local MySQL index &amp; refresh Drive permissions
+                </div>
+              </div>
+              <RefreshCw size={15} style={{ color: 'var(--ink-3)' }} />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  const securityDeck = (
+    <div className="space-y-5">
+      {/* Passkeys / Face ID Deck */}
+      <div className="space-y-2">
+        <div className="px-1 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+          Face ID &amp; Touch ID (Passkeys)
+        </div>
+        <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden divide-y divide-[var(--border)]">
+          {passkeys.map((pk) => (
+            <div key={pk.id} className="p-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+                  style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
+                >
+                  <Fingerprint size={17} />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[13px] font-medium truncate">{pk.name}</div>
+                  <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
+                    Last used {formatRelative(pk.lastUsedAt)}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                title="Remove passkey"
+                onClick={() => handleDeletePasskey(pk.id)}
+                style={{ color: 'var(--error)' }}
+                className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-red-500/10 cursor-pointer shrink-0"
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
+          ))}
+
+          {isWebAuthnSupported() && (
+            <div className="p-4 flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={pkName}
+                onChange={(e) => setPkName(e.target.value)}
+                placeholder="Device label (e.g. iPhone 16 Pro, MacBook)"
+                style={{ background: 'var(--bg)', color: 'var(--ink)' }}
+                className="flex-1 h-9 px-3 rounded-xl b-all text-xs focus:outline-none focus:border-[var(--primary)]"
+              />
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleAddPasskey}
+                style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+                className="h-9 px-3.5 rounded-xl text-xs font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <Fingerprint size={14} />
+                <span>Add Passkey</span>
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 12-Word BIP-39 Recovery Phrase Deck */}
+      <div className="space-y-2">
+        <div className="px-1 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+          Backup Recovery Phrase
+        </div>
+        <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden divide-y divide-[var(--border)]">
+          <div className="p-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+                style={{ background: 'var(--surface)', color: 'var(--ink-2)' }}
+              >
+                <KeyRound size={16} />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[13px] font-medium">12-Word BIP-39 Phrase</div>
+                <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
+                  Auto-generated backup key stored as Argon2id hash
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleRegeneratePhrase}
+              style={{ background: 'var(--surface)', color: 'var(--ink)' }}
+              className="px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap hover:opacity-80 cursor-pointer shrink-0"
+            >
+              Regenerate
+            </button>
+          </div>
+
+          {newPhrase && (
+            <div className="p-4 space-y-3" style={{ background: 'var(--bg)' }}>
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium">Save your new recovery phrase (shown once):</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(newPhrase).catch(() => {});
+                      onToast('Recovery phrase copied');
+                    }}
+                    style={{ color: 'var(--primary)' }}
+                    className="inline-flex items-center gap-1 hover:underline cursor-pointer"
+                  >
+                    <Copy size={12} />
+                    <span>Copy</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => downloadPhraseTxt(newPhrase)}
+                    style={{ color: 'var(--primary)' }}
+                    className="inline-flex items-center gap-1 hover:underline cursor-pointer"
+                  >
+                    <Download size={12} />
+                    <span>.txt</span>
+                  </button>
+                </div>
+              </div>
+              <RecoveryPhraseGrid phrase={newPhrase} />
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Separate Destructive Action Deck (Instagram / iOS Style) */}
+      <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden">
+        <button
+          type="button"
+          onClick={onLogout}
+          style={{ color: 'var(--error)' }}
+          className="w-full p-4 flex items-center gap-2.5 text-[13px] font-medium hover:bg-red-500/5 transition-colors cursor-pointer"
+        >
+          <LogOut size={16} />
+          <span>Lock &amp; Sign Out</span>
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="h-[100dvh] flex flex-col overflow-hidden" style={{ background: 'var(--bg)' }}>
+      {/* Notch-safe Top Header */}
+      <header
+        style={{ background: 'var(--sidebar)' }}
+        className="shrink-0 b-b px-4 sm:px-6 pb-3 pt-safe-sidebar flex items-center justify-between"
+      >
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={onBack}
+            style={{ background: 'var(--surface)', color: 'var(--ink)' }}
+            className="h-8 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 hover:opacity-80 cursor-pointer whitespace-nowrap"
+          >
+            <ArrowLeft size={14} />
+            <span>Back</span>
+          </button>
+          <h1 className="text-sm font-semibold m-0">Settings</h1>
+        </div>
+        <div className="flex items-center gap-2 text-xs" style={{ color: 'var(--ink-3)' }}>
+          <Cloud size={14} style={{ color: 'var(--primary)' }} />
+          <span className="hidden sm:inline">{authStatus.owner?.email}</span>
+        </div>
+      </header>
+
+      {/* Body: Instagram-style 2-column on desktop, stacked grouped decks on mobile */}
+      <div className="flex-1 overflow-y-auto">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 pb-16 pb-safe">
+          <div className="grid grid-cols-1 md:grid-cols-[230px_1fr] gap-6 items-start">
+            {/* Desktop Category Deck Sidebar */}
+            <aside
+              style={{ background: 'var(--card)' }}
+              className="hidden md:block rounded-2xl b-all p-2 space-y-1 sticky top-6"
+            >
+              {tabs.map(({ id, label, desc, icon: Icon }) => {
+                const active = tab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setTab(id)}
+                    style={
+                      active
+                        ? { background: 'var(--primary-soft)', color: 'var(--primary)' }
+                        : { color: 'var(--ink)' }
+                    }
+                    className="w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-left transition-colors hover:bg-[var(--surface)] cursor-pointer"
+                  >
+                    <Icon size={17} className="shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-medium leading-tight">{label}</div>
+                      <div
+                        className="text-[11px] truncate mt-0.5"
+                        style={{ color: active ? 'var(--primary)' : 'var(--ink-3)', opacity: active ? 0.85 : 1 }}
+                      >
+                        {desc}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </aside>
+
+            {/* Desktop Tabbed Deck Panel */}
+            <div className="hidden md:block">
+              {tab === 'preferences' && preferencesDeck}
+              {tab === 'storage' && storageDeck}
+              {tab === 'security' && securityDeck}
+            </div>
+
+            {/* Mobile: All Grouped Decks Stacked Cleanly (Instagram / iOS native feel) */}
+            <div className="md:hidden space-y-7">
+              {preferencesDeck}
+              {storageDeck}
+              {securityDeck}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

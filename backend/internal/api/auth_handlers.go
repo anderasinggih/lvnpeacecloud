@@ -1,0 +1,265 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"lvnpeace/backend/internal/crypto"
+	"lvnpeace/backend/internal/db"
+)
+
+func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
+	owner, err := s.db.GetOwner(r.Context())
+	setupRequired := errors.Is(err, db.ErrNotFound)
+	if err != nil && !setupRequired {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	_, authed := s.auth.Sessions().VerifyOwnerSession(r)
+	passkeyCount := 0
+	if !setupRequired {
+		if list, err := s.db.ListPasskeys(r.Context()); err == nil {
+			passkeyCount = len(list)
+		}
+	}
+
+	resp := map[string]any{
+		"setupRequired":         setupRequired,
+		"authenticated":         authed && !setupRequired,
+		"passkeyCount":          passkeyCount,
+		"googleOAuthConfigured": s.oauth.Configured(),
+		"syncMode":              s.cfg.SyncMode,
+	}
+	if owner != nil {
+		resp["owner"] = map[string]any{
+			"email":       owner.OwnerEmail,
+			"displayName": owner.DisplayName,
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Email string `json:"email"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+
+	owner, recoveryPhrase, err := s.auth.SetupOwner(r.Context(), body.Email)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.auth.Sessions().SetOwnerSession(w, owner.OwnerEmail); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to create session")
+		return
+	}
+
+	// Immediately prepare WebAuthn Face ID / Touch ID registration ceremony
+	opts, cid, _ := s.auth.BeginPasskeyRegistration(r.Context())
+
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"owner": map[string]string{
+			"email":       owner.OwnerEmail,
+			"displayName": owner.DisplayName,
+		},
+		"recoveryPhrase": recoveryPhrase,
+		"ceremonyId":     cid,
+		"passkeyOptions": opts,
+	})
+}
+
+func (s *Server) handlePassphraseLogin(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Passphrase string `json:"passphrase"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	owner, err := s.auth.VerifyPassphrase(r.Context(), body.Passphrase)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "invalid passphrase")
+		return
+	}
+	if err := s.auth.Sessions().SetOwnerSession(w, owner.OwnerEmail); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to create session")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleRegenerateRecoveryPhrase(w http.ResponseWriter, r *http.Request) {
+	phrase, err := s.auth.RegenerateRecoveryPhrase(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"recoveryPhrase": phrase})
+}
+
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	s.auth.Sessions().ClearOwnerSession(w)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleListPasskeys(w http.ResponseWriter, r *http.Request) {
+	list, err := s.db.ListPasskeys(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"passkeys": list})
+}
+
+func (s *Server) handleDeletePasskey(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid passkey id")
+		return
+	}
+	if err := s.db.DeletePasskey(r.Context(), id); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleBeginPasskeyRegister(w http.ResponseWriter, r *http.Request) {
+	opts, cid, err := s.auth.BeginPasskeyRegistration(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ceremonyId": cid,
+		"options":    opts,
+	})
+}
+
+func (s *Server) handleFinishPasskeyRegister(w http.ResponseWriter, r *http.Request) {
+	cid := r.URL.Query().Get("ceremonyId")
+	name := r.URL.Query().Get("name")
+	rec, err := s.auth.FinishPasskeyRegistration(r.Context(), cid, name, r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, rec)
+}
+
+func (s *Server) handleBeginPasskeyLogin(w http.ResponseWriter, r *http.Request) {
+	opts, cid, err := s.auth.BeginPasskeyLogin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ceremonyId": cid,
+		"options":    opts,
+	})
+}
+
+func (s *Server) handleFinishPasskeyLogin(w http.ResponseWriter, r *http.Request) {
+	cid := r.URL.Query().Get("ceremonyId")
+	owner, err := s.auth.FinishPasskeyLogin(r.Context(), cid, r)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	if err := s.auth.Sessions().SetOwnerSession(w, owner.OwnerEmail); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to create session")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleGoogleOwnerLogin(w http.ResponseWriter, r *http.Request) {
+	if !s.oauth.Configured() {
+		writeError(w, http.StatusServiceUnavailable, "Google OAuth is not configured in .env")
+		return
+	}
+	nonce, err := crypto.RandomHex(16)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	state := "login:" + nonce
+	s.auth.Sessions().SetOAuthState(w, state)
+	http.Redirect(w, r, s.oauth.OwnerLoginURL(state), http.StatusFound)
+}
+
+func (s *Server) handleGoogleConnectDrive(w http.ResponseWriter, r *http.Request) {
+	if !s.oauth.Configured() {
+		writeError(w, http.StatusServiceUnavailable, "Google OAuth is not configured in .env")
+		return
+	}
+	nonce, err := crypto.RandomHex(16)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	state := "connect:" + nonce
+	s.auth.Sessions().SetOAuthState(w, state)
+	http.Redirect(w, r, s.oauth.DriveConnectURL(state), http.StatusFound)
+}
+
+func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
+	expectedState := s.auth.Sessions().ConsumeOAuthState(w, r)
+	gotState := r.URL.Query().Get("state")
+	if expectedState == "" || gotState != expectedState {
+		http.Redirect(w, r, s.cfg.FrontendURL+"/?error=invalid_oauth_state", http.StatusFound)
+		return
+	}
+	code := r.URL.Query().Get("code")
+	if code == "" {
+		http.Redirect(w, r, s.cfg.FrontendURL+"/?error=oauth_cancelled", http.StatusFound)
+		return
+	}
+
+	isConnect := strings.HasPrefix(gotState, "connect:")
+	tok, info, err := s.oauth.ExchangeCode(r.Context(), code, isConnect)
+	if err != nil {
+		http.Redirect(w, r, s.cfg.FrontendURL+"/?error="+url.QueryEscape(err.Error()), http.StatusFound)
+		return
+	}
+
+	if isConnect {
+		if _, ok := s.auth.Sessions().VerifyOwnerSession(r); !ok {
+			http.Redirect(w, r, s.cfg.FrontendURL+"/?error=session_expired", http.StatusFound)
+			return
+		}
+		acc, err := s.oauth.SaveAccountToken(r.Context(), info, tok)
+		if err != nil {
+			http.Redirect(w, r, s.cfg.FrontendURL+"/?error="+url.QueryEscape(err.Error()), http.StatusFound)
+			return
+		}
+		go func(accountID int64) {
+			_ = s.provider.FullSync(context.Background(), accountID)
+		}(acc.ID)
+		http.Redirect(w, r, s.cfg.FrontendURL+"/?connected="+strconv.FormatInt(acc.ID, 10), http.StatusFound)
+		return
+	}
+
+	// Backup Owner Google Sign-In
+	owner, err := s.db.GetOwner(r.Context())
+	if err != nil {
+		http.Redirect(w, r, s.cfg.FrontendURL+"/?error=setup_required", http.StatusFound)
+		return
+	}
+	if !strings.EqualFold(info.Email, owner.OwnerEmail) {
+		http.Redirect(w, r, s.cfg.FrontendURL+"/?error=unauthorized_google_account", http.StatusFound)
+		return
+	}
+	if err := s.auth.Sessions().SetOwnerSession(w, owner.OwnerEmail); err != nil {
+		http.Redirect(w, r, s.cfg.FrontendURL+"/?error=session_error", http.StatusFound)
+		return
+	}
+	http.Redirect(w, r, s.cfg.FrontendURL+"/", http.StatusFound)
+}

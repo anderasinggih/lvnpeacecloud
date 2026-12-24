@@ -1,0 +1,113 @@
+export type ThemeMode = 'light' | 'dark' | 'system';
+export type ViewMode = 'grid' | 'list';
+export type Section = 'drive' | 'recent' | 'starred' | 'shares' | 'trash';
+export type FileTypeFilter = 'all' | 'image' | 'video' | 'pdf' | 'code' | 'doc' | 'archive';
+
+export interface OwnerProfile {
+  email: string;
+  displayName: string;
+}
+
+export interface AuthStatus {
+  setupRequired: boolean;
+  authenticated: boolean;
+  passkeyCount: number;
+  googleOAuthConfigured: boolean;
+  syncMode: 'poll' | 'webhook';
+  owner?: OwnerProfile;
+}
+
+export interface PasskeyRecord {
+  id: number;
+  name: string;
+  createdAt: string;
+  lastUsedAt?: string | null;
+}
+
+export interface Account {
+  id: number;
+  provider: string;
+  email: string;
+  displayName: string;
+  avatarUrl: string;
+  rootFolderId: string;
+  syncStatus: 'idle' | 'syncing' | 'error';
+  lastSyncError?: string;
+  indexedCount: number;
+  storageUsed: number;
+  storageLimit: number;
+  lastFullSyncAt?: string | null;
+  lastDeltaSyncAt?: string | null;
+}
+
+export interface Tag {
+  id: number;
+  accountId: number;
+  name: string;
+  color: string;
+  fileCount?: number;
+}
+
+export interface FileRecord {
+  id: string;
+  accountId: number;
+  name: string;
+  mimeType: string;
+  fileType: string;
+  isFolder: boolean;
+  parentId: string;
+  parentName?: string;
+  size: number;
+  starred: boolean;
+  trashed: boolean;
+  shared: boolean;
+  ownedByMe: boolean;
+  canRename: boolean;
+  canMove: boolean;
+  canTrash: boolean;
+  canDelete: boolean;
+  modifiedTime?: string | null;
+  createdTime?: string | null;
+  webViewLink: string;
+  thumbnailLink: string;
+  md5Checksum: string;
+  tags?: Tag[];
+}
+
+export interface Breadcrumb {
+  id: string;
+  name: string;
+}
+
+export interface FolderCounts {
+  all: number;
+  recent: number;
+  starred: number;
+  shares: number;
+  trash: number;
+}
+
+export interface ShareLink {
+  id: number;
+  accountId: number;
+  slug: string;
+  fileId: string;
+  fileName?: string;
+  fileMimeType?: string;
+  fileSize?: number;
+  hasPassword: boolean;
+  expiresAt?: string | null;
+  downloadCount: number;
+  createdAt: string;
+}
+
+export interface PublicShareMeta {
+  slug: string;
+  fileName: string;
+  fileMimeType: string;
+  fileSize: number;
+  requiresPassword: boolean;
+  unlocked: boolean;
+  expiresAt?: string | null;
+  downloadCount: number;
+}

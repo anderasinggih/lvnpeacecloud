@@ -1,0 +1,1130 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Archive, Cloud, FolderInput, RefreshCw, RotateCcw, Star, Trash2, X } from 'lucide-react';
+import { api } from './lib/api';
+import type { FileRecord, FileTypeFilter, Section, ThemeMode, ViewMode } from './lib/types';
+import { SetupScreen, UnlockScreen } from './features/auth/AuthScreens';
+import { Sidebar } from './features/layout/Sidebar';
+import { FloatingHeader } from './features/layout/FloatingHeader';
+import { FloatingDock } from './features/layout/FloatingDock';
+import { FileBrowser } from './features/files/FileBrowser';
+import { ContextMenu, type ContextMenuState } from './features/files/ContextMenu';
+import { FileDetailContent } from './features/files/FileDetailPanel';
+import {
+  AssignTagsModal,
+  CompressModal,
+  MoveModal,
+  NewFolderModal,
+  NewTagModal,
+  RenameModal,
+} from './features/files/FileModals';
+import { MediaPreviewModal } from './features/preview/MediaPreviewModal';
+import { PublicSharePage, ShareCreateModal, SharesView } from './features/shares/SharesFeature';
+import { SettingsPage } from './features/settings/SettingsPage';
+import { UploadQueueToast, type UploadJob } from './features/upload/UploadQueue';
+
+const TYPE_CHIPS: Array<[FileTypeFilter, string]> = [
+  ['all', 'All'],
+  ['image', 'Photos'],
+  ['video', 'Videos'],
+  ['pdf', 'PDF'],
+  ['code', 'Code'],
+  ['doc', 'Docs'],
+];
+
+export default function App() {
+  // Public share route (/s/:slug) bypasses owner authentication
+  const shareMatch = window.location.pathname.match(/^\/s\/([^/]+)\/?$/);
+  if (shareMatch) {
+    return <PublicSharePage slug={decodeURIComponent(shareMatch[1])} />;
+  }
+
+  return <AuthenticatedApp />;
+}
+
+function AuthenticatedApp() {
+  const qc = useQueryClient();
+
+  // Preferences persisted in localStorage
+  const [theme, setTheme] = useState<ThemeMode>(() => (localStorage.getItem('lvn-theme') as ThemeMode) || 'system');
+  const [view, setView] = useState<ViewMode>(() => (localStorage.getItem('lvn-view') as ViewMode) || 'grid');
+  const [sortBy, setSortBy] = useState(() => localStorage.getItem('lvn-sortBy') || 'name');
+  const [sortDir, setSortDir] = useState(() => localStorage.getItem('lvn-sortDir') || 'asc');
+
+  // Navigation state
+  const [activeAccountId, setActiveAccountId] = useState<number | null>(() => {
+    const raw = localStorage.getItem('lvn-accountId');
+    return raw ? Number(raw) : null;
+  });
+  const [section, setSection] = useState<Section>('drive');
+  const [folderId, setFolderId] = useState('root');
+  const [activeTagId, setActiveTagId] = useState<number | null>(null);
+  const [fileType, setFileType] = useState<FileTypeFilter>('all');
+  const [search, setSearch] = useState('');
+
+  // UI overlays & URL-synced Settings route (/settings)
+  const [pathname, setPathname] = useState(() => window.location.pathname);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [lastSelectedId, setLastSelectedId] = useState<string | null>(null);
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const [previewFile, setPreviewFile] = useState<FileRecord | null>(null);
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [newTagOpen, setNewTagOpen] = useState(false);
+  const [renameFile, setRenameFile] = useState<FileRecord | null>(null);
+  const [moveFiles, setMoveFiles] = useState<FileRecord[]>([]);
+  const [compressFiles, setCompressFiles] = useState<FileRecord[]>([]);
+  const [shareFile, setShareFile] = useState<FileRecord | null>(null);
+  const [tagFile, setTagFile] = useState<FileRecord | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [uploadJobs, setUploadJobs] = useState<UploadJob[]>([]);
+  const [toastMsg, setToastMsg] = useState('');
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const dragCounter = useRef(0);
+  const toastTimer = useRef<number | undefined>(undefined);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToastMsg(''), 2600);
+  }, []);
+
+  const navigate = useCallback((to: string) => {
+    if (window.location.pathname !== to) {
+      window.history.pushState({}, '', to);
+    }
+    setPathname(to);
+  }, []);
+
+  useEffect(() => {
+    const onPop = () => setPathname(window.location.pathname);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  const isSettingsRoute = pathname === '/settings' || pathname.startsWith('/settings/');
+
+  // Theme application
+  useEffect(() => {
+    localStorage.setItem('lvn-theme', theme);
+    const apply = () => {
+      const dark =
+        theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.classList.toggle('dark', dark);
+    };
+    apply();
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, [theme]);
+
+  // Auth status query
+  const authQuery = useQuery({
+    queryKey: ['auth-status'],
+    queryFn: api.authStatus,
+    retry: false,
+  });
+
+  const authenticated = Boolean(authQuery.data?.authenticated);
+
+  // Connected storage accounts
+  const accountsQuery = useQuery({
+    queryKey: ['accounts'],
+    queryFn: api.listAccounts,
+    enabled: authenticated,
+    refetchInterval: (q) => (q.state.data?.accounts.some((a) => a.syncStatus === 'syncing') ? 2500 : false),
+  });
+
+  const accounts = accountsQuery.data?.accounts || [];
+
+  // Keep activeAccountId valid
+  useEffect(() => {
+    if (accounts.length === 0) {
+      setActiveAccountId(null);
+      return;
+    }
+    const params = new URLSearchParams(window.location.search);
+    const connectedId = Number(params.get('connected'));
+    if (connectedId && accounts.some((a) => a.id === connectedId)) {
+      setActiveAccountId(connectedId);
+      localStorage.setItem('lvn-accountId', String(connectedId));
+      window.history.replaceState({}, '', '/');
+      showToast('Google Drive connected! Indexing your files...');
+      return;
+    }
+    if (!activeAccountId || !accounts.some((a) => a.id === activeAccountId)) {
+      setActiveAccountId(accounts[0].id);
+      localStorage.setItem('lvn-accountId', String(accounts[0].id));
+    }
+  }, [accounts, activeAccountId, showToast]);
+
+  const activeAccount = useMemo(
+    () => accounts.find((a) => a.id === activeAccountId) || null,
+    [accounts, activeAccountId]
+  );
+
+  // Realtime SSE subscription (/api/events)
+  useEffect(() => {
+    if (!authenticated) return;
+    const es = new EventSource('/api/events', { withCredentials: true });
+    es.onmessage = () => {
+      void qc.invalidateQueries({ queryKey: ['files'] });
+      void qc.invalidateQueries({ queryKey: ['counts'] });
+      void qc.invalidateQueries({ queryKey: ['accounts'] });
+    };
+    return () => es.close();
+  }, [authenticated, qc]);
+
+  // Data queries for active account
+  const accId = activeAccount?.id || 0;
+  const trimmedSearch = search.trim();
+
+  const filesQuery = useQuery({
+    queryKey: ['files', accId, section, folderId, activeTagId, fileType, sortBy, sortDir, trimmedSearch],
+    enabled: authenticated && accId > 0 && section !== 'shares',
+    queryFn: async () => {
+      if (trimmedSearch) {
+        const res = await api.searchFiles(accId, trimmedSearch, fileType);
+        return res.files;
+      }
+      const res = await api.listFiles(accId, {
+        parentId: section === 'drive' ? folderId : undefined,
+        section,
+        type: fileType,
+        tagId: activeTagId,
+        sortBy,
+        sortDir,
+      });
+      return res.files;
+    },
+  });
+
+  const countsQuery = useQuery({
+    queryKey: ['counts', accId],
+    queryFn: () => api.folderCounts(accId),
+    enabled: authenticated && accId > 0,
+  });
+
+  const tagsQuery = useQuery({
+    queryKey: ['tags', accId],
+    queryFn: () => api.listTags(accId),
+    enabled: authenticated && accId > 0,
+  });
+
+  const sharesQuery = useQuery({
+    queryKey: ['shares', accId],
+    queryFn: () => api.listShares(accId),
+    enabled: authenticated && accId > 0 && section === 'shares',
+  });
+
+  const crumbsQuery = useQuery({
+    queryKey: ['breadcrumbs', accId, folderId],
+    queryFn: () => api.breadcrumbs(accId, folderId),
+    enabled: authenticated && accId > 0 && section === 'drive' && !activeTagId && !trimmedSearch,
+  });
+
+  const files = filesQuery.data || [];
+  const tags = tagsQuery.data?.tags || [];
+  const crumbs = crumbsQuery.data?.breadcrumbs || [{ id: 'root', name: 'My Drive' }];
+
+  const clearSelection = useCallback(() => {
+    setSelectedIds(new Set());
+    setLastSelectedId(null);
+  }, []);
+
+  const selectedFiles = useMemo(
+    () => files.filter((f) => selectedIds.has(f.id)),
+    [files, selectedIds]
+  );
+
+  const selectedFile = useMemo(() => {
+    if (selectedFiles.length === 1) return selectedFiles[0];
+    if (lastSelectedId) return selectedFiles.find((f) => f.id === lastSelectedId) || selectedFiles[0] || null;
+    return selectedFiles[0] || null;
+  }, [selectedFiles, lastSelectedId]);
+
+  const handleSelectFile = useCallback(
+    (f: FileRecord, e: React.MouseEvent | null, openSheet: boolean) => {
+      if (e && (e.metaKey || e.ctrlKey)) {
+        setSelectedIds((prev) => {
+          const next = new Set(prev);
+          if (next.has(f.id)) next.delete(f.id);
+          else next.add(f.id);
+          return next;
+        });
+        setLastSelectedId(f.id);
+        return;
+      }
+      if (e && e.shiftKey && lastSelectedId) {
+        const a = files.findIndex((x) => x.id === lastSelectedId);
+        const b = files.findIndex((x) => x.id === f.id);
+        if (a !== -1 && b !== -1) {
+          const [start, end] = a < b ? [a, b] : [b, a];
+          setSelectedIds((prev) => {
+            const next = new Set(prev);
+            for (let i = start; i <= end; i++) next.add(files[i].id);
+            return next;
+          });
+          return;
+        }
+      }
+      setSelectedIds(new Set([f.id]));
+      setLastSelectedId(f.id);
+      if (openSheet) setMobileSheetOpen(true);
+    },
+    [files, lastSelectedId]
+  );
+
+  const refreshData = useCallback(() => {
+    void qc.invalidateQueries({ queryKey: ['files'] });
+    void qc.invalidateQueries({ queryKey: ['counts'] });
+    void qc.invalidateQueries({ queryKey: ['tags'] });
+    void qc.invalidateQueries({ queryKey: ['shares'] });
+    void qc.invalidateQueries({ queryKey: ['accounts'] });
+  }, [qc]);
+
+  const handleExtractArchive = useCallback(
+    async (f: FileRecord) => {
+      if (!accId) return;
+      showToast(`Extracting "${f.name}"...`);
+      try {
+        const res = await api.extractArchive(accId, f.id, section === 'drive' ? folderId : f.parentId);
+        refreshData();
+        showToast(`Extracted ${res.extractedFiles} files into "${res.folderName}"`);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Extract failed');
+      }
+    },
+    [accId, section, folderId, refreshData, showToast]
+  );
+
+  const handleToggleStar = useCallback(
+    async (f: FileRecord) => {
+      if (!accId) return;
+      await api.updateFile(accId, f.id, { starred: !f.starred });
+      refreshData();
+    },
+    [accId, refreshData]
+  );
+
+  const handleTrashFile = useCallback(
+    async (f: FileRecord) => {
+      if (!accId) return;
+      await api.updateFile(accId, f.id, { trashed: true });
+      clearSelection();
+      setMobileSheetOpen(false);
+      refreshData();
+      showToast(`Moved "${f.name}" to Trash`);
+    },
+    [accId, clearSelection, refreshData, showToast]
+  );
+
+  const handleRestoreFile = useCallback(
+    async (f: FileRecord) => {
+      if (!accId) return;
+      await api.updateFile(accId, f.id, { trashed: false });
+      clearSelection();
+      setMobileSheetOpen(false);
+      refreshData();
+      showToast(`Restored "${f.name}"`);
+    },
+    [accId, clearSelection, refreshData, showToast]
+  );
+
+  const handleDeletePermanentFile = useCallback(
+    async (f: FileRecord) => {
+      if (!accId) return;
+      await api.deleteFile(accId, f.id);
+      clearSelection();
+      setMobileSheetOpen(false);
+      refreshData();
+      showToast('Deleted permanently');
+    },
+    [accId, clearSelection, refreshData, showToast]
+  );
+
+  const openFolder = useCallback((id: string) => {
+    setSection('drive');
+    setActiveTagId(null);
+    setFileType('all');
+    setSearch('');
+    setFolderId(id);
+    clearSelection();
+    setMobileSheetOpen(false);
+  }, [clearSelection]);
+
+  // Hover folder prefetch for instant navigation
+  const handleHoverFolder = useCallback(
+    (id: string) => {
+      if (!accId) return;
+      void qc.prefetchQuery({
+        queryKey: ['files', accId, 'drive', id, null, 'all', sortBy, sortDir, ''],
+        queryFn: async () => (await api.listFiles(accId, { parentId: id, section: 'drive', sortBy, sortDir })).files,
+        staleTime: 15_000,
+      });
+    },
+    [accId, qc, sortBy, sortDir]
+  );
+
+  // Chunked Upload handler
+  const handleUploadFiles = useCallback(
+    async (fileList: FileList | null) => {
+      if (!fileList || fileList.length === 0 || !accId) return;
+      const targetParent = section === 'drive' ? folderId : 'root';
+      const batch = Array.from(fileList);
+
+      for (const f of batch) {
+        const jobId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        setUploadJobs((prev) => [{ id: jobId, name: f.name, progress: 0, status: 'uploading' }, ...prev]);
+        try {
+          await api.uploadFileChunked(accId, targetParent, f, (pct) => {
+            setUploadJobs((prev) => prev.map((j) => (j.id === jobId ? { ...j, progress: pct } : j)));
+          });
+          setUploadJobs((prev) => prev.map((j) => (j.id === jobId ? { ...j, progress: 100, status: 'done' } : j)));
+          refreshData();
+          showToast(`Uploaded ${f.name}`);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Upload failed';
+          setUploadJobs((prev) =>
+            prev.map((j) => (j.id === jobId ? { ...j, status: 'error', error: msg } : j))
+          );
+        }
+      }
+    },
+    [accId, folderId, section, refreshData, showToast]
+  );
+
+  // Full-window drag & drop listeners
+  useEffect(() => {
+    if (!authenticated || !accId) return;
+    const onEnter = (e: DragEvent) => {
+      e.preventDefault();
+      dragCounter.current++;
+      setDragging(true);
+    };
+    const onOver = (e: DragEvent) => e.preventDefault();
+    const onLeave = () => {
+      dragCounter.current--;
+      if (dragCounter.current <= 0) {
+        dragCounter.current = 0;
+        setDragging(false);
+      }
+    };
+    const onDrop = (e: DragEvent) => {
+      e.preventDefault();
+      dragCounter.current = 0;
+      setDragging(false);
+      if (e.dataTransfer?.files?.length) {
+        void handleUploadFiles(e.dataTransfer.files);
+      }
+    };
+    window.addEventListener('dragenter', onEnter);
+    window.addEventListener('dragover', onOver);
+    window.addEventListener('dragleave', onLeave);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragenter', onEnter);
+      window.removeEventListener('dragover', onOver);
+      window.removeEventListener('dragleave', onLeave);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, [authenticated, accId, handleUploadFiles]);
+
+  // Keyboard shortcuts: Cmd+A (Select All), Esc (Clear Selection), Backspace (Up Folder)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = document.activeElement?.tagName;
+      const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && !isTyping && !previewFile && section !== 'shares') {
+        e.preventDefault();
+        if (files.length > 0) {
+          setSelectedIds(new Set(files.map((f) => f.id)));
+          setLastSelectedId(files[0].id);
+        }
+        return;
+      }
+
+      if (e.key === 'Escape' && !isTyping && !previewFile && selectedIds.size > 0) {
+        clearSelection();
+        return;
+      }
+
+      if (e.key === 'Backspace' && !isTyping && !previewFile && crumbs.length > 1) {
+        openFolder(crumbs[crumbs.length - 2].id);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [crumbs, openFolder, previewFile, files, section, selectedIds.size, clearSelection]);
+
+  // Lightbox next/prev stepping
+  const handleStepPreview = useCallback(
+    (dir: -1 | 1) => {
+      if (!previewFile) return;
+      const previewables = files.filter((f) => !f.isFolder);
+      const idx = previewables.findIndex((f) => f.id === previewFile.id);
+      if (idx === -1 || previewables.length <= 1) return;
+      setPreviewFile(previewables[(idx + dir + previewables.length) % previewables.length]);
+    },
+    [files, previewFile]
+  );
+
+  // Loading & Auth gates
+  if (authQuery.isLoading) {
+    return (
+      <div className="h-[100dvh] flex items-center justify-center text-xs" style={{ color: 'var(--ink-3)' }}>
+        Loading LVN Drive...
+      </div>
+    );
+  }
+  if (authQuery.data?.setupRequired) {
+    return <SetupScreen onComplete={() => void qc.invalidateQueries({ queryKey: ['auth-status'] })} />;
+  }
+  if (!authenticated && authQuery.data) {
+    return (
+      <UnlockScreen
+        status={authQuery.data}
+        onUnlocked={() => void qc.invalidateQueries({ queryKey: ['auth-status'] })}
+      />
+    );
+  }
+
+  // Dedicated /settings route (Instagram / iOS grouped decks)
+  if (isSettingsRoute && authQuery.data) {
+    return (
+      <>
+        <SettingsPage
+          authStatus={authQuery.data}
+          theme={theme}
+          onThemeChange={setTheme}
+          view={view}
+          onViewChange={(v) => {
+            setView(v);
+            localStorage.setItem('lvn-view', v);
+          }}
+          sortBy={sortBy}
+          sortDir={sortDir}
+          onSortChange={(by, dir) => {
+            setSortBy(by);
+            setSortDir(dir);
+            localStorage.setItem('lvn-sortBy', by);
+            localStorage.setItem('lvn-sortDir', dir);
+          }}
+          accounts={accounts}
+          activeAccountId={activeAccountId}
+          onSelectAccount={(id) => {
+            setActiveAccountId(id);
+            localStorage.setItem('lvn-accountId', String(id));
+            setFolderId('root');
+            clearSelection();
+          }}
+          onAccountsChanged={refreshData}
+          onSyncNow={async (full) => {
+            if (!accId) return;
+            await api.triggerSync(accId, full);
+            showToast(full ? 'Full re-index started' : 'Syncing changes...');
+            refreshData();
+          }}
+          onLogout={async () => {
+            await api.logout();
+            navigate('/');
+            void qc.invalidateQueries({ queryKey: ['auth-status'] });
+          }}
+          onBack={() => navigate('/')}
+          onToast={showToast}
+        />
+        {toastMsg && (
+          <div
+            style={{ background: 'var(--card)', color: 'var(--ink)' }}
+            className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-full b-all shadow-md text-xs flex items-center gap-2 max-w-sm"
+          >
+            <span className="w-2 h-2 rounded-full shrink-0" style={{ background: 'var(--success)' }} />
+            <span>{toastMsg}</span>
+          </div>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <div className="h-[100dvh] overflow-hidden flex flex-col">
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          void handleUploadFiles(e.target.files);
+          e.target.value = '';
+        }}
+      />
+
+      {/* Drag & Drop Overlay */}
+      {dragging && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-6 pointer-events-none"
+          style={{ background: 'rgba(37,99,235,0.08)', backdropFilter: 'blur(3px)' }}
+        >
+          <div
+            style={{ background: 'var(--card)', border: '2px dashed var(--primary)' }}
+            className="px-8 py-6 rounded-2xl text-center space-y-1.5 shadow-xl"
+          >
+            <div className="text-sm font-semibold" style={{ color: 'var(--primary)' }}>
+              Drop files to upload
+            </div>
+            <div className="text-xs" style={{ color: 'var(--ink-2)' }}>
+              4MB chunked resumable upload · Photos appear frameless
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-1 min-h-0 relative">
+        <Sidebar
+          open={sidebarOpen}
+          onClose={() => setSidebarOpen(false)}
+          accounts={accounts}
+          activeAccount={activeAccount}
+          onSelectAccount={(id) => {
+            setActiveAccountId(id);
+            localStorage.setItem('lvn-accountId', String(id));
+            setFolderId('root');
+            clearSelection();
+          }}
+          section={section}
+          activeTagId={activeTagId}
+          onSelectSection={(s) => {
+            setSection(s);
+            setActiveTagId(null);
+            setSearch('');
+            if (s === 'drive') setFolderId('root');
+            clearSelection();
+          }}
+          onSelectTag={(id) => {
+            setActiveTagId(id);
+            setSection('drive');
+            setSearch('');
+            clearSelection();
+          }}
+          counts={countsQuery.data}
+          tags={tags}
+          onUploadClick={() => fileInputRef.current?.click()}
+          onNewFolderClick={() => setNewFolderOpen(true)}
+          onNewTagClick={() => setNewTagOpen(true)}
+          onOpenSettings={() => navigate('/settings')}
+        />
+
+        {/* Workspace Area: Center Column (Floating Header scoped ONLY here!) + Right Detail Inspector */}
+        <div className="flex-1 flex min-h-0 min-w-0">
+          <div className="flex-1 flex flex-col min-w-0 min-h-0 relative">
+            <FloatingHeader
+              search={search}
+              onSearchChange={(val) => {
+                setSearch(val);
+                clearSelection();
+              }}
+              view={view}
+              onViewChange={(v) => {
+                setView(v);
+                localStorage.setItem('lvn-view', v);
+              }}
+              onOpenSidebar={() => setSidebarOpen(true)}
+              onOpenSettings={() => navigate('/settings')}
+            />
+
+            <main
+              className="flex-1 min-w-0 overflow-y-auto px-3 sm:px-5 canvas-scroll-pad pb-28 md:pb-6"
+              onClick={() => {
+                if (selectedIds.size > 0) clearSelection();
+              }}
+              onContextMenu={(e) => {
+                if (!activeAccount || section === 'shares') return;
+                e.preventDefault();
+                setContextMenu({ x: e.clientX, y: e.clientY, file: null });
+              }}
+            >
+              {!activeAccount ? (
+                <div className="max-w-sm mx-auto mt-14 p-6 rounded-2xl b-all text-center space-y-4" style={{ background: 'var(--card)' }}>
+                  <div
+                    className="w-12 h-12 mx-auto rounded-2xl flex items-center justify-center"
+                    style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
+                  >
+                    <Cloud size={24} />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="text-sm font-semibold">Connect Google Drive</div>
+                    <div className="text-xs leading-relaxed" style={{ color: 'var(--ink-2)' }}>
+                      Link your personal Google Drive account to start browsing with instant MySQL indexing.
+                    </div>
+                  </div>
+                  <a
+                    href="/api/accounts/connect/google"
+                    style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+                    className="inline-block w-full py-2.5 px-4 rounded-xl text-xs font-medium hover:brightness-95"
+                  >
+                    Connect Google Drive
+                  </a>
+                </div>
+              ) : (
+                <>
+                  {/* Sync progress banner when initial full sync is running */}
+                  {activeAccount.syncStatus === 'syncing' && (
+                    <div
+                      style={{ background: 'var(--card)' }}
+                      className="mb-3 px-3.5 py-2.5 rounded-xl b-all flex items-center justify-between text-xs"
+                    >
+                      <span className="flex items-center gap-2">
+                        <RefreshCw size={13} className="animate-spin" style={{ color: 'var(--primary)' }} />
+                        <span>Indexing Google Drive ({activeAccount.indexedCount} items)...</span>
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Breadcrumbs + Type Filter Chips */}
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+                    <nav className="flex items-center gap-1 overflow-x-auto no-scrollbar whitespace-nowrap min-w-0 text-xs">
+                      {trimmedSearch ? (
+                        <>
+                          <span style={{ color: 'var(--ink-3)' }}>Search:</span>
+                          <span className="font-semibold">"{trimmedSearch}"</span>
+                        </>
+                      ) : activeTagId ? (
+                        <span className="font-semibold">
+                          Tag / {tags.find((t) => t.id === activeTagId)?.name}
+                        </span>
+                      ) : section !== 'drive' ? (
+                        <span className="font-semibold capitalize">{section === 'shares' ? 'Shared Links' : section}</span>
+                      ) : (
+                        crumbs.map((c, idx) => (
+                          <span key={c.id || idx} className="inline-flex items-center gap-1">
+                            {idx > 0 && <span style={{ color: 'var(--ink-3)' }}>/</span>}
+                            <button
+                              type="button"
+                              onClick={() => openFolder(c.id || 'root')}
+                              style={{ color: idx === crumbs.length - 1 ? 'var(--ink)' : 'var(--ink-2)' }}
+                              className={`px-1.5 py-0.5 rounded hover:opacity-80 cursor-pointer ${
+                                idx === crumbs.length - 1 ? 'font-semibold' : ''
+                              }`}
+                            >
+                              {c.name}
+                            </button>
+                          </span>
+                        ))
+                      )}
+                    </nav>
+
+                    {section !== 'shares' && section !== 'trash' && (
+                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+                        {TYPE_CHIPS.map(([key, label]) => {
+                          const active = fileType === key;
+                          return (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => {
+                                setFileType(key);
+                                if (key === 'image') setView('grid');
+                                clearSelection();
+                              }}
+                              style={
+                                active
+                                  ? { background: 'var(--primary)', color: 'var(--primary-ink)', borderColor: 'var(--primary)' }
+                                  : { background: 'var(--card)', color: 'var(--ink-2)', borderColor: 'var(--border)' }
+                              }
+                              className="px-2.5 py-1 rounded-full text-[11px] border font-medium transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Main View */}
+                  {section === 'shares' && !trimmedSearch ? (
+                    <SharesView
+                      shares={sharesQuery.data?.shares || []}
+                      onRevoke={async (id) => {
+                        await api.deleteShare(accId, id);
+                        refreshData();
+                        showToast('Share link revoked');
+                      }}
+                      onToast={showToast}
+                    />
+                  ) : (
+                    <FileBrowser
+                      accountId={accId}
+                      files={files}
+                      view={view}
+                      loading={filesQuery.isLoading}
+                      showParentPath={Boolean(trimmedSearch || activeTagId || section !== 'drive' || fileType !== 'all')}
+                      selectedIds={selectedIds}
+                      onSelect={handleSelectFile}
+                      onOpenFolder={openFolder}
+                      onPreview={(f) => setPreviewFile(f)}
+                      onToggleStar={handleToggleStar}
+                      onHoverFolder={handleHoverFolder}
+                      onContextMenu={(e, f) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (!selectedIds.has(f.id)) {
+                          setSelectedIds(new Set([f.id]));
+                          setLastSelectedId(f.id);
+                        }
+                        setContextMenu({ x: e.clientX, y: e.clientY, file: f });
+                      }}
+                    />
+                  )}
+                </>
+              )}
+            </main>
+          </div>
+
+          {/* Desktop Right Detail Inspector (sits cleanly beside Floating Header — zero overlap!) */}
+          {activeAccount && (
+            <aside
+              style={{ background: 'var(--sidebar)' }}
+              className="hidden lg:flex w-72 shrink-0 b-l flex-col overflow-y-auto p-4 text-sm"
+            >
+                <FileDetailContent
+                  accountId={accId}
+                  file={selectedFile}
+                  onOpenFolder={openFolder}
+                  onPreview={(f) => setPreviewFile(f)}
+                  onShare={(f) => setShareFile(f)}
+                  onEditTags={(f) => setTagFile(f)}
+                  onCompress={(f) => setCompressFiles([f])}
+                  onExtract={handleExtractArchive}
+                  onRename={(f) => setRenameFile(f)}
+                  onMove={(f) => setMoveFiles([f])}
+                  onTrash={handleTrashFile}
+                  onRestore={handleRestoreFile}
+                  onDeletePermanent={handleDeletePermanentFile}
+                />
+            </aside>
+          )}
+        </div>
+      </div>
+
+      {/* Unified Floating iOS Dock Capsule */}
+      <FloatingDock
+        section={section}
+        activeTagId={activeTagId}
+        onSelectSection={(s) => {
+          setSection(s);
+          setActiveTagId(null);
+          setSearch('');
+          if (s === 'drive') setFolderId('root');
+          clearSelection();
+        }}
+        onUploadClick={() => fileInputRef.current?.click()}
+      />
+
+      {/* Mobile Bottom Sheet Detail Panel */}
+      {mobileSheetOpen && selectedFile && activeAccount && (
+        <div
+          className="fixed inset-0 z-50 lg:hidden flex items-end justify-center bg-black/50"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMobileSheetOpen(false);
+          }}
+        >
+          <div
+            style={{ background: 'var(--card)' }}
+            className="w-full sm:max-w-md rounded-t-[24px] b-t p-4 pb-6 space-y-4 max-h-[85dvh] overflow-y-auto pb-safe"
+          >
+            <div className="w-10 h-1 rounded-full mx-auto" style={{ background: 'var(--border)' }} />
+            <FileDetailContent
+              accountId={accId}
+              file={selectedFile}
+              onOpenFolder={openFolder}
+              onPreview={(f) => {
+                setMobileSheetOpen(false);
+                setPreviewFile(f);
+              }}
+              onShare={(f) => {
+                setMobileSheetOpen(false);
+                setShareFile(f);
+              }}
+              onEditTags={(f) => {
+                setMobileSheetOpen(false);
+                setTagFile(f);
+              }}
+              onCompress={(f) => {
+                setMobileSheetOpen(false);
+                setCompressFiles([f]);
+              }}
+              onExtract={(f) => {
+                setMobileSheetOpen(false);
+                void handleExtractArchive(f);
+              }}
+              onRename={(f) => {
+                setMobileSheetOpen(false);
+                setRenameFile(f);
+              }}
+              onMove={(f) => {
+                setMobileSheetOpen(false);
+                setMoveFiles([f]);
+              }}
+              onTrash={handleTrashFile}
+              onRestore={handleRestoreFile}
+              onDeletePermanent={handleDeletePermanentFile}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Lightbox & Modals */}
+      {activeAccount && (
+        <>
+          <ContextMenu
+            menu={contextMenu}
+            accountId={accId}
+            view={view}
+            onClose={() => setContextMenu(null)}
+            onOpenFolder={openFolder}
+            onPreview={(f) => setPreviewFile(f)}
+            onShare={(f) => setShareFile(f)}
+            onToggleStar={handleToggleStar}
+            onEditTags={(f) => setTagFile(f)}
+            onCompress={(f) => {
+              const targets = selectedIds.has(f.id) && selectedFiles.length > 1 ? selectedFiles : [f];
+              setCompressFiles(targets);
+            }}
+            onExtract={handleExtractArchive}
+            onRename={(f) => setRenameFile(f)}
+            onMove={(f) => setMoveFiles([f])}
+            onTrash={handleTrashFile}
+            onRestore={handleRestoreFile}
+            onDeletePermanent={handleDeletePermanentFile}
+            onNewFolder={() => setNewFolderOpen(true)}
+            onUpload={() => fileInputRef.current?.click()}
+            onSync={async () => {
+              await api.triggerSync(accId, false);
+              showToast('Syncing changes...');
+              refreshData();
+            }}
+            onToggleView={() => {
+              const next: ViewMode = view === 'grid' ? 'list' : 'grid';
+              setView(next);
+              localStorage.setItem('lvn-view', next);
+            }}
+          />
+          <MediaPreviewModal
+            accountId={accId}
+            file={previewFile}
+            onClose={() => setPreviewFile(null)}
+            onStep={handleStepPreview}
+            onToast={showToast}
+          />
+          <NewFolderModal
+            open={newFolderOpen}
+            onClose={() => setNewFolderOpen(false)}
+            onCreate={async (name) => {
+              await api.createFolder(accId, section === 'drive' ? folderId : 'root', name);
+              refreshData();
+              showToast(`Created "${name}"`);
+            }}
+          />
+          <RenameModal
+            file={renameFile}
+            onClose={() => setRenameFile(null)}
+            onRename={async (id, name) => {
+              await api.updateFile(accId, id, { name });
+              refreshData();
+              showToast(`Renamed to "${name}"`);
+            }}
+          />
+          <MoveModal
+            accountId={accId}
+            rootFolderId={activeAccount.rootFolderId}
+            filesToMove={moveFiles}
+            onClose={() => setMoveFiles([])}
+            onMove={async (ids, parentId) => {
+              await Promise.all(ids.map((id) => api.updateFile(accId, id, { parentId })));
+              clearSelection();
+              refreshData();
+              showToast(ids.length === 1 ? 'Moved successfully' : `Moved ${ids.length} items`);
+            }}
+          />
+          <CompressModal
+            filesToCompress={compressFiles}
+            onClose={() => setCompressFiles([])}
+            onCompress={async (ids, archiveName) => {
+              showToast(`Compressing ${ids.length} item(s)...`);
+              try {
+                const created = await api.compressFiles(
+                  accId,
+                  ids,
+                  section === 'drive' ? folderId : 'root',
+                  archiveName
+                );
+                clearSelection();
+                refreshData();
+                showToast(`Created "${created.name}"`);
+              } catch (err) {
+                showToast(err instanceof Error ? err.message : 'Compression failed');
+              }
+            }}
+          />
+          <NewTagModal
+            open={newTagOpen}
+            onClose={() => setNewTagOpen(false)}
+            onCreate={async (name, color) => {
+              await api.createTag(accId, name, color);
+              refreshData();
+              showToast(`Tag #${name} created`);
+            }}
+          />
+          <AssignTagsModal
+            file={tagFile}
+            tags={tags}
+            onClose={() => setTagFile(null)}
+            onSave={async (id, tagIds) => {
+              await api.setFileTags(accId, id, tagIds);
+              refreshData();
+              showToast('Tags updated');
+            }}
+          />
+          <ShareCreateModal
+            accountId={accId}
+            file={shareFile}
+            onClose={() => setShareFile(null)}
+            onCreated={(url) => {
+              refreshData();
+              showToast(`Link copied: ${url}`);
+            }}
+          />
+        </>
+      )}
+
+      {/* Floating Multi-Select Bulk Action Bar */}
+      {activeAccount && selectedFiles.length > 1 && (
+        <div className="fixed bottom-24 md:bottom-6 left-1/2 -translate-x-1/2 z-30">
+          <div className="ios-glass px-3 py-2 rounded-full flex items-center gap-2 text-xs whitespace-nowrap">
+            <span className="font-semibold px-1.5 mono">{selectedFiles.length} selected</span>
+            <div className="h-4 w-px" style={{ background: 'var(--border)' }} />
+
+            {section === 'trash' ? (
+              <>
+                {selectedFiles.some((f) => f.canTrash) && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const targets = selectedFiles.filter((f) => f.canTrash);
+                      await Promise.all(targets.map((f) => api.updateFile(accId, f.id, { trashed: false })));
+                      clearSelection();
+                      refreshData();
+                      showToast(`Restored ${targets.length} items`);
+                    }}
+                    className="px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer"
+                  >
+                    <RotateCcw size={13} />
+                    <span>Restore</span>
+                  </button>
+                )}
+                {selectedFiles.some((f) => f.canDelete) && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const targets = selectedFiles.filter((f) => f.canDelete);
+                      await Promise.all(targets.map((f) => api.deleteFile(accId, f.id)));
+                      clearSelection();
+                      refreshData();
+                      showToast(`Deleted ${targets.length} items permanently`);
+                    }}
+                    style={{ color: 'var(--error)' }}
+                    className="px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 hover:bg-red-500/10 cursor-pointer"
+                  >
+                    <Trash2 size={13} />
+                    <span>Delete</span>
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const shouldStar = selectedFiles.some((f) => !f.starred);
+                    await Promise.all(
+                      selectedFiles.map((f) => api.updateFile(accId, f.id, { starred: shouldStar }))
+                    );
+                    refreshData();
+                    showToast(
+                      shouldStar ? `Starred ${selectedFiles.length} items` : `Unstarred ${selectedFiles.length} items`
+                    );
+                  }}
+                  className="px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer"
+                >
+                  <Star size={13} />
+                  <span>Star</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCompressFiles(selectedFiles)}
+                  className="px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer"
+                >
+                  <Archive size={13} />
+                  <span>Compress</span>
+                </button>
+                {selectedFiles.some((f) => f.canMove) && (
+                  <button
+                    type="button"
+                    onClick={() => setMoveFiles(selectedFiles.filter((f) => f.canMove))}
+                    className="px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer"
+                  >
+                    <FolderInput size={13} />
+                    <span>Move</span>
+                  </button>
+                )}
+                {selectedFiles.some((f) => f.canTrash) && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const targets = selectedFiles.filter((f) => f.canTrash);
+                      await Promise.all(targets.map((f) => api.updateFile(accId, f.id, { trashed: true })));
+                      clearSelection();
+                      refreshData();
+                      showToast(`Moved ${targets.length} items to Trash`);
+                    }}
+                    style={{ color: 'var(--error)' }}
+                    className="px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 hover:bg-red-500/10 cursor-pointer"
+                  >
+                    <Trash2 size={13} />
+                    <span>Trash</span>
+                  </button>
+                )}
+              </>
+            )}
+
+            <button
+              type="button"
+              title="Clear selection (Esc)"
+              onClick={clearSelection}
+              style={{ color: 'var(--ink-3)' }}
+              className="p-1 rounded-full hover:bg-[var(--surface)] cursor-pointer"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      <UploadQueueToast jobs={uploadJobs} onClear={() => setUploadJobs([])} />
+
+      {toastMsg && (
+        <div
+          style={{ background: 'var(--card)', color: 'var(--ink)' }}
+          className="fixed bottom-24 md:bottom-5 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-full b-all shadow-md text-xs flex items-center gap-2 max-w-sm"
+        >
+          <span className="w-2 h-2 rounded-full shrink-0" style={{ background: 'var(--success)' }} />
+          <span>{toastMsg}</span>
+        </div>
+      )}
+    </div>
+  );
+}

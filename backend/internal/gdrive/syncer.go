@@ -1,0 +1,305 @@
+package gdrive
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"time"
+
+	"google.golang.org/api/drive/v3"
+	"lvnpeace/backend/internal/config"
+	"lvnpeace/backend/internal/crypto"
+	"lvnpeace/backend/internal/model"
+	"lvnpeace/backend/internal/realtime"
+)
+
+func (p *Provider) FullSync(ctx context.Context, accountID int64) error {
+	mu := p.lockFor(accountID)
+	if !mu.TryLock() {
+		return nil // Sync already running for this account
+	}
+	defer mu.Unlock()
+
+	if err := p.db.SetAccountSyncRunning(ctx, accountID); err != nil {
+		return err
+	}
+	p.broker.Publish(realtime.Event{Type: "sync_status", AccountID: accountID, Detail: "syncing"})
+
+	srv, err := p.oauth.DriveService(ctx, accountID)
+	if err != nil {
+		_ = p.db.SetAccountSyncError(ctx, accountID, err.Error())
+		return err
+	}
+
+	about, err := srv.About.Get().Fields("storageQuota").Context(ctx).Do()
+	if err != nil {
+		_ = p.db.SetAccountSyncError(ctx, accountID, err.Error())
+		return err
+	}
+	var used, limit int64
+	if about.StorageQuota != nil {
+		used = about.StorageQuota.Usage
+		limit = about.StorageQuota.Limit
+	}
+
+	rootFile, err := srv.Files.Get("root").Fields("id").Context(ctx).Do()
+	if err != nil {
+		_ = p.db.SetAccountSyncError(ctx, accountID, err.Error())
+		return err
+	}
+
+	// Capture startPageToken BEFORE listing so concurrent changes during full sync are never missed
+	tokResp, err := srv.Changes.GetStartPageToken().Context(ctx).Do()
+	if err != nil {
+		_ = p.db.SetAccountSyncError(ctx, accountID, err.Error())
+		return err
+	}
+
+	if err := p.db.ClearAccountFiles(ctx, accountID); err != nil {
+		_ = p.db.SetAccountSyncError(ctx, accountID, err.Error())
+		return err
+	}
+
+	total := 0
+	pageToken := ""
+	for {
+		call := srv.Files.List().
+			PageSize(1000).
+			Spaces("drive").
+			Fields("nextPageToken, files(" + fileFields + ")").
+			Context(ctx)
+		if pageToken != "" {
+			call = call.PageToken(pageToken)
+		}
+
+		res, err := call.Do()
+		if err != nil {
+			_ = p.db.SetAccountSyncError(ctx, accountID, err.Error())
+			return err
+		}
+
+		batch := make([]model.FileRecord, 0, len(res.Files))
+		for _, df := range res.Files {
+			batch = append(batch, mapDriveFile(accountID, df))
+		}
+		if err := p.db.UpsertFilesBatch(ctx, batch); err != nil {
+			_ = p.db.SetAccountSyncError(ctx, accountID, err.Error())
+			return err
+		}
+		total += len(batch)
+		_ = p.db.UpdateAccountSyncProgress(ctx, accountID, rootFile.Id, total, used, limit)
+		p.broker.Publish(realtime.Event{Type: "sync_status", AccountID: accountID, Detail: "progress"})
+
+		if res.NextPageToken == "" {
+			break
+		}
+		pageToken = res.NextPageToken
+	}
+
+	if err := p.db.CompleteAccountFullSync(ctx, accountID, rootFile.Id, tokResp.StartPageToken, total, used, limit); err != nil {
+		return err
+	}
+	p.broker.Publish(realtime.Event{Type: "files_updated", AccountID: accountID, Detail: "full_sync"})
+
+	if p.cfg.SyncMode == config.SyncModeWebhook {
+		if err := p.EnsureWebhook(ctx, accountID); err != nil {
+			log.Printf("[gdrive] webhook registration failed for account %d: %v", accountID, err)
+		}
+	}
+	return nil
+}
+
+func (p *Provider) DeltaSync(ctx context.Context, accountID int64) error {
+	mu := p.lockFor(accountID)
+	if !mu.TryLock() {
+		return nil
+	}
+	defer mu.Unlock()
+
+	acc, err := p.db.GetAccount(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	if acc.StartPageToken == "" {
+		mu.Unlock()
+		return p.FullSync(ctx, accountID)
+	}
+
+	srv, err := p.oauth.DriveService(ctx, accountID)
+	if err != nil {
+		_ = p.db.SetAccountSyncError(ctx, accountID, err.Error())
+		return err
+	}
+
+	pageToken := acc.StartPageToken
+	newStartToken := acc.StartPageToken
+	changed := 0
+
+	for {
+		res, err := srv.Changes.List(pageToken).
+			PageSize(1000).
+			IncludeRemoved(true).
+			Fields("nextPageToken, newStartPageToken, changes(fileId, removed, file(" + fileFields + "))").
+			Context(ctx).Do()
+		if err != nil {
+			_ = p.db.SetAccountSyncError(ctx, accountID, err.Error())
+			return err
+		}
+
+		upserts := make([]model.FileRecord, 0, len(res.Changes))
+		for _, ch := range res.Changes {
+			changed++
+			if ch.Removed || ch.File == nil {
+				_ = p.db.DeleteFile(ctx, accountID, ch.FileId)
+				continue
+			}
+			upserts = append(upserts, mapDriveFile(accountID, ch.File))
+		}
+		if len(upserts) > 0 {
+			if err := p.db.UpsertFilesBatch(ctx, upserts); err != nil {
+				_ = p.db.SetAccountSyncError(ctx, accountID, err.Error())
+				return err
+			}
+		}
+
+		if res.NewStartPageToken != "" {
+			newStartToken = res.NewStartPageToken
+		}
+		if res.NextPageToken == "" {
+			break
+		}
+		pageToken = res.NextPageToken
+	}
+
+	var used, limit int64
+	if changed > 0 {
+		if about, err := srv.About.Get().Fields("storageQuota").Context(ctx).Do(); err == nil && about.StorageQuota != nil {
+			used = about.StorageQuota.Usage
+			limit = about.StorageQuota.Limit
+		}
+	}
+
+	if err := p.db.CompleteAccountDeltaSync(ctx, accountID, newStartToken, used, limit); err != nil {
+		return err
+	}
+	if changed > 0 {
+		p.broker.Publish(realtime.Event{Type: "files_updated", AccountID: accountID, Detail: "delta_sync"})
+	}
+	return nil
+}
+
+func (p *Provider) EnsureWebhook(ctx context.Context, accountID int64) error {
+	if p.cfg.SyncMode != config.SyncModeWebhook {
+		return nil
+	}
+	acc, err := p.db.GetAccount(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	if acc.StartPageToken == "" {
+		return nil
+	}
+	// Skip if existing channel still has > 24h validity
+	if acc.WebhookChannelID != "" && acc.WebhookExpiresAt != nil && time.Until(*acc.WebhookExpiresAt) > 24*time.Hour {
+		return nil
+	}
+
+	srv, err := p.oauth.DriveService(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	if acc.WebhookChannelID != "" && acc.WebhookResource != "" {
+		_ = srv.Channels.Stop(&drive.Channel{Id: acc.WebhookChannelID, ResourceId: acc.WebhookResource}).Context(ctx).Do()
+	}
+
+	channelID, err := crypto.RandomHex(16)
+	if err != nil {
+		return err
+	}
+	exp := time.Now().UTC().Add(6 * 24 * time.Hour)
+	ch, err := srv.Changes.Watch(acc.StartPageToken, &drive.Channel{
+		Id:         channelID,
+		Type:       "web_hook",
+		Address:    fmt.Sprintf("%s/api/webhook/gdrive", p.cfg.BaseURL),
+		Token:      p.cfg.WebhookSecret,
+		Expiration: exp.UnixMilli(),
+	}).Context(ctx).Do()
+	if err != nil {
+		return err
+	}
+	return p.db.UpdateAccountWebhook(ctx, accountID, ch.Id, ch.ResourceId, &exp)
+}
+
+func (p *Provider) StopWebhook(ctx context.Context, accountID int64) error {
+	acc, err := p.db.GetAccount(ctx, accountID)
+	if err != nil || acc.WebhookChannelID == "" || acc.WebhookResource == "" {
+		return nil
+	}
+	srv, err := p.oauth.DriveService(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	_ = srv.Channels.Stop(&drive.Channel{Id: acc.WebhookChannelID, ResourceId: acc.WebhookResource}).Context(ctx).Do()
+	return p.db.UpdateAccountWebhook(ctx, accountID, "", "", nil)
+}
+
+// StartScheduler runs explicit realtime synchronization according to SYNC_MODE (zero silent fallback).
+func (p *Provider) StartScheduler(ctx context.Context) {
+	if p.cfg.SyncMode == config.SyncModeWebhook {
+		log.Printf("[sync] mode=webhook (endpoint: %s/api/webhook/gdrive)", p.cfg.BaseURL)
+		go p.runWebhookRenewalLoop(ctx)
+		return
+	}
+
+	interval := time.Duration(p.cfg.SyncIntervalSeconds) * time.Second
+	log.Printf("[sync] mode=poll (interval: %s)", interval)
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				accounts, err := p.db.ListAccounts(ctx)
+				if err != nil {
+					continue
+				}
+				for _, acc := range accounts {
+					if acc.Provider == "gdrive" && acc.StartPageToken != "" {
+						if err := p.DeltaSync(ctx, acc.ID); err != nil {
+							log.Printf("[sync] poll delta error (account %d): %v", acc.ID, err)
+						}
+					}
+				}
+			}
+		}
+	}()
+}
+
+func (p *Provider) runWebhookRenewalLoop(ctx context.Context) {
+	renewAll := func() {
+		accounts, err := p.db.ListAccounts(ctx)
+		if err != nil {
+			return
+		}
+		for _, acc := range accounts {
+			if acc.Provider == "gdrive" && acc.StartPageToken != "" {
+				if err := p.EnsureWebhook(ctx, acc.ID); err != nil {
+					log.Printf("[sync] webhook ensure error (account %d): %v", acc.ID, err)
+				}
+			}
+		}
+	}
+	renewAll()
+	ticker := time.NewTicker(6 * time.Hour)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			renewAll()
+		}
+	}
+}

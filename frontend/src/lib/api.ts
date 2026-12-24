@@ -1,0 +1,270 @@
+import type {
+  Account,
+  AuthStatus,
+  Breadcrumb,
+  FileRecord,
+  FolderCounts,
+  PasskeyRecord,
+  PublicShareMeta,
+  ShareLink,
+  Tag,
+} from './types';
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    credentials: 'include',
+    ...init,
+    headers: {
+      ...(init?.body && !(init.body instanceof Blob) ? { 'Content-Type': 'application/json' } : {}),
+      ...(init?.headers || {}),
+    },
+  });
+  if (!res.ok) {
+    let msg = `Request failed (${res.status})`;
+    try {
+      const data = await res.json();
+      if (data?.error) msg = data.error;
+    } catch {
+      // keep status message
+    }
+    throw new Error(msg);
+  }
+  return res.json() as Promise<T>;
+}
+
+function withAccount(accountId: number | null, extra?: Record<string, string>) {
+  const headers: Record<string, string> = { ...(extra || {}) };
+  if (accountId) headers['X-Account-ID'] = String(accountId);
+  return headers;
+}
+
+export const api = {
+  // Auth
+  authStatus: () => request<AuthStatus>('/auth/status'),
+  setupOwner: (email?: string) =>
+    request<{
+      owner: { email: string; displayName: string };
+      recoveryPhrase: string;
+      ceremonyId: string;
+      passkeyOptions: any;
+    }>('/auth/setup', {
+      method: 'POST',
+      body: JSON.stringify({ email: email || '' }),
+    }),
+  loginPassphrase: (passphrase: string) =>
+    request<{ ok: boolean }>('/auth/passphrase', {
+      method: 'POST',
+      body: JSON.stringify({ passphrase }),
+    }),
+  regenerateRecoveryPhrase: () =>
+    request<{ recoveryPhrase: string }>('/api/auth/recovery-phrase/regenerate', {
+      method: 'POST',
+    }),
+  logout: () => request<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
+
+  // Passkeys (Face ID / Touch ID)
+  listPasskeys: () => request<{ passkeys: PasskeyRecord[] }>('/api/auth/passkeys'),
+  deletePasskey: (id: number) => request<{ ok: boolean }>(`/api/auth/passkeys/${id}`, { method: 'DELETE' }),
+  beginPasskeyRegister: () =>
+    request<{ ceremonyId: string; options: any }>('/api/auth/passkeys/register/begin', { method: 'POST' }),
+  finishPasskeyRegister: (ceremonyId: string, name: string, credential: any) =>
+    request<PasskeyRecord>(
+      `/api/auth/passkeys/register/finish?ceremonyId=${encodeURIComponent(ceremonyId)}&name=${encodeURIComponent(name)}`,
+      { method: 'POST', body: JSON.stringify(credential) }
+    ),
+  beginPasskeyLogin: () =>
+    request<{ ceremonyId: string; options: any }>('/auth/passkey/login/begin', { method: 'POST' }),
+  finishPasskeyLogin: (ceremonyId: string, assertion: any) =>
+    request<{ ok: boolean }>(`/auth/passkey/login/finish?ceremonyId=${encodeURIComponent(ceremonyId)}`, {
+      method: 'POST',
+      body: JSON.stringify(assertion),
+    }),
+
+  // Storage Accounts
+  listAccounts: () => request<{ accounts: Account[] }>('/api/accounts'),
+  deleteAccount: (id: number) => request<{ ok: boolean }>(`/api/accounts/${id}`, { method: 'DELETE' }),
+  triggerSync: (accountId: number, full = false) =>
+    request<{ started: boolean }>(`/api/sync?full=${full}`, {
+      method: 'POST',
+      headers: withAccount(accountId),
+    }),
+
+  // Files & Search
+  listFiles: (
+    accountId: number,
+    params: {
+      parentId?: string;
+      section?: string;
+      type?: string;
+      tagId?: number | null;
+      sortBy?: string;
+      sortDir?: string;
+    }
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.parentId) qs.set('parentId', params.parentId);
+    if (params.section) qs.set('section', params.section);
+    if (params.type && params.type !== 'all') qs.set('type', params.type);
+    if (params.tagId) qs.set('tagId', String(params.tagId));
+    if (params.sortBy) qs.set('sortBy', params.sortBy);
+    if (params.sortDir) qs.set('sortDir', params.sortDir);
+    return request<{ files: FileRecord[] }>(`/api/files?${qs.toString()}`, {
+      headers: withAccount(accountId),
+    });
+  },
+  searchFiles: (accountId: number, q: string, type?: string) => {
+    const qs = new URLSearchParams({ q });
+    if (type && type !== 'all') qs.set('type', type);
+    return request<{ files: FileRecord[]; mode: string }>(`/api/search?${qs.toString()}`, {
+      headers: withAccount(accountId),
+    });
+  },
+  folderCounts: (accountId: number) =>
+    request<FolderCounts>('/api/files/counts', { headers: withAccount(accountId) }),
+  listFolders: (accountId: number) =>
+    request<{ folders: FileRecord[] }>('/api/files/folders', { headers: withAccount(accountId) }),
+  breadcrumbs: (accountId: number, folderId: string) =>
+    request<{ breadcrumbs: Breadcrumb[] }>(`/api/files/${encodeURIComponent(folderId)}/breadcrumbs`, {
+      headers: withAccount(accountId),
+    }),
+  createFolder: (accountId: number, parentId: string, name: string) =>
+    request<FileRecord>('/api/folders', {
+      method: 'POST',
+      headers: withAccount(accountId),
+      body: JSON.stringify({ parentId, name }),
+    }),
+  updateFile: (
+    accountId: number,
+    fileId: string,
+    patch: { name?: string; parentId?: string; starred?: boolean; trashed?: boolean }
+  ) =>
+    request<FileRecord>(`/api/files/${encodeURIComponent(fileId)}`, {
+      method: 'PATCH',
+      headers: withAccount(accountId),
+      body: JSON.stringify(patch),
+    }),
+  deleteFile: (accountId: number, fileId: string) =>
+    request<{ ok: boolean }>(`/api/files/${encodeURIComponent(fileId)}`, {
+      method: 'DELETE',
+      headers: withAccount(accountId),
+    }),
+
+  thumbnailUrl: (accountId: number, fileId: string) =>
+    `/api/files/${encodeURIComponent(fileId)}/thumbnail?accountId=${accountId}`,
+  streamUrl: (accountId: number, fileId: string) =>
+    `/api/files/${encodeURIComponent(fileId)}/stream?accountId=${accountId}`,
+  downloadUrl: (accountId: number, fileId: string) =>
+    `/api/files/${encodeURIComponent(fileId)}/download?accountId=${accountId}`,
+
+  // 4MB Chunked Resumable Upload
+  uploadFileChunked: async (
+    accountId: number,
+    parentId: string,
+    file: File,
+    onProgress: (pct: number) => void
+  ): Promise<FileRecord | null> => {
+    const { uploadId } = await request<{ uploadId: string }>('/api/uploads/init', {
+      method: 'POST',
+      headers: withAccount(accountId),
+      body: JSON.stringify({
+        name: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        size: file.size,
+        parentId,
+      }),
+    });
+
+    const CHUNK = 4 * 1024 * 1024; // 4 MiB (multiple of 256 KiB required by Google Drive)
+    const total = file.size;
+
+    if (total === 0) {
+      const res = await request<{ completed: boolean; file?: FileRecord }>(`/api/uploads/${uploadId}/chunk`, {
+        method: 'PUT',
+        body: new Blob([]),
+      });
+      onProgress(100);
+      return res.file || null;
+    }
+
+    let offset = 0;
+    let uploaded: FileRecord | null = null;
+    while (offset < total) {
+      const end = Math.min(offset + CHUNK, total);
+      const slice = file.slice(offset, end);
+      const contentRange = `bytes ${offset}-${end - 1}/${total}`;
+      const res = await request<{ completed: boolean; file?: FileRecord }>(`/api/uploads/${uploadId}/chunk`, {
+        method: 'PUT',
+        headers: { 'Content-Range': contentRange },
+        body: slice,
+      });
+      offset = end;
+      onProgress(Math.round((offset / total) * 100));
+      if (res.completed && res.file) uploaded = res.file;
+    }
+    return uploaded;
+  },
+
+  // Cloud Archive Compress & Extract
+  compressFiles: (accountId: number, fileIds: string[], parentId: string, archiveName: string) =>
+    request<FileRecord>('/api/archive/compress', {
+      method: 'POST',
+      headers: withAccount(accountId),
+      body: JSON.stringify({ fileIds, parentId, archiveName }),
+    }),
+  extractArchive: (accountId: number, fileId: string, destinationParentId: string) =>
+    request<{ folderId: string; folderName: string; extractedFiles: number }>('/api/archive/extract', {
+      method: 'POST',
+      headers: withAccount(accountId),
+      body: JSON.stringify({ fileId, destinationParentId, createSubfolder: true }),
+    }),
+
+  // Tags
+  listTags: (accountId: number) =>
+    request<{ tags: Tag[] }>('/api/tags', { headers: withAccount(accountId) }),
+  createTag: (accountId: number, name: string, color: string) =>
+    request<Tag>('/api/tags', {
+      method: 'POST',
+      headers: withAccount(accountId),
+      body: JSON.stringify({ name, color }),
+    }),
+  deleteTag: (accountId: number, tagId: number) =>
+    request<{ ok: boolean }>(`/api/tags/${tagId}`, {
+      method: 'DELETE',
+      headers: withAccount(accountId),
+    }),
+  setFileTags: (accountId: number, fileId: string, tagIds: number[]) =>
+    request<{ ok: boolean }>(`/api/files/${encodeURIComponent(fileId)}/tags`, {
+      method: 'PUT',
+      headers: withAccount(accountId),
+      body: JSON.stringify({ tagIds }),
+    }),
+
+  // Shares
+  listShares: (accountId: number, fileId?: string) =>
+    request<{ shares: ShareLink[] }>(
+      `/api/shares${fileId ? `?fileId=${encodeURIComponent(fileId)}` : ''}`,
+      { headers: withAccount(accountId) }
+    ),
+  createShare: (
+    accountId: number,
+    payload: { fileId: string; slug?: string; pin?: string; expiresHours?: number }
+  ) =>
+    request<ShareLink>('/api/shares', {
+      method: 'POST',
+      headers: withAccount(accountId),
+      body: JSON.stringify(payload),
+    }),
+  deleteShare: (accountId: number, id: number) =>
+    request<{ ok: boolean }>(`/api/shares/${id}`, {
+      method: 'DELETE',
+      headers: withAccount(accountId),
+    }),
+
+  // Public Share
+  publicShareMeta: (slug: string) => request<PublicShareMeta>(`/api/public/shares/${encodeURIComponent(slug)}`),
+  unlockPublicShare: (slug: string, pin: string) =>
+    request<{ unlocked: boolean }>(`/api/public/shares/${encodeURIComponent(slug)}/unlock`, {
+      method: 'POST',
+      body: JSON.stringify({ pin }),
+    }),
+};
