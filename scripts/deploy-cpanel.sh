@@ -21,7 +21,17 @@ else
   BIN_URL="https://github.com/anderasinggih/lvnpeacecloud/releases/download/latest/lvn-drive-linux-amd64"
   echo "==> Downloading latest prebuilt Linux binary..."
   rm -f bin/lvn-drive-linux-amd64.tmp
-  curl --http1.1 -fL -C - --retry 5 --retry-delay 2 --retry-all-errors --connect-timeout 20 -o bin/lvn-drive-linux-amd64.tmp "$BIN_URL"
+  for attempt in 1 2 3 4 5; do
+    if curl --http1.1 -fL -C - --connect-timeout 20 -o bin/lvn-drive-linux-amd64.tmp "$BIN_URL"; then
+      break
+    fi
+    if [[ "$attempt" -eq 5 ]]; then
+      echo "ERROR: failed to download binary after 5 attempts." >&2
+      exit 1
+    fi
+    echo "==> Download interrupted (attempt $attempt/5), resuming in 3s..."
+    sleep 3
+  done
   chmod 755 bin/lvn-drive-linux-amd64.tmp
   mv -f bin/lvn-drive-linux-amd64.tmp bin/lvn-drive-linux-amd64
 fi
