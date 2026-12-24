@@ -350,7 +350,7 @@ export function PublicSharePage({ slug }: { slug: string }) {
 
   return (
     <div
-      className="min-h-[100dvh] overflow-y-auto flex items-center justify-center p-3 sm:p-6 pb-safe"
+      className="h-full overflow-y-auto flex items-center justify-center p-3 sm:p-6 pt-safe-sidebar pb-safe-sheet"
       style={{ background: 'var(--bg)' }}
     >
       <div

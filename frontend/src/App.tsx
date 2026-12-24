@@ -202,13 +202,16 @@ function AuthenticatedApp() {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  // Theme application
+  // Theme application (syncs html.dark, color-scheme & Safari top/bottom meta theme-color seamlessly)
   useEffect(() => {
     localStorage.setItem('lvn-theme', theme);
     const apply = () => {
       const dark =
         theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
       document.documentElement.classList.toggle('dark', dark);
+      document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+      const meta = document.getElementById('lvn-theme-color');
+      if (meta) meta.setAttribute('content', dark ? '#161618' : '#f5f5f7');
     };
     apply();
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -1003,7 +1006,7 @@ function AuthenticatedApp() {
   // Loading & Auth gates
   if (authQuery.isLoading) {
     return (
-      <div className="h-[100dvh] flex items-center justify-center text-xs" style={{ color: 'var(--ink-3)' }}>
+      <div className="h-full flex items-center justify-center text-xs" style={{ color: 'var(--ink-3)', background: 'var(--bg)' }}>
         Loading LVN Drive...
       </div>
     );
@@ -1082,7 +1085,7 @@ function AuthenticatedApp() {
   }
 
   return (
-    <div className="h-[100dvh] overflow-hidden flex flex-col">
+    <div className="h-full overflow-hidden flex flex-col" style={{ background: 'var(--bg)' }}>
       <input
         ref={fileInputRef}
         type="file"

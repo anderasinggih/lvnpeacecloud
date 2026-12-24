@@ -4,8 +4,8 @@
   "description": "Personal high-speed cloud storage",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#09090b",
-  "theme_color": "#2563eb",
+  "background_color": "#161618",
+  "theme_color": "#161618",
   "icons": [
     {
       "src": "/icon.svg",

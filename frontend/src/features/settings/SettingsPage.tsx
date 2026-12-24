@@ -937,10 +937,10 @@ export function SettingsPage({
   );
 
   return (
-    <div className="h-[100dvh] flex flex-col overflow-hidden" style={{ background: 'var(--bg)' }}>
-      {/* Notch-safe Top Header */}
+    <div className="h-full flex flex-col overflow-hidden" style={{ background: 'var(--bg)' }}>
+      {/* Notch-safe Top Header blended seamlessly with Safari status bar */}
       <header
-        style={{ background: 'var(--sidebar)' }}
+        style={{ background: 'var(--bg)' }}
         className="shrink-0 b-b px-4 sm:px-6 pb-3 pt-safe-sidebar flex items-center justify-between"
       >
         <div className="flex items-center gap-3">
