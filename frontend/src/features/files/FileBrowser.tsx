@@ -413,7 +413,7 @@ export function FileBrowser({
             </div>
             <div
               className="grid gap-2"
-              style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.mediaCol}px, 45vw), 1fr))` }}
+              style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.mediaCol}px, 44vw), 1fr))` }}
             >
               {group.items.map(renderPhotoTile)}
             </div>
@@ -440,7 +440,7 @@ export function FileBrowser({
           )}
           <div
             className="grid gap-1.5 sm:gap-2.5"
-            style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.folderCol}px, 30vw), 1fr))` }}
+            style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.folderCol}px, 28vw), 1fr))` }}
           >
             {folders.map((f) => {
               const selected = selectedIds.has(f.id);
@@ -525,7 +525,7 @@ export function FileBrowser({
           )}
           <div
             className="grid gap-2.5"
-            style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.docCol}px, 45vw), 1fr))` }}
+            style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.docCol}px, 44vw), 1fr))` }}
           >
             {others.map((f) => (
               <div
