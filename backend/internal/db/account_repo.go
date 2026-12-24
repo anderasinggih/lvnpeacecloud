@@ -155,6 +155,26 @@ func (d *DB) CompleteAccountDeltaSync(ctx context.Context, id int64, newToken st
 	return err
 }
 
+func (d *DB) AdjustAccountStorageUsed(ctx context.Context, id, deltaBytes int64) error {
+	_, err := d.sql.ExecContext(ctx, `
+		UPDATE accounts
+		SET storage_used = GREATEST(0, CAST(storage_used AS SIGNED) + ?),
+		    indexed_count = (SELECT COUNT(*) FROM files WHERE account_id = ? AND trashed = 0)
+		WHERE id = ?
+	`, deltaBytes, id, id)
+	return err
+}
+
+func (d *DB) UpdateAccountQuota(ctx context.Context, id, used, limit int64) error {
+	_, err := d.sql.ExecContext(ctx, `
+		UPDATE accounts
+		SET storage_used = ?,
+		    storage_limit = CASE WHEN ? > 0 THEN ? ELSE storage_limit END
+		WHERE id = ?
+	`, used, limit, limit, id)
+	return err
+}
+
 func (d *DB) UpdateAccountWebhook(ctx context.Context, id int64, channelID, resourceID string, expiresAt *time.Time) error {
 	var exp sql.NullTime
 	if expiresAt != nil {

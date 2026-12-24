@@ -34,6 +34,7 @@ type Provider struct {
 	oauth         *OAuthManager
 	broker        *realtime.Broker
 	syncLock      sync.Map // accountID -> *sync.Mutex
+	lastQuotaUnix sync.Map // accountID -> int64 unix seconds
 	lastPruneUnix atomic.Int64
 }
 
@@ -249,6 +250,10 @@ func copyFileName(name string, isFolder bool) string {
 }
 
 func (p *Provider) DeleteFile(ctx context.Context, accountID int64, fileID string) error {
+	var deletedSize int64
+	if existing, err := p.db.GetFile(ctx, accountID, fileID); err == nil && !existing.IsFolder {
+		deletedSize = existing.Size
+	}
 	srv, err := p.oauth.DriveService(ctx, accountID)
 	if err != nil {
 		return err
@@ -263,8 +268,12 @@ func (p *Provider) DeleteFile(ctx context.Context, accountID int64, fileID strin
 	if err := p.db.DeleteFile(ctx, accountID, fileID); err != nil {
 		return err
 	}
+	if deletedSize > 0 {
+		_ = p.db.AdjustAccountStorageUsed(ctx, accountID, -deletedSize)
+	}
 	_ = os.Remove(filepath.Join(p.cfg.ThumbCacheDir, fmt.Sprintf("%d_%s.img", accountID, sanitizeFilename(fileID))))
 	p.broker.Publish(realtime.Event{Type: "files_updated", AccountID: accountID, Detail: "delete"})
+	p.RefreshQuotaAsync(accountID, false)
 	return nil
 }
 
@@ -280,6 +289,7 @@ func (p *Provider) EmptyTrash(ctx context.Context, accountID int64) error {
 		return err
 	}
 	p.broker.Publish(realtime.Event{Type: "files_updated", AccountID: accountID, Detail: "empty_trash"})
+	p.RefreshQuotaAsync(accountID, true)
 	return nil
 }
 
@@ -682,7 +692,11 @@ func (p *Provider) FinalizeUpload(ctx context.Context, uploadID, driveFileID str
 	if err := p.db.UpsertFile(ctx, rec); err != nil {
 		return nil, err
 	}
+	if rec.Size > 0 {
+		_ = p.db.AdjustAccountStorageUsed(ctx, sess.AccountID, rec.Size)
+	}
 	p.broker.Publish(realtime.Event{Type: "files_updated", AccountID: sess.AccountID, Detail: "upload"})
+	p.RefreshQuotaAsync(sess.AccountID, false)
 	return &rec, nil
 }
 

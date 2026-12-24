@@ -188,20 +188,46 @@ func (p *Provider) DeltaSync(ctx context.Context, accountID int64) error {
 	}
 
 	var used, limit int64
-	if changed > 0 {
-		if about, err := srv.About.Get().Fields("storageQuota").Context(ctx).Do(); err == nil && about.StorageQuota != nil {
-			used = about.StorageQuota.Usage
-			limit = about.StorageQuota.Limit
-		}
+	if about, err := srv.About.Get().Fields("storageQuota").Context(ctx).Do(); err == nil && about.StorageQuota != nil {
+		used = about.StorageQuota.Usage
+		limit = about.StorageQuota.Limit
 	}
 
 	if err := p.db.CompleteAccountDeltaSync(ctx, accountID, newStartToken, used, limit); err != nil {
 		return err
 	}
-	if changed > 0 {
+	if changed > 0 || (used > 0 && used != acc.StorageUsed) {
 		p.broker.Publish(realtime.Event{Type: "files_updated", AccountID: accountID, Detail: "delta_sync"})
 	}
 	return nil
+}
+
+// RefreshQuotaAsync reconciles accounts.storage_used against Google Drive's authoritative About.StorageQuota
+// at most once per 30s (or immediately when force=true, e.g. EmptyTrash).
+func (p *Provider) RefreshQuotaAsync(accountID int64, force bool) {
+	nowUnix := time.Now().Unix()
+	if !force {
+		if prev, ok := p.lastQuotaUnix.Load(accountID); ok && nowUnix-prev.(int64) < 30 {
+			return
+		}
+	}
+	p.lastQuotaUnix.Store(accountID, nowUnix)
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		srv, err := p.oauth.DriveService(ctx, accountID)
+		if err != nil {
+			return
+		}
+		about, err := srv.About.Get().Fields("storageQuota").Context(ctx).Do()
+		if err != nil || about.StorageQuota == nil {
+			return
+		}
+		if err := p.db.UpdateAccountQuota(ctx, accountID, about.StorageQuota.Usage, about.StorageQuota.Limit); err == nil {
+			p.broker.Publish(realtime.Event{Type: "files_updated", AccountID: accountID, Detail: "quota"})
+		}
+	}()
 }
 
 func (p *Provider) EnsureWebhook(ctx context.Context, accountID int64) error {
