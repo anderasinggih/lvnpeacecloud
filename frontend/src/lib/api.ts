@@ -510,4 +510,23 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ pin }),
     }),
+
+  // WebDAV (macOS Finder mount)
+  getWebDAV: (accountId: number) =>
+    request<{
+      enabled: boolean;
+      url: string;
+      username: string;
+      createdAt?: string;
+      lastUsedAt?: string | null;
+    }>('/api/webdav', { headers: withAccount(accountId) }),
+  generateWebDAV: (accountId: number) =>
+    request<{
+      enabled: boolean;
+      url: string;
+      username: string;
+      password: string;
+    }>('/api/webdav/generate', { method: 'POST', headers: withAccount(accountId) }),
+  disableWebDAV: (accountId: number) =>
+    request<{ ok: boolean }>('/api/webdav', { method: 'DELETE', headers: withAccount(accountId) }),
 };

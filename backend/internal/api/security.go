@@ -10,8 +10,9 @@ import (
 )
 
 const (
-	maxJSONBodyBytes   = 1 << 20  // 1 MiB for JSON API payloads
-	maxUploadChunkBody = 16 << 20 // 16 MiB safety cap per 4 MiB upload chunk
+	maxJSONBodyBytes   = 1 << 20   // 1 MiB for JSON API payloads
+	maxUploadChunkBody = 16 << 20  // 16 MiB safety cap per 4 MiB upload chunk
+	maxWebDAVBodyBytes = 512 << 20 // 512 MiB cap for WebDAV Finder PUT uploads
 )
 
 // ipRateLimiter enforces a fixed-window attempt cap per client IP to block brute-force attacks.
@@ -108,8 +109,9 @@ func (s *Server) securityMiddleware(next http.Handler) http.Handler {
 			w.Header().Set("Cache-Control", "no-store")
 		}
 
-		// CSRF origin / Sec-Fetch-Site verification on state-changing requests (except external Google webhook)
-		if isMutatingMethod(r.Method) && r.URL.Path != "/api/webhook/gdrive" {
+		// CSRF origin / Sec-Fetch-Site verification on state-changing requests (except external webhook & Basic-Auth WebDAV)
+		isWebDAV := r.URL.Path == "/webdav" || strings.HasPrefix(r.URL.Path, "/webdav/")
+		if isMutatingMethod(r.Method) && r.URL.Path != "/api/webhook/gdrive" && !isWebDAV {
 			fetchSite := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")))
 			if fetchSite != "" && fetchSite != "same-origin" && fetchSite != "same-site" && fetchSite != "none" {
 				writeError(w, http.StatusForbidden, "cross-site request blocked")
@@ -132,6 +134,8 @@ func (s *Server) securityMiddleware(next http.Handler) http.Handler {
 			limit := int64(maxJSONBodyBytes)
 			if strings.HasPrefix(r.URL.Path, "/api/uploads/") {
 				limit = int64(maxUploadChunkBody)
+			} else if isWebDAV {
+				limit = int64(maxWebDAVBodyBytes)
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}

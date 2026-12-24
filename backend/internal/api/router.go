@@ -17,6 +17,7 @@ import (
 	"lvnpeace/backend/internal/realtime"
 	"lvnpeace/backend/internal/storage"
 	"lvnpeace/backend/internal/web"
+	"lvnpeace/backend/internal/webdav"
 )
 
 type Server struct {
@@ -27,6 +28,7 @@ type Server struct {
 	provider    storage.Provider
 	archive     *archive.Service
 	preview     *preview.Service
+	webdav      *webdav.Service
 	broker      *realtime.Broker
 	authLimiter *ipRateLimiter
 }
@@ -39,6 +41,7 @@ func NewServer(
 	provider storage.Provider,
 	archiveSvc *archive.Service,
 	previewSvc *preview.Service,
+	webdavSvc *webdav.Service,
 	broker *realtime.Broker,
 ) *Server {
 	return &Server{
@@ -49,6 +52,7 @@ func NewServer(
 		provider:    provider,
 		archive:     archiveSvc,
 		preview:     previewSvc,
+		webdav:      webdavSvc,
 		broker:      broker,
 		authLimiter: newIPRateLimiter(10, time.Minute),
 	}
@@ -139,6 +143,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/sync", s.requireAuth(s.handleManualSync))
 	mux.HandleFunc("GET /api/events", s.requireAuth(s.handleSSEEvents))
 	mux.HandleFunc("POST /api/webhook/gdrive", s.handleGDriveWebhook)
+
+	// WebDAV (macOS Finder / Windows Explorer native mount)
+	mux.HandleFunc("GET /api/webdav", s.requireAuth(s.handleGetWebDAV))
+	mux.HandleFunc("POST /api/webdav/generate", s.requireAuth(s.handleGenerateWebDAV))
+	mux.HandleFunc("DELETE /api/webdav", s.requireAuth(s.handleDeleteWebDAV))
+	if s.webdav != nil {
+		mux.Handle("/webdav", s.webdav)
+		mux.Handle("/webdav/", s.webdav)
+	}
 
 	// Production Embedded or Static Frontend SPA
 	mux.Handle("/", s.spaHandler())

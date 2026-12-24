@@ -86,6 +86,13 @@ export function SettingsPage({
   const [passkeys, setPasskeys] = useState<PasskeyRecord[]>([]);
   const [pkName, setPkName] = useState('');
   const [newPhrase, setNewPhrase] = useState('');
+  const [webdav, setWebdav] = useState<{
+    enabled: boolean;
+    url: string;
+    username: string;
+    lastUsedAt?: string | null;
+  } | null>(null);
+  const [webdavPassword, setWebdavPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmAction, setConfirmAction] = useState<{
     title: string;
@@ -100,6 +107,48 @@ export function SettingsPage({
       .then((res) => setPasskeys(res.passkeys))
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    setWebdavPassword('');
+    if (!activeAccountId) {
+      setWebdav(null);
+      return;
+    }
+    api
+      .getWebDAV(activeAccountId)
+      .then(setWebdav)
+      .catch(() => setWebdav(null));
+  }, [activeAccountId]);
+
+  async function handleGenerateWebDAV() {
+    if (!activeAccountId) return;
+    setBusy(true);
+    try {
+      const res = await api.generateWebDAV(activeAccountId);
+      setWebdav({ enabled: true, url: res.url, username: res.username, lastUsedAt: null });
+      setWebdavPassword(res.password);
+      onToast('WebDAV password created');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to enable WebDAV');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDisableWebDAV() {
+    if (!activeAccountId) return;
+    setBusy(true);
+    try {
+      await api.disableWebDAV(activeAccountId);
+      setWebdav((prev) => (prev ? { ...prev, enabled: false, lastUsedAt: null } : null));
+      setWebdavPassword('');
+      onToast('WebDAV disabled');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to disable WebDAV');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function handleAddPasskey() {
     setBusy(true);
@@ -351,6 +400,130 @@ export function SettingsPage({
           )}
         </div>
       </div>
+
+      {activeAccountId && webdav && (
+        <div className="space-y-2">
+          <div className="px-1 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+            Finder Mount (WebDAV)
+          </div>
+          <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden divide-y divide-[var(--border)]">
+            <div className="p-4 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[13px] font-medium">macOS Finder &amp; Explorer</div>
+                <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
+                  {webdav.enabled
+                    ? webdav.lastUsedAt
+                      ? `Last mounted ${formatRelative(webdav.lastUsedAt)}`
+                      : 'Ready — press ⌘K in Finder to connect'
+                    : 'Mount Drive directly in Finder (0 GB local storage)'}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {webdav.enabled ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        setConfirmAction({
+                          title: 'New WebDAV password?',
+                          message: 'Connected Finder sessions will need the new password.',
+                          confirmLabel: 'Regenerate',
+                          run: handleGenerateWebDAV,
+                        })
+                      }
+                      style={{ background: 'var(--surface)', color: 'var(--ink)' }}
+                      className="px-3 py-1.5 rounded-lg text-xs font-medium hover:opacity-80 cursor-pointer"
+                    >
+                      New Password
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        setConfirmAction({
+                          title: 'Disable WebDAV?',
+                          message: 'Finder will no longer be able to mount this Drive.',
+                          confirmLabel: 'Disable',
+                          run: handleDisableWebDAV,
+                        })
+                      }
+                      style={{ color: 'var(--error)' }}
+                      className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-red-500/10 cursor-pointer"
+                      title="Disable WebDAV"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleGenerateWebDAV()}
+                    style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-medium hover:brightness-95 cursor-pointer"
+                  >
+                    Enable
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {webdav.enabled && (
+              <div className="p-4 space-y-2.5 text-xs" style={{ background: 'var(--bg)' }}>
+                <div className="flex items-center justify-between gap-2">
+                  <span style={{ color: 'var(--ink-3)' }}>Server URL</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(webdav.url).catch(() => {});
+                      onToast('Server URL copied');
+                    }}
+                    className="mono font-medium inline-flex items-center gap-1.5 hover:opacity-80 cursor-pointer truncate"
+                    style={{ color: 'var(--primary)' }}
+                  >
+                    <span className="truncate">{webdav.url}</span>
+                    <Copy size={12} className="shrink-0" />
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span style={{ color: 'var(--ink-3)' }}>Username</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(webdav.username).catch(() => {});
+                      onToast('Username copied');
+                    }}
+                    className="mono font-medium inline-flex items-center gap-1.5 hover:opacity-80 cursor-pointer truncate"
+                  >
+                    <span className="truncate">{webdav.username}</span>
+                    <Copy size={12} className="shrink-0" style={{ color: 'var(--ink-3)' }} />
+                  </button>
+                </div>
+
+                {webdavPassword && (
+                  <div className="pt-2 b-t flex items-center justify-between gap-2">
+                    <span style={{ color: 'var(--ink-3)' }}>Password (shown once)</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(webdavPassword).catch(() => {});
+                        onToast('Password copied');
+                      }}
+                      className="mono font-semibold inline-flex items-center gap-1.5 hover:opacity-80 cursor-pointer"
+                      style={{ color: 'var(--success)' }}
+                    >
+                      <span>{webdavPassword}</span>
+                      <Copy size={12} className="shrink-0" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {activeAccountId && (
         <div className="space-y-2">

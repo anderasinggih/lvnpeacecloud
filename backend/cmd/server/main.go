@@ -17,6 +17,7 @@ import (
 	"lvnpeace/backend/internal/gdrive"
 	"lvnpeace/backend/internal/preview"
 	"lvnpeace/backend/internal/realtime"
+	"lvnpeace/backend/internal/webdav"
 )
 
 func main() {
@@ -41,13 +42,14 @@ func main() {
 	driveProvider := gdrive.NewProvider(cfg, database, oauthMgr, broker)
 	archiveSvc := archive.NewService(database, driveProvider, broker)
 	previewSvc := preview.NewService(database, driveProvider)
+	webdavSvc := webdav.NewService(database, driveProvider)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	driveProvider.StartScheduler(ctx)
 
-	srv := api.NewServer(cfg, database, authSvc, oauthMgr, driveProvider, archiveSvc, previewSvc, broker)
+	srv := api.NewServer(cfg, database, authSvc, oauthMgr, driveProvider, archiveSvc, previewSvc, webdavSvc, broker)
 	httpServer := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           srv.Handler(),
