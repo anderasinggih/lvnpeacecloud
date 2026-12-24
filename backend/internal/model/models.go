@@ -62,6 +62,7 @@ type FileRecord struct {
 	CanMove       bool       `json:"canMove"`
 	CanTrash      bool       `json:"canTrash"`
 	CanDelete     bool       `json:"canDelete"`
+	Protected     bool       `json:"protected"`
 	ModifiedTime  *time.Time `json:"modifiedTime"`
 	CreatedTime   *time.Time `json:"createdTime"`
 	WebViewLink   string     `json:"webViewLink"`
@@ -71,8 +72,10 @@ type FileRecord struct {
 }
 
 type Breadcrumb struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	IsFolder bool   `json:"isFolder"`
+	FileType string `json:"fileType,omitempty"`
 }
 
 type FolderCounts struct {

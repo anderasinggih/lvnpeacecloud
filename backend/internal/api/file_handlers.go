@@ -13,6 +13,31 @@ import (
 	"lvnpeace/backend/internal/storage"
 )
 
+func writeVaultLocked(w http.ResponseWriter, reason string) {
+	writeJSON(w, http.StatusLocked, map[string]string{
+		"error":  "vault_locked",
+		"reason": reason,
+	})
+}
+
+func (s *Server) requireVaultForItem(w http.ResponseWriter, r *http.Request, accountID int64, itemID string) bool {
+	if s.auth.Sessions().VerifyVaultUnlock(r) {
+		return true
+	}
+	if itemID == "" || itemID == "root" {
+		return true
+	}
+	if f, err := s.db.GetFile(r.Context(), accountID, itemID); err == nil && f.Trashed {
+		writeVaultLocked(w, "trash")
+		return false
+	}
+	if protected, err := s.db.IsPathProtected(r.Context(), accountID, itemID); err == nil && protected {
+		writeVaultLocked(w, "protected_folder")
+		return false
+	}
+	return true
+}
+
 func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request) {
 	accountID, err := s.resolveAccountID(r)
 	if err != nil || accountID == 0 {
@@ -25,21 +50,37 @@ func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
+	section := q.Get("section")
+	parentID := q.Get("parentId")
+	vaultUnlocked := s.auth.Sessions().VerifyVaultUnlock(r)
+
+	if section == "trash" && !vaultUnlocked {
+		writeVaultLocked(w, "trash")
+		return
+	}
+	if (section == "" || section == "drive") && parentID != "" && parentID != "root" && parentID != acc.RootFolderID && !vaultUnlocked {
+		if protected, err := s.db.IsPathProtected(r.Context(), accountID, parentID); err == nil && protected {
+			writeVaultLocked(w, "protected_folder")
+			return
+		}
+	}
+
 	tagID, _ := strconv.ParseInt(q.Get("tagId"), 10, 64)
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	offset, _ := strconv.Atoi(q.Get("offset"))
 
 	items, err := s.db.ListFiles(r.Context(), db.ListFilesParams{
-		AccountID: accountID,
-		ParentID:  q.Get("parentId"),
-		RootID:    acc.RootFolderID,
-		Section:   q.Get("section"),
-		FileType:  q.Get("type"),
-		TagID:     tagID,
-		SortBy:    q.Get("sortBy"),
-		SortDir:   q.Get("sortDir"),
-		Limit:     limit,
-		Offset:    offset,
+		AccountID:        accountID,
+		ParentID:         parentID,
+		RootID:           acc.RootFolderID,
+		Section:          section,
+		FileType:         q.Get("type"),
+		TagID:            tagID,
+		SortBy:           q.Get("sortBy"),
+		SortDir:          q.Get("sortDir"),
+		Limit:            limit,
+		Offset:           offset,
+		IncludeProtected: vaultUnlocked,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -68,7 +109,8 @@ func (s *Server) handleListFolders(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"folders": []any{}})
 		return
 	}
-	folders, err := s.db.ListFolders(r.Context(), accountID)
+	vaultUnlocked := s.auth.Sessions().VerifyVaultUnlock(r)
+	folders, err := s.db.ListFolders(r.Context(), accountID, vaultUnlocked)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -84,7 +126,8 @@ func (s *Server) handleSearchFiles(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	items, mode, err := s.db.SearchFiles(r.Context(), accountID, q.Get("q"), q.Get("type"), limit)
+	vaultUnlocked := s.auth.Sessions().VerifyVaultUnlock(r)
+	items, mode, err := s.db.SearchFiles(r.Context(), accountID, q.Get("q"), q.Get("type"), limit, vaultUnlocked)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -98,7 +141,11 @@ func (s *Server) handleGetFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "account required")
 		return
 	}
-	f, err := s.db.GetFile(r.Context(), accountID, r.PathValue("id"))
+	fileID := r.PathValue("id")
+	if !s.requireVaultForItem(w, r, accountID, fileID) {
+		return
+	}
+	f, err := s.db.GetFile(r.Context(), accountID, fileID)
 	if errors.Is(err, db.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "file not found")
 		return
@@ -108,6 +155,54 @@ func (s *Server) handleGetFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, f)
+}
+
+func (s *Server) handleSetFolderProtected(w http.ResponseWriter, r *http.Request) {
+	accountID, err := s.resolveAccountID(r)
+	if err != nil || accountID == 0 {
+		writeError(w, http.StatusBadRequest, "account required")
+		return
+	}
+	folderID := r.PathValue("id")
+	f, err := s.db.GetFile(r.Context(), accountID, folderID)
+	if errors.Is(err, db.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "folder not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !f.IsFolder {
+		writeError(w, http.StatusBadRequest, "only folders can be protected")
+		return
+	}
+
+	var body struct {
+		Protected bool `json:"protected"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid payload")
+		return
+	}
+	// Removing protection (or modifying inside an already-protected tree) requires fresh vault unlock.
+	if !body.Protected || f.Protected {
+		if !s.auth.Sessions().VerifyVaultUnlock(r) {
+			writeVaultLocked(w, "protected_folder")
+			return
+		}
+	}
+
+	if err := s.db.SetFolderProtected(r.Context(), accountID, folderID, body.Protected); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	updated, err := s.db.GetFile(r.Context(), accountID, folderID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
 }
 
 func (s *Server) handleBreadcrumbs(w http.ResponseWriter, r *http.Request) {
@@ -143,6 +238,9 @@ func (s *Server) handleCreateFolder(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "folder name is required")
 		return
 	}
+	if !s.requireVaultForItem(w, r, accountID, body.ParentID) {
+		return
+	}
 	rec, err := s.provider.CreateFolder(r.Context(), accountID, body.ParentID, body.Name)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
@@ -157,12 +255,19 @@ func (s *Server) handleUpdateFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "account required")
 		return
 	}
+	fileID := r.PathValue("id")
+	if !s.requireVaultForItem(w, r, accountID, fileID) {
+		return
+	}
 	var patch storage.UpdatePatch
 	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid patch payload")
 		return
 	}
-	rec, err := s.provider.UpdateFile(r.Context(), accountID, r.PathValue("id"), patch)
+	if patch.ParentID != nil && !s.requireVaultForItem(w, r, accountID, *patch.ParentID) {
+		return
+	}
+	rec, err := s.provider.UpdateFile(r.Context(), accountID, fileID, patch)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
@@ -176,7 +281,11 @@ func (s *Server) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "account required")
 		return
 	}
-	if err := s.provider.DeleteFile(r.Context(), accountID, r.PathValue("id")); err != nil {
+	fileID := r.PathValue("id")
+	if !s.requireVaultForItem(w, r, accountID, fileID) {
+		return
+	}
+	if err := s.provider.DeleteFile(r.Context(), accountID, fileID); err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
@@ -189,7 +298,11 @@ func (s *Server) handleThumbnail(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	path, ct, err := s.provider.FetchThumbnail(r.Context(), accountID, r.PathValue("id"))
+	fileID := r.PathValue("id")
+	if !s.requireVaultForItem(w, r, accountID, fileID) {
+		return
+	}
+	path, ct, err := s.provider.FetchThumbnail(r.Context(), accountID, fileID)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -218,6 +331,9 @@ func (s *Server) handleDownloadFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) proxyStream(w http.ResponseWriter, r *http.Request, accountID int64, fileID string, asAttachment bool) {
+	if !s.requireVaultForItem(w, r, accountID, fileID) {
+		return
+	}
 	meta, err := s.db.GetFile(r.Context(), accountID, fileID)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "file not found")

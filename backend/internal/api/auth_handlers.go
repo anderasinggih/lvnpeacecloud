@@ -32,6 +32,7 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 	resp := map[string]any{
 		"setupRequired":         setupRequired,
 		"authenticated":         authed && !setupRequired,
+		"vaultUnlocked":         authed && !setupRequired && s.auth.Sessions().VerifyVaultUnlock(r),
 		"passkeyCount":          passkeyCount,
 		"googleOAuthConfigured": s.oauth.Configured(),
 		"syncMode":              s.cfg.SyncMode,
@@ -107,6 +108,57 @@ func (s *Server) handleRegenerateRecoveryPhrase(w http.ResponseWriter, r *http.R
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	s.auth.Sessions().ClearOwnerSession(w)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleVaultUnlockPassphrase(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Passphrase string `json:"passphrase"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	owner, err := s.auth.VerifyPassphrase(r.Context(), body.Passphrase)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "invalid recovery phrase")
+		return
+	}
+	if err := s.auth.Sessions().SetVaultUnlock(w, owner.OwnerEmail); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to unlock vault")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"vaultUnlocked": true})
+}
+
+func (s *Server) handleVaultUnlockPasskeyBegin(w http.ResponseWriter, r *http.Request) {
+	opts, cid, err := s.auth.BeginPasskeyLogin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ceremonyId": cid,
+		"options":    opts,
+	})
+}
+
+func (s *Server) handleVaultUnlockPasskeyFinish(w http.ResponseWriter, r *http.Request) {
+	cid := r.URL.Query().Get("ceremonyId")
+	owner, err := s.auth.FinishPasskeyLogin(r.Context(), cid, r)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	if err := s.auth.Sessions().SetVaultUnlock(w, owner.OwnerEmail); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to unlock vault")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"vaultUnlocked": true})
+}
+
+func (s *Server) handleVaultLock(w http.ResponseWriter, r *http.Request) {
+	s.auth.Sessions().ClearVaultUnlock(w)
+	writeJSON(w, http.StatusOK, map[string]bool{"vaultUnlocked": false})
 }
 
 func (s *Server) handleListPasskeys(w http.ResponseWriter, r *http.Request) {

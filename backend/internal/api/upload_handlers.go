@@ -19,6 +19,9 @@ func (s *Server) handleUploadInit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "file name is required")
 		return
 	}
+	if !s.requireVaultForItem(w, r, accountID, req.ParentID) {
+		return
+	}
 	uploadID, err := s.provider.InitUpload(r.Context(), accountID, req)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())

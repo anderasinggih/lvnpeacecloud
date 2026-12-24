@@ -9,6 +9,8 @@ import {
   LayoutGrid,
   Link2,
   List,
+  Lock,
+  LockOpen,
   PackageOpen,
   Pencil,
   RefreshCw,
@@ -42,6 +44,7 @@ interface ContextMenuProps {
   onMove: (f: FileRecord) => void;
   onCompress: (f: FileRecord) => void;
   onExtract: (f: FileRecord) => void;
+  onToggleProtect: (f: FileRecord) => void;
   onTrash: (f: FileRecord) => void;
   onRestore: (f: FileRecord) => void;
   onDeletePermanent: (f: FileRecord) => void;
@@ -65,6 +68,7 @@ export function ContextMenu({
   onMove,
   onCompress,
   onExtract,
+  onToggleProtect,
   onTrash,
   onRestore,
   onDeletePermanent,
@@ -170,10 +174,16 @@ export function ContextMenu({
       ) : (
         <>
           {f.isFolder ? (
-            <button type="button" className={itemCls} onClick={() => run(() => onOpenFolder(f.id))}>
-              <FolderOpen size={14} />
-              <span>Open Folder</span>
-            </button>
+            <>
+              <button type="button" className={itemCls} onClick={() => run(() => onOpenFolder(f.id))}>
+                <FolderOpen size={14} />
+                <span>Open Folder</span>
+              </button>
+              <button type="button" className={itemCls} onClick={() => run(() => onToggleProtect(f))}>
+                {f.protected ? <LockOpen size={14} /> : <Lock size={14} />}
+                <span>{f.protected ? 'Remove Protection' : 'Protect Folder'}</span>
+              </button>
+            </>
           ) : (
             <>
               <button type="button" className={itemCls} onClick={() => run(() => onPreview(f))}>

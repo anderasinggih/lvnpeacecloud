@@ -11,9 +11,11 @@ import (
 
 const (
 	SessionCookieName = "lvn_session"
+	VaultCookieName   = "lvn_vault"
 	ShareCookiePrefix = "lvn_share_"
 	OAuthStateCookie  = "lvn_oauth_state"
 	SessionTTL        = 30 * 24 * time.Hour
+	VaultUnlockTTL    = 15 * time.Minute
 	ShareUnlockTTL    = 24 * time.Hour
 	CeremonyTTL       = 5 * time.Minute
 )
@@ -54,6 +56,49 @@ func (m *SessionManager) ClearOwnerSession(w http.ResponseWriter) {
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   -1,
 	})
+	m.ClearVaultUnlock(w)
+}
+
+func (m *SessionManager) SetVaultUnlock(w http.ResponseWriter, email string) error {
+	tok, err := crypto.SignToken(m.secret, "vault:"+email, VaultUnlockTTL)
+	if err != nil {
+		return err
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     VaultCookieName,
+		Value:    tok,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   m.secure,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   int(VaultUnlockTTL.Seconds()),
+	})
+	return nil
+}
+
+func (m *SessionManager) ClearVaultUnlock(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     VaultCookieName,
+		Value:    "",
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   m.secure,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   -1,
+	})
+}
+
+func (m *SessionManager) VerifyVaultUnlock(r *http.Request) bool {
+	ownerEmail, ok := m.VerifyOwnerSession(r)
+	if !ok {
+		return false
+	}
+	c, err := r.Cookie(VaultCookieName)
+	if err != nil || c.Value == "" {
+		return false
+	}
+	sub, valid := crypto.VerifyToken(m.secret, c.Value)
+	return valid && sub == "vault:"+ownerEmail
 }
 
 func (m *SessionManager) VerifyOwnerSession(r *http.Request) (string, bool) {

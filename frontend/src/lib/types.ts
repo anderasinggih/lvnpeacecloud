@@ -11,6 +11,7 @@ export interface OwnerProfile {
 export interface AuthStatus {
   setupRequired: boolean;
   authenticated: boolean;
+  vaultUnlocked: boolean;
   passkeyCount: number;
   googleOAuthConfigured: boolean;
   syncMode: 'poll' | 'webhook';
@@ -66,6 +67,7 @@ export interface FileRecord {
   canMove: boolean;
   canTrash: boolean;
   canDelete: boolean;
+  protected: boolean;
   modifiedTime?: string | null;
   createdTime?: string | null;
   webViewLink: string;
@@ -77,6 +79,8 @@ export interface FileRecord {
 export interface Breadcrumb {
   id: string;
   name: string;
+  isFolder: boolean;
+  fileType?: string;
 }
 
 export interface FolderCounts {

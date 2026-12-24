@@ -13,16 +13,17 @@ import (
 )
 
 type ListFilesParams struct {
-	AccountID int64
-	ParentID  string
-	RootID    string
-	Section   string // drive | recent | starred | trash
-	FileType  string // "" | all | folder | image | video | pdf | doc | code | archive | other
-	TagID     int64
-	SortBy    string // name | modified | size
-	SortDir   string // asc | desc
-	Limit     int
-	Offset    int
+	AccountID        int64
+	ParentID         string
+	RootID           string
+	Section          string // drive | recent | starred | trash
+	FileType         string // "" | all | folder | image | video | pdf | doc | code | archive | other
+	TagID            int64
+	SortBy           string // name | modified | size
+	SortDir          string // asc | desc
+	Limit            int
+	Offset           int
+	IncludeProtected bool
 }
 
 const fileSelectCols = `
@@ -30,7 +31,20 @@ const fileSelectCols = `
 		COALESCE(p.name, '') AS parent_name,
 		f.size, f.starred, f.trashed, f.shared,
 		f.owned_by_me, f.can_rename, f.can_move, f.can_trash, f.can_delete,
+		IF(pf.folder_id IS NOT NULL, 1, 0) AS is_protected,
 		f.modified_time, f.created_time, f.web_view_link, f.thumbnail_link, f.md5_checksum`
+
+const protectedSubtreeCTE = `
+	WITH RECURSIVE hidden_protected AS (
+		SELECT folder_id AS id, 0 AS depth
+		FROM protected_folders
+		WHERE account_id = ?
+		UNION ALL
+		SELECT f.id, h.depth + 1
+		FROM files f
+		INNER JOIN hidden_protected h ON f.parent_id = h.id
+		WHERE f.account_id = ? AND h.depth < 32
+	)`
 
 var fulltextTokenRe = regexp.MustCompile(`^[a-zA-Z0-9]{3,}$`)
 
@@ -114,20 +128,29 @@ func (d *DB) ListFiles(ctx context.Context, p ListFilesParams) ([]model.FileReco
 	col, dir := SanitizeSort(p.SortBy, p.SortDir)
 
 	var (
-		where []string
-		args  []any
-		join  string
-		order string
+		where     []string
+		args      []any
+		join      string
+		order     string
+		ctePrefix string
 	)
-	where = append(where, "f.account_id = ?")
-	args = append(args, p.AccountID)
 
+	// In cross-folder views (recent, starred, tags, type filters), hide items inside protected folders while vault is locked.
+	isCrossFolderView := p.TagID > 0 || (p.Section != "" && p.Section != "drive") || (p.FileType != "" && p.FileType != "all")
+	excludeProtected := !p.IncludeProtected && isCrossFolderView && p.Section != "trash"
+	if excludeProtected {
+		ctePrefix = protectedSubtreeCTE
+		args = append(args, p.AccountID, p.AccountID)
+	}
+
+	where = append(where, "f.account_id = ?")
 	if p.TagID > 0 {
 		join = "INNER JOIN file_tags ft ON ft.account_id = f.account_id AND ft.file_id = f.id AND ft.tag_id = ?"
-		args = append([]any{p.TagID}, args...)
+		args = append(args, p.TagID, p.AccountID)
 		where = append(where, "f.trashed = 0")
 		order = fmt.Sprintf("ORDER BY f.is_folder DESC, %s %s", col, dir)
 	} else {
+		args = append(args, p.AccountID)
 		switch p.Section {
 		case "recent":
 			where = append(where, "f.trashed = 0", "f.is_folder = 0")
@@ -162,16 +185,21 @@ func (d *DB) ListFiles(ctx context.Context, p ListFilesParams) ([]model.FileReco
 		where = append(where, "f.file_type = ?")
 		args = append(args, p.FileType)
 	}
+	if excludeProtected {
+		where = append(where, "f.id NOT IN (SELECT id FROM hidden_protected)")
+	}
 
 	query := fmt.Sprintf(`
+		%s
 		SELECT %s
 		FROM files f
 		%s
 		LEFT JOIN files p ON p.account_id = f.account_id AND p.id = f.parent_id
+		LEFT JOIN protected_folders pf ON pf.account_id = f.account_id AND pf.folder_id = f.id
 		WHERE %s
 		%s
 		LIMIT ? OFFSET ?
-	`, fileSelectCols, join, strings.Join(where, " AND "), order)
+	`, ctePrefix, fileSelectCols, join, strings.Join(where, " AND "), order)
 	args = append(args, p.Limit, p.Offset)
 
 	rows, err := d.sql.QueryContext(ctx, query, args...)
@@ -190,7 +218,7 @@ func (d *DB) ListFiles(ctx context.Context, p ListFilesParams) ([]model.FileReco
 	return items, nil
 }
 
-func (d *DB) SearchFiles(ctx context.Context, accountID int64, rawQuery, fileType string, limit int) ([]model.FileRecord, string, error) {
+func (d *DB) SearchFiles(ctx context.Context, accountID int64, rawQuery, fileType string, limit int, includeProtected bool) ([]model.FileRecord, string, error) {
 	mode, expr := SearchStrategy(rawQuery)
 	if mode == "empty" {
 		return []model.FileRecord{}, mode, nil
@@ -199,8 +227,17 @@ func (d *DB) SearchFiles(ctx context.Context, accountID int64, rawQuery, fileTyp
 		limit = 60
 	}
 
+	var (
+		ctePrefix string
+		args      []any
+	)
+	if !includeProtected {
+		ctePrefix = protectedSubtreeCTE
+		args = append(args, accountID, accountID)
+	}
+
 	where := []string{"f.account_id = ?", "f.trashed = 0"}
-	args := []any{accountID}
+	args = append(args, accountID)
 
 	if mode == "fulltext" {
 		where = append(where, "MATCH(f.name) AGAINST(? IN BOOLEAN MODE)")
@@ -214,16 +251,21 @@ func (d *DB) SearchFiles(ctx context.Context, accountID int64, rawQuery, fileTyp
 		where = append(where, "f.file_type = ?")
 		args = append(args, fileType)
 	}
+	if !includeProtected {
+		where = append(where, "f.id NOT IN (SELECT id FROM hidden_protected)")
+	}
 	args = append(args, limit)
 
 	query := fmt.Sprintf(`
+		%s
 		SELECT %s
 		FROM files f
 		LEFT JOIN files p ON p.account_id = f.account_id AND p.id = f.parent_id
+		LEFT JOIN protected_folders pf ON pf.account_id = f.account_id AND pf.folder_id = f.id
 		WHERE %s
 		ORDER BY f.is_folder DESC, f.modified_time DESC
 		LIMIT ?
-	`, fileSelectCols, strings.Join(where, " AND "))
+	`, ctePrefix, fileSelectCols, strings.Join(where, " AND "))
 
 	rows, err := d.sql.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -246,6 +288,7 @@ func (d *DB) GetFile(ctx context.Context, accountID int64, fileID string) (*mode
 		SELECT %s
 		FROM files f
 		LEFT JOIN files p ON p.account_id = f.account_id AND p.id = f.parent_id
+		LEFT JOIN protected_folders pf ON pf.account_id = f.account_id AND pf.folder_id = f.id
 		WHERE f.account_id = ? AND f.id = ?
 	`, fileSelectCols), accountID, fileID)
 
@@ -263,35 +306,39 @@ func (d *DB) GetFile(ctx context.Context, accountID int64, fileID string) (*mode
 	return &f, nil
 }
 
-func (d *DB) GetBreadcrumbs(ctx context.Context, accountID int64, rootID, folderID string) ([]model.Breadcrumb, error) {
-	result := []model.Breadcrumb{{ID: rootID, Name: "My Drive"}}
-	if folderID == "" || folderID == "root" || folderID == rootID {
+func (d *DB) GetBreadcrumbs(ctx context.Context, accountID int64, rootID, itemID string) ([]model.Breadcrumb, error) {
+	result := []model.Breadcrumb{{ID: rootID, Name: "My Drive", IsFolder: true, FileType: "folder"}}
+	if itemID == "" || itemID == "root" || itemID == rootID {
 		return result, nil
 	}
 
 	rows, err := d.sql.QueryContext(ctx, `
 		WITH RECURSIVE trail AS (
-			SELECT id, name, parent_id, 0 AS depth
+			SELECT id, name, parent_id, is_folder, file_type, 0 AS depth
 			FROM files
 			WHERE account_id = ? AND id = ?
 			UNION ALL
-			SELECT f.id, f.name, f.parent_id, t.depth + 1
+			SELECT f.id, f.name, f.parent_id, f.is_folder, f.file_type, t.depth + 1
 			FROM files f
 			INNER JOIN trail t ON f.id = t.parent_id AND f.account_id = ?
 			WHERE t.depth < 32 AND t.parent_id <> '' AND t.parent_id <> ?
 		)
-		SELECT id, name FROM trail ORDER BY depth DESC
-	`, accountID, folderID, accountID, rootID)
+		SELECT id, name, is_folder, file_type FROM trail ORDER BY depth DESC
+	`, accountID, itemID, accountID, rootID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
 	for rows.Next() {
-		var b model.Breadcrumb
-		if err := rows.Scan(&b.ID, &b.Name); err != nil {
+		var (
+			b        model.Breadcrumb
+			isFolder int
+		)
+		if err := rows.Scan(&b.ID, &b.Name, &isFolder, &b.FileType); err != nil {
 			return nil, err
 		}
+		b.IsFolder = isFolder == 1
 		if b.ID != rootID {
 			result = append(result, b)
 		}
@@ -299,20 +346,76 @@ func (d *DB) GetBreadcrumbs(ctx context.Context, accountID int64, rootID, folder
 	return result, rows.Err()
 }
 
-func (d *DB) ListFolders(ctx context.Context, accountID int64) ([]model.FileRecord, error) {
+func (d *DB) ListFolders(ctx context.Context, accountID int64, includeProtected bool) ([]model.FileRecord, error) {
+	var (
+		ctePrefix string
+		extra     string
+		args      []any
+	)
+	if !includeProtected {
+		ctePrefix = protectedSubtreeCTE
+		extra = " AND f.id NOT IN (SELECT id FROM hidden_protected)"
+		args = append(args, accountID, accountID)
+	}
+	args = append(args, accountID)
+
 	rows, err := d.sql.QueryContext(ctx, fmt.Sprintf(`
+		%s
 		SELECT %s
 		FROM files f
 		LEFT JOIN files p ON p.account_id = f.account_id AND p.id = f.parent_id
-		WHERE f.account_id = ? AND f.trashed = 0 AND f.is_folder = 1
+		LEFT JOIN protected_folders pf ON pf.account_id = f.account_id AND pf.folder_id = f.id
+		WHERE f.account_id = ? AND f.trashed = 0 AND f.is_folder = 1%s
 		ORDER BY f.name ASC
 		LIMIT 1000
-	`, fileSelectCols), accountID)
+	`, ctePrefix, fileSelectCols, extra), args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	return scanFiles(rows)
+}
+
+func (d *DB) SetFolderProtected(ctx context.Context, accountID int64, folderID string, protected bool) error {
+	if protected {
+		_, err := d.sql.ExecContext(ctx, `
+			INSERT IGNORE INTO protected_folders (account_id, folder_id) VALUES (?, ?)
+		`, accountID, folderID)
+		return err
+	}
+	_, err := d.sql.ExecContext(ctx, `
+		DELETE FROM protected_folders WHERE account_id = ? AND folder_id = ?
+	`, accountID, folderID)
+	return err
+}
+
+// IsPathProtected returns true if itemID itself or any ancestor folder is in protected_folders.
+func (d *DB) IsPathProtected(ctx context.Context, accountID int64, itemID string) (bool, error) {
+	if itemID == "" || itemID == "root" {
+		return false, nil
+	}
+	var hit int
+	err := d.sql.QueryRowContext(ctx, `
+		WITH RECURSIVE trail AS (
+			SELECT id, parent_id, 0 AS depth
+			FROM files
+			WHERE account_id = ? AND id = ?
+			UNION ALL
+			SELECT f.id, f.parent_id, t.depth + 1
+			FROM files f
+			INNER JOIN trail t ON f.id = t.parent_id AND f.account_id = ?
+			WHERE t.depth < 32 AND t.parent_id <> ''
+		)
+		SELECT EXISTS(
+			SELECT 1 FROM trail t
+			INNER JOIN protected_folders pf
+			  ON pf.account_id = ? AND pf.folder_id = t.id
+		)
+	`, accountID, itemID, accountID, accountID).Scan(&hit)
+	if err != nil {
+		return false, err
+	}
+	return hit == 1, nil
 }
 
 func (d *DB) GetFolderCounts(ctx context.Context, accountID int64) (model.FolderCounts, error) {
@@ -429,11 +532,12 @@ func scanFile(s scanner) (model.FileRecord, error) {
 		canMove   int
 		canTrash  int
 		canDelete int
+		protected int
 	)
 	err := s.Scan(
 		&f.ID, &f.AccountID, &f.Name, &f.MimeType, &f.FileType, &isFolder, &f.ParentID, &f.ParentName,
 		&f.Size, &starred, &trashed, &shared,
-		&ownedByMe, &canRename, &canMove, &canTrash, &canDelete,
+		&ownedByMe, &canRename, &canMove, &canTrash, &canDelete, &protected,
 		&modTime, &crtTime, &f.WebViewLink, &f.ThumbnailLink, &f.MD5Checksum,
 	)
 	if err != nil {
@@ -448,6 +552,7 @@ func scanFile(s scanner) (model.FileRecord, error) {
 	f.CanMove = canMove == 1
 	f.CanTrash = canTrash == 1
 	f.CanDelete = canDelete == 1
+	f.Protected = protected == 1
 	if modTime.Valid {
 		t := modTime.Time.UTC()
 		f.ModifiedTime = &t

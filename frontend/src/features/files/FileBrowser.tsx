@@ -9,7 +9,6 @@ interface FileBrowserProps {
   files: FileRecord[];
   view: ViewMode;
   loading: boolean;
-  showParentPath: boolean;
   selectedIds: Set<string>;
   onSelect: (file: FileRecord, e: React.MouseEvent | null, openSheet: boolean) => void;
   onOpenFolder: (folderId: string) => void;
@@ -24,7 +23,6 @@ export function FileBrowser({
   files,
   view,
   loading,
-  showParentPath,
   selectedIds,
   onSelect,
   onOpenFolder,
@@ -69,6 +67,7 @@ export function FileBrowser({
         return;
       }
       if (!f.isFolder && !f.trashed) {
+        onSelect(f, e, false);
         onPreview(f);
         return;
       }
@@ -118,7 +117,7 @@ export function FileBrowser({
                         className="w-8 h-8 rounded-md object-cover shrink-0"
                       />
                     ) : (
-                      <FileIcon fileType={f.fileType} size={18} />
+                      <FileIcon fileType={f.fileType} size={18} locked={f.isFolder && f.protected} />
                     )}
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 min-w-0">
@@ -139,11 +138,6 @@ export function FileBrowser({
                       <div className="text-xs truncate sm:hidden mt-0.5 mono" style={{ color: 'var(--ink-3)' }}>
                         {f.isFolder ? 'Folder' : formatBytes(f.size)} · {formatDate(f.modifiedTime)}
                       </div>
-                      {showParentPath && f.parentName && (
-                        <div className="hidden sm:block text-xs truncate" style={{ color: 'var(--ink-3)' }}>
-                          {f.parentName}
-                        </div>
-                      )}
                     </div>
                   </div>
                 </td>
@@ -226,7 +220,7 @@ export function FileBrowser({
                       background: selected ? 'var(--selected)' : 'transparent',
                     }}
                   >
-                    <MacFolderIcon size={60} />
+                    <MacFolderIcon size={60} locked={f.protected} />
                   </div>
 
                   {/* macOS Finder centered blue pill label when selected */}

@@ -4,6 +4,7 @@ import {
   Folder,
   FolderPlus,
   Link2,
+  Lock,
   Plus,
   Settings,
   Star,
@@ -26,6 +27,7 @@ interface SidebarProps {
   onSelectTag: (id: number) => void;
   counts?: FolderCounts;
   tags: Tag[];
+  vaultUnlocked: boolean;
   onUploadClick: () => void;
   onNewFolderClick: () => void;
   onNewTagClick: () => void;
@@ -44,6 +46,7 @@ export function Sidebar({
   onSelectTag,
   counts,
   tags,
+  vaultUnlocked,
   onUploadClick,
   onNewFolderClick,
   onNewTagClick,
@@ -173,7 +176,12 @@ export function Sidebar({
                     <Icon size={16} className="shrink-0" />
                     <span>{label}</span>
                   </span>
-                  {typeof count === 'number' && <span className="mono text-xs opacity-70">{count}</span>}
+                  <span className="inline-flex items-center gap-1.5">
+                    {id === 'trash' && !vaultUnlocked && (
+                      <Lock size={11} style={{ color: 'var(--ink-3)' }} />
+                    )}
+                    {typeof count === 'number' && <span className="mono text-xs opacity-70">{count}</span>}
+                  </span>
                 </button>
               );
             })}

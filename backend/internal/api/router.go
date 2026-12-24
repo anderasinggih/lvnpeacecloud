@@ -65,12 +65,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /auth/google/callback", s.handleGoogleCallback)
 	mux.HandleFunc("POST /auth/logout", s.handleLogout)
 
-	// Authenticated Owner Security Management
+	// Authenticated Owner Security Management & Vault Lock (Trash + Protected Folders)
 	mux.HandleFunc("POST /api/auth/recovery-phrase/regenerate", s.requireAuth(s.handleRegenerateRecoveryPhrase))
 	mux.HandleFunc("GET /api/auth/passkeys", s.requireAuth(s.handleListPasskeys))
 	mux.HandleFunc("POST /api/auth/passkeys/register/begin", s.requireAuth(s.handleBeginPasskeyRegister))
 	mux.HandleFunc("POST /api/auth/passkeys/register/finish", s.requireAuth(s.handleFinishPasskeyRegister))
 	mux.HandleFunc("DELETE /api/auth/passkeys/{id}", s.requireAuth(s.handleDeletePasskey))
+	mux.HandleFunc("POST /api/vault/unlock/passphrase", s.requireAuth(s.handleVaultUnlockPassphrase))
+	mux.HandleFunc("POST /api/vault/unlock/passkey/begin", s.requireAuth(s.handleVaultUnlockPasskeyBegin))
+	mux.HandleFunc("POST /api/vault/unlock/passkey/finish", s.requireAuth(s.handleVaultUnlockPasskeyFinish))
+	mux.HandleFunc("POST /api/vault/lock", s.requireAuth(s.handleVaultLock))
 
 	// Connected Storage Accounts (Multi-Account)
 	mux.HandleFunc("GET /api/accounts", s.requireAuth(s.handleListAccounts))
@@ -88,6 +92,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/files/{id}/download", s.requireAuth(s.handleDownloadFile))
 	mux.HandleFunc("GET /api/search", s.requireAuth(s.handleSearchFiles))
 	mux.HandleFunc("POST /api/folders", s.requireAuth(s.handleCreateFolder))
+	mux.HandleFunc("PUT /api/folders/{id}/protect", s.requireAuth(s.handleSetFolderProtected))
 	mux.HandleFunc("PATCH /api/files/{id}", s.requireAuth(s.handleUpdateFile))
 	mux.HandleFunc("DELETE /api/files/{id}", s.requireAuth(s.handleDeleteFile))
 

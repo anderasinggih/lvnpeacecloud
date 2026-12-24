@@ -10,6 +10,16 @@ import type {
   Tag,
 } from './types';
 
+export class ApiError extends Error {
+  status: number;
+  reason?: string;
+  constructor(message: string, status: number, reason?: string) {
+    super(message);
+    this.status = status;
+    this.reason = reason;
+  }
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     credentials: 'include',
@@ -21,13 +31,15 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     let msg = `Request failed (${res.status})`;
+    let reason: string | undefined;
     try {
       const data = await res.json();
       if (data?.error) msg = data.error;
+      if (data?.reason) reason = data.reason;
     } catch {
       // keep status message
     }
-    throw new Error(msg);
+    throw new ApiError(msg, res.status, reason);
   }
   return res.json() as Promise<T>;
 }
@@ -79,6 +91,21 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(assertion),
     }),
+
+  // Vault Lock (Trash & Protected Folders)
+  beginVaultPasskey: () =>
+    request<{ ceremonyId: string; options: any }>('/api/vault/unlock/passkey/begin', { method: 'POST' }),
+  finishVaultPasskey: (ceremonyId: string, assertion: any) =>
+    request<{ vaultUnlocked: boolean }>(
+      `/api/vault/unlock/passkey/finish?ceremonyId=${encodeURIComponent(ceremonyId)}`,
+      { method: 'POST', body: JSON.stringify(assertion) }
+    ),
+  unlockVaultPassphrase: (passphrase: string) =>
+    request<{ vaultUnlocked: boolean }>('/api/vault/unlock/passphrase', {
+      method: 'POST',
+      body: JSON.stringify({ passphrase }),
+    }),
+  lockVault: () => request<{ vaultUnlocked: boolean }>('/api/vault/lock', { method: 'POST' }),
 
   // Storage Accounts
   listAccounts: () => request<{ accounts: Account[] }>('/api/accounts'),
@@ -132,6 +159,12 @@ export const api = {
       method: 'POST',
       headers: withAccount(accountId),
       body: JSON.stringify({ parentId, name }),
+    }),
+  setFolderProtected: (accountId: number, folderId: string, isProtected: boolean) =>
+    request<FileRecord>(`/api/folders/${encodeURIComponent(folderId)}/protect`, {
+      method: 'PUT',
+      headers: withAccount(accountId),
+      body: JSON.stringify({ protected: isProtected }),
     }),
   updateFile: (
     accountId: number,

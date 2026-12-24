@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, Cloud, FolderInput, RefreshCw, RotateCcw, Star, Trash2, X } from 'lucide-react';
-import { api } from './lib/api';
-import type { FileRecord, FileTypeFilter, Section, ThemeMode, ViewMode } from './lib/types';
+import { Archive, Cloud, FolderInput, Lock, RefreshCw, RotateCcw, Star, Trash2, X } from 'lucide-react';
+import { ApiError, api } from './lib/api';
+import type { Breadcrumb, FileRecord, FileTypeFilter, Section, ThemeMode, ViewMode } from './lib/types';
 import { SetupScreen, UnlockScreen } from './features/auth/AuthScreens';
+import { VaultUnlockModal } from './features/auth/VaultUnlockModal';
 import { Sidebar } from './features/layout/Sidebar';
 import { FloatingHeader } from './features/layout/FloatingHeader';
 import { FloatingDock } from './features/layout/FloatingDock';
 import { FileBrowser } from './features/files/FileBrowser';
+import { FinderPathBar } from './features/files/FinderPathBar';
 import { ContextMenu, type ContextMenuState } from './features/files/ContextMenu';
 import { FileDetailContent } from './features/files/FileDetailPanel';
 import {
@@ -77,6 +79,11 @@ function AuthenticatedApp() {
   const [shareFile, setShareFile] = useState<FileRecord | null>(null);
   const [tagFile, setTagFile] = useState<FileRecord | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const [vaultModal, setVaultModal] = useState<{
+    title: string;
+    subtitle: string;
+    onSuccess: () => void;
+  } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [uploadJobs, setUploadJobs] = useState<UploadJob[]>([]);
   const [toastMsg, setToastMsg] = useState('');
@@ -128,6 +135,7 @@ function AuthenticatedApp() {
   });
 
   const authenticated = Boolean(authQuery.data?.authenticated);
+  const vaultUnlocked = Boolean(authQuery.data?.vaultUnlocked);
 
   // Connected storage accounts
   const accountsQuery = useQuery({
@@ -182,8 +190,9 @@ function AuthenticatedApp() {
   const trimmedSearch = search.trim();
 
   const filesQuery = useQuery({
-    queryKey: ['files', accId, section, folderId, activeTagId, fileType, sortBy, sortDir, trimmedSearch],
+    queryKey: ['files', accId, section, folderId, activeTagId, fileType, sortBy, sortDir, trimmedSearch, vaultUnlocked],
     enabled: authenticated && accId > 0 && section !== 'shares',
+    retry: (failureCount, err) => !(err instanceof ApiError && err.status === 423) && failureCount < 2,
     queryFn: async () => {
       if (trimmedSearch) {
         const res = await api.searchFiles(accId, trimmedSearch, fileType);
@@ -200,6 +209,9 @@ function AuthenticatedApp() {
       return res.files;
     },
   });
+
+  const isViewLocked = filesQuery.error instanceof ApiError && filesQuery.error.status === 423;
+  const lockedReason = filesQuery.error instanceof ApiError ? filesQuery.error.reason : undefined;
 
   const countsQuery = useQuery({
     queryKey: ['counts', accId],
@@ -227,7 +239,9 @@ function AuthenticatedApp() {
 
   const files = filesQuery.data || [];
   const tags = tagsQuery.data?.tags || [];
-  const crumbs = crumbsQuery.data?.breadcrumbs || [{ id: 'root', name: 'My Drive' }];
+  const crumbs: Breadcrumb[] = crumbsQuery.data?.breadcrumbs || [
+    { id: 'root', name: 'My Drive', isFolder: true, fileType: 'folder' },
+  ];
 
   const clearSelection = useCallback(() => {
     setSelectedIds(new Set());
@@ -244,6 +258,37 @@ function AuthenticatedApp() {
     if (lastSelectedId) return selectedFiles.find((f) => f.id === lastSelectedId) || selectedFiles[0] || null;
     return selectedFiles[0] || null;
   }, [selectedFiles, lastSelectedId]);
+
+  const selectedPathQuery = useQuery({
+    queryKey: ['item-path', accId, selectedFile?.id],
+    queryFn: () => api.breadcrumbs(accId, selectedFile!.id),
+    enabled: authenticated && accId > 0 && Boolean(selectedFile?.id),
+    staleTime: 30_000,
+  });
+
+  // Single authoritative macOS Finder bottom Path Bar trail (zero duplicate paths!)
+  const finderPathItems = useMemo<Breadcrumb[]>(() => {
+    if (selectedFile) {
+      if (selectedPathQuery.data?.breadcrumbs?.length) {
+        return selectedPathQuery.data.breadcrumbs;
+      }
+      return [
+        { id: 'root', name: 'My Drive', isFolder: true, fileType: 'folder' },
+        { id: selectedFile.id, name: selectedFile.name, isFolder: selectedFile.isFolder, fileType: selectedFile.fileType },
+      ];
+    }
+    if (section === 'drive' && !activeTagId && !trimmedSearch) {
+      return crumbs;
+    }
+    const label = trimmedSearch
+      ? `Search: "${trimmedSearch}"`
+      : activeTagId
+        ? `Tag · ${tags.find((t) => t.id === activeTagId)?.name || ''}`
+        : section === 'shares'
+          ? 'Shared Links'
+          : section.charAt(0).toUpperCase() + section.slice(1);
+    return [{ id: section, name: label, isFolder: false, fileType: 'other' }];
+  }, [selectedFile, selectedPathQuery.data, section, activeTagId, trimmedSearch, crumbs, tags]);
 
   const handleSelectFile = useCallback(
     (f: FileRecord, e: React.MouseEvent | null, openSheet: boolean) => {
@@ -284,6 +329,70 @@ function AuthenticatedApp() {
     void qc.invalidateQueries({ queryKey: ['shares'] });
     void qc.invalidateQueries({ queryKey: ['accounts'] });
   }, [qc]);
+
+  const requireVault = useCallback(
+    (title: string, subtitle: string, onSuccess: () => void) => {
+      if (vaultUnlocked) {
+        onSuccess();
+        return;
+      }
+      setVaultModal({ title, subtitle, onSuccess });
+    },
+    [vaultUnlocked]
+  );
+
+  const handleLockVault = useCallback(async () => {
+    await api.lockVault();
+    await qc.invalidateQueries({ queryKey: ['auth-status'] });
+    if (section === 'trash') {
+      setSection('drive');
+      setFolderId('root');
+    } else if (section === 'drive' && folderId !== 'root') {
+      setFolderId('root');
+    }
+    clearSelection();
+    refreshData();
+    showToast('Vault locked');
+  }, [qc, section, folderId, clearSelection, refreshData, showToast]);
+
+  const handleSelectSection = useCallback(
+    (s: Section) => {
+      const go = () => {
+        setSection(s);
+        setActiveTagId(null);
+        setSearch('');
+        if (s === 'drive') setFolderId('root');
+        clearSelection();
+      };
+      if (s === 'trash' && !vaultUnlocked) {
+        requireVault('Trash is Locked', 'Authenticate with Face ID or Recovery Phrase', go);
+        return;
+      }
+      go();
+    },
+    [vaultUnlocked, requireVault, clearSelection]
+  );
+
+  const handleToggleProtect = useCallback(
+    async (f: FileRecord) => {
+      if (!accId || !f.isFolder) return;
+      const runToggle = async (nextProtected: boolean) => {
+        try {
+          await api.setFolderProtected(accId, f.id, nextProtected);
+          refreshData();
+          showToast(nextProtected ? `Protected "${f.name}"` : `Removed protection from "${f.name}"`);
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : 'Failed to update folder protection');
+        }
+      };
+      if (f.protected) {
+        requireVault('Remove Folder Protection', f.name, () => void runToggle(false));
+        return;
+      }
+      await runToggle(true);
+    },
+    [accId, refreshData, requireVault, showToast]
+  );
 
   const handleExtractArchive = useCallback(
     async (f: FileRecord) => {
@@ -345,27 +454,40 @@ function AuthenticatedApp() {
     [accId, clearSelection, refreshData, showToast]
   );
 
-  const openFolder = useCallback((id: string) => {
-    setSection('drive');
-    setActiveTagId(null);
-    setFileType('all');
-    setSearch('');
-    setFolderId(id);
-    clearSelection();
-    setMobileSheetOpen(false);
-  }, [clearSelection]);
+  const openFolder = useCallback(
+    (id: string) => {
+      const target = files.find((f) => f.id === id);
+      const enter = () => {
+        setSection('drive');
+        setActiveTagId(null);
+        setFileType('all');
+        setSearch('');
+        setFolderId(id);
+        clearSelection();
+        setMobileSheetOpen(false);
+      };
+      if (target?.protected && !vaultUnlocked) {
+        requireVault('Protected Folder', target.name, enter);
+        return;
+      }
+      enter();
+    },
+    [files, vaultUnlocked, requireVault, clearSelection]
+  );
 
   // Hover folder prefetch for instant navigation
   const handleHoverFolder = useCallback(
     (id: string) => {
       if (!accId) return;
+      const target = files.find((f) => f.id === id);
+      if (target?.protected && !vaultUnlocked) return;
       void qc.prefetchQuery({
-        queryKey: ['files', accId, 'drive', id, null, 'all', sortBy, sortDir, ''],
+        queryKey: ['files', accId, 'drive', id, null, 'all', sortBy, sortDir, '', vaultUnlocked],
         queryFn: async () => (await api.listFiles(accId, { parentId: id, section: 'drive', sortBy, sortDir })).files,
         staleTime: 15_000,
       });
     },
-    [accId, qc, sortBy, sortDir]
+    [accId, files, vaultUnlocked, qc, sortBy, sortDir]
   );
 
   // Chunked Upload handler
@@ -596,13 +718,7 @@ function AuthenticatedApp() {
           }}
           section={section}
           activeTagId={activeTagId}
-          onSelectSection={(s) => {
-            setSection(s);
-            setActiveTagId(null);
-            setSearch('');
-            if (s === 'drive') setFolderId('root');
-            clearSelection();
-          }}
+          onSelectSection={handleSelectSection}
           onSelectTag={(id) => {
             setActiveTagId(id);
             setSection('drive');
@@ -611,6 +727,7 @@ function AuthenticatedApp() {
           }}
           counts={countsQuery.data}
           tags={tags}
+          vaultUnlocked={vaultUnlocked}
           onUploadClick={() => fileInputRef.current?.click()}
           onNewFolderClick={() => setNewFolderOpen(true)}
           onNewTagClick={() => setNewTagOpen(true)}
@@ -636,7 +753,7 @@ function AuthenticatedApp() {
             />
 
             <main
-              className="flex-1 min-w-0 overflow-y-auto px-3 sm:px-5 canvas-scroll-pad pb-28 md:pb-6"
+              className="flex-1 min-w-0 overflow-y-auto px-3 sm:px-5 canvas-scroll-pad pb-6"
               onClick={() => {
                 if (selectedIds.size > 0) clearSelection();
               }}
@@ -683,38 +800,19 @@ function AuthenticatedApp() {
                     </div>
                   )}
 
-                  {/* Breadcrumbs + Type Filter Chips */}
+                  {/* Current View Title + Type Filter Chips (Full path lives cleanly in bottom macOS Finder Path Bar) */}
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
-                    <nav className="flex items-center gap-1 overflow-x-auto no-scrollbar whitespace-nowrap min-w-0 text-xs">
+                    <div className="flex items-center gap-2 min-w-0 text-sm font-semibold tracking-[-0.01em] truncate">
                       {trimmedSearch ? (
-                        <>
-                          <span style={{ color: 'var(--ink-3)' }}>Search:</span>
-                          <span className="font-semibold">"{trimmedSearch}"</span>
-                        </>
+                        <span className="truncate">Search: &ldquo;{trimmedSearch}&rdquo;</span>
                       ) : activeTagId ? (
-                        <span className="font-semibold">
-                          Tag / {tags.find((t) => t.id === activeTagId)?.name}
-                        </span>
+                        <span className="truncate">#{tags.find((t) => t.id === activeTagId)?.name}</span>
                       ) : section !== 'drive' ? (
-                        <span className="font-semibold capitalize">{section === 'shares' ? 'Shared Links' : section}</span>
+                        <span className="capitalize">{section === 'shares' ? 'Shared Links' : section}</span>
                       ) : (
-                        crumbs.map((c, idx) => (
-                          <span key={c.id || idx} className="inline-flex items-center gap-1">
-                            {idx > 0 && <span style={{ color: 'var(--ink-3)' }}>/</span>}
-                            <button
-                              type="button"
-                              onClick={() => openFolder(c.id || 'root')}
-                              style={{ color: idx === crumbs.length - 1 ? 'var(--ink)' : 'var(--ink-2)' }}
-                              className={`px-1.5 py-0.5 rounded hover:opacity-80 cursor-pointer ${
-                                idx === crumbs.length - 1 ? 'font-semibold' : ''
-                              }`}
-                            >
-                              {c.name}
-                            </button>
-                          </span>
-                        ))
+                        <span className="truncate">{crumbs[crumbs.length - 1]?.name || 'My Drive'}</span>
                       )}
-                    </nav>
+                    </div>
 
                     {section !== 'shares' && section !== 'trash' && (
                       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
@@ -755,13 +853,46 @@ function AuthenticatedApp() {
                       }}
                       onToast={showToast}
                     />
+                  ) : isViewLocked ? (
+                    <div
+                      style={{ background: 'var(--card)' }}
+                      className="max-w-sm mx-auto mt-10 p-6 rounded-2xl b-all text-center space-y-4"
+                    >
+                      <div
+                        className="w-11 h-11 mx-auto rounded-2xl flex items-center justify-center"
+                        style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
+                      >
+                        <Lock size={20} />
+                      </div>
+                      <div className="space-y-1">
+                        <div className="text-sm font-semibold">
+                          {lockedReason === 'trash' ? 'Trash is Locked' : 'Protected Folder'}
+                        </div>
+                        <div className="text-xs leading-relaxed" style={{ color: 'var(--ink-2)' }}>
+                          Verify with Face ID / Touch ID or your recovery phrase to view these items.
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setVaultModal({
+                            title: lockedReason === 'trash' ? 'Trash is Locked' : 'Protected Folder',
+                            subtitle: 'Authenticate to unlock for 15 minutes',
+                            onSuccess: () => refreshData(),
+                          })
+                        }
+                        style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+                        className="w-full py-2.5 px-4 rounded-xl text-xs font-medium hover:brightness-95 cursor-pointer"
+                      >
+                        Unlock Vault
+                      </button>
+                    </div>
                   ) : (
                     <FileBrowser
                       accountId={accId}
                       files={files}
                       view={view}
                       loading={filesQuery.isLoading}
-                      showParentPath={Boolean(trimmedSearch || activeTagId || section !== 'drive' || fileType !== 'all')}
                       selectedIds={selectedIds}
                       onSelect={handleSelectFile}
                       onOpenFolder={openFolder}
@@ -782,6 +913,16 @@ function AuthenticatedApp() {
                 </>
               )}
             </main>
+
+            {/* macOS Finder Bottom Path Bar (single source of truth for file & folder path) */}
+            {activeAccount && (
+              <FinderPathBar
+                items={finderPathItems}
+                vaultUnlocked={vaultUnlocked}
+                onNavigateFolder={openFolder}
+                onLockVault={() => void handleLockVault()}
+              />
+            )}
           </div>
 
           {/* Desktop Right Detail Inspector (sits cleanly beside Floating Header — zero overlap!) */}
@@ -799,6 +940,7 @@ function AuthenticatedApp() {
                   onEditTags={(f) => setTagFile(f)}
                   onCompress={(f) => setCompressFiles([f])}
                   onExtract={handleExtractArchive}
+                  onToggleProtect={(f) => void handleToggleProtect(f)}
                   onRename={(f) => setRenameFile(f)}
                   onMove={(f) => setMoveFiles([f])}
                   onTrash={handleTrashFile}
@@ -814,13 +956,7 @@ function AuthenticatedApp() {
       <FloatingDock
         section={section}
         activeTagId={activeTagId}
-        onSelectSection={(s) => {
-          setSection(s);
-          setActiveTagId(null);
-          setSearch('');
-          if (s === 'drive') setFolderId('root');
-          clearSelection();
-        }}
+        onSelectSection={handleSelectSection}
         onUploadClick={() => fileInputRef.current?.click()}
       />
 
@@ -861,6 +997,10 @@ function AuthenticatedApp() {
                 setMobileSheetOpen(false);
                 void handleExtractArchive(f);
               }}
+              onToggleProtect={(f) => {
+                setMobileSheetOpen(false);
+                void handleToggleProtect(f);
+              }}
               onRename={(f) => {
                 setMobileSheetOpen(false);
                 setRenameFile(f);
@@ -895,6 +1035,7 @@ function AuthenticatedApp() {
               setCompressFiles(targets);
             }}
             onExtract={handleExtractArchive}
+            onToggleProtect={(f) => void handleToggleProtect(f)}
             onRename={(f) => setRenameFile(f)}
             onMove={(f) => setMoveFiles([f])}
             onTrash={handleTrashFile}
@@ -1001,9 +1142,27 @@ function AuthenticatedApp() {
         </>
       )}
 
+      {/* Vault Unlock Modal (Trash & Protected Folders) */}
+      <VaultUnlockModal
+        open={Boolean(vaultModal)}
+        title={vaultModal?.title || 'Vault Locked'}
+        subtitle={vaultModal?.subtitle || 'Authenticate to continue'}
+        passkeyCount={authQuery.data?.passkeyCount || 0}
+        onClose={() => setVaultModal(null)}
+        onUnlocked={() => {
+          const cb = vaultModal?.onSuccess;
+          setVaultModal(null);
+          void qc.invalidateQueries({ queryKey: ['auth-status'] }).then(() => {
+            cb?.();
+            refreshData();
+          });
+          showToast('Vault unlocked for 15 minutes');
+        }}
+      />
+
       {/* Floating Multi-Select Bulk Action Bar */}
       {activeAccount && selectedFiles.length > 1 && (
-        <div className="fixed bottom-24 md:bottom-6 left-1/2 -translate-x-1/2 z-30">
+        <div className="fixed bottom-32 md:bottom-12 left-1/2 -translate-x-1/2 z-30">
           <div className="ios-glass px-3 py-2 rounded-full flex items-center gap-2 text-xs whitespace-nowrap">
             <span className="font-semibold px-1.5 mono">{selectedFiles.length} selected</span>
             <div className="h-4 w-px" style={{ background: 'var(--border)' }} />

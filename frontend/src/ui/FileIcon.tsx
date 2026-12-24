@@ -12,9 +12,18 @@ import { useId } from 'react';
 interface FileIconProps {
   fileType: string;
   size?: number;
+  locked?: boolean;
 }
 
-export function MacFolderIcon({ size = 56, className = '' }: { size?: number; className?: string }) {
+export function MacFolderIcon({
+  size = 56,
+  locked = false,
+  className = '',
+}: {
+  size?: number;
+  locked?: boolean;
+  className?: string;
+}) {
   const uid = useId().replace(/:/g, '');
   const backGrad = `mac-fld-back-${uid}`;
   const frontGrad = `mac-fld-front-${uid}`;
@@ -65,14 +74,36 @@ export function MacFolderIcon({ size = 56, className = '' }: { size?: number; cl
         fill="#0D5CB6"
         fillOpacity="0.28"
       />
+
+      {/* macOS-style embossed padlock emblem when folder is protected */}
+      {locked && (
+        <g opacity="0.88">
+          <path
+            d="M34.5 36.5V33C34.5 29.9624 36.9624 27.5 40 27.5C43.0376 27.5 45.5 29.9624 45.5 33V36.5"
+            stroke="#0F4C92"
+            strokeWidth="3.2"
+            strokeLinecap="round"
+          />
+          <rect x="31" y="36" width="18" height="14.5" rx="3.5" fill="#0F4C92" fillOpacity="0.45" />
+          <path
+            d="M34.5 35.5V32C34.5 28.9624 36.9624 26.5 40 26.5C43.0376 26.5 45.5 28.9624 45.5 32V35.5"
+            stroke="#E8F6FF"
+            strokeWidth="2.8"
+            strokeLinecap="round"
+          />
+          <rect x="31" y="35" width="18" height="14.5" rx="3.5" fill="#E8F6FF" fillOpacity="0.92" />
+          <circle cx="40" cy="41.5" r="1.7" fill="#2B8AE3" />
+          <path d="M40 43V45.6" stroke="#2B8AE3" strokeWidth="1.8" strokeLinecap="round" />
+        </g>
+      )}
     </svg>
   );
 }
 
-export function FileIcon({ fileType, size = 18 }: FileIconProps) {
+export function FileIcon({ fileType, size = 18, locked = false }: FileIconProps) {
   switch (fileType) {
     case 'folder':
-      return <MacFolderIcon size={size} />;
+      return <MacFolderIcon size={size} locked={locked} />;
     case 'image':
       return <ImageIcon size={size} className="shrink-0" style={{ color: 'var(--warning)' }} />;
     case 'video':

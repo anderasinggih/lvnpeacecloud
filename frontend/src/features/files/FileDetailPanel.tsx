@@ -1,4 +1,4 @@
-import { Info } from 'lucide-react';
+import { Info, Lock, LockOpen } from 'lucide-react';
 import { api } from '../../lib/api';
 import { formatBytes, formatDate, getExt, isExtractableArchive } from '../../lib/format';
 import type { FileRecord } from '../../lib/types';
@@ -13,6 +13,7 @@ interface FileDetailContentProps {
   onEditTags: (f: FileRecord) => void;
   onCompress: (f: FileRecord) => void;
   onExtract: (f: FileRecord) => void;
+  onToggleProtect: (f: FileRecord) => void;
   onRename: (f: FileRecord) => void;
   onMove: (f: FileRecord) => void;
   onTrash: (f: FileRecord) => void;
@@ -29,6 +30,7 @@ export function FileDetailContent({
   onEditTags,
   onCompress,
   onExtract,
+  onToggleProtect,
   onRename,
   onMove,
   onTrash,
@@ -68,7 +70,7 @@ export function FileDetailContent({
             style={{ background: 'var(--bg)' }}
             className="h-28 rounded-xl b-all flex flex-col items-center justify-center gap-2"
           >
-            <FileIcon fileType={file.fileType} size={file.isFolder ? 56 : 36} />
+            <FileIcon fileType={file.fileType} size={file.isFolder ? 56 : 36} locked={file.isFolder && file.protected} />
             {!file.isFolder && (
               <span className="mono text-[11px]" style={{ color: 'var(--ink-3)' }}>
                 {getExt(file.name)}
@@ -79,17 +81,27 @@ export function FileDetailContent({
 
         <div className="space-y-1">
           <div className="font-semibold text-sm break-words leading-snug">{file.name}</div>
-          <div className="flex flex-wrap items-center gap-1.5 text-xs" style={{ color: 'var(--ink-3)' }}>
-            {file.parentName && <span>in {file.parentName}</span>}
-            {!file.ownedByMe && (
-              <span
-                className="px-1.5 py-0.5 rounded text-[10px] font-medium b-all"
-                style={{ background: 'var(--bg)', color: 'var(--ink-2)' }}
-              >
-                {file.canRename || file.canTrash ? 'Shared' : 'Shared · View only'}
-              </span>
-            )}
-          </div>
+          {((file.isFolder && file.protected) || !file.ownedByMe) && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs" style={{ color: 'var(--ink-3)' }}>
+              {file.isFolder && file.protected && (
+                <span
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium"
+                  style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
+                >
+                  <Lock size={10} />
+                  Protected
+                </span>
+              )}
+              {!file.ownedByMe && (
+                <span
+                  className="px-1.5 py-0.5 rounded text-[10px] font-medium b-all"
+                  style={{ background: 'var(--bg)', color: 'var(--ink-2)' }}
+                >
+                  {file.canRename || file.canTrash ? 'Shared' : 'Shared · View only'}
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Tags */}
@@ -172,24 +184,39 @@ export function FileDetailContent({
         ) : (
           <>
             {file.isFolder ? (
-              <div className="grid grid-cols-2 gap-2">
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onOpenFolder(file.id)}
+                    style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+                    className="py-2.5 px-3 rounded-xl text-xs font-medium whitespace-nowrap cursor-pointer"
+                  >
+                    Open
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onCompress(file)}
+                    style={{ background: 'var(--card)', color: 'var(--ink)' }}
+                    className="py-2.5 px-3 rounded-xl b-all text-xs font-medium whitespace-nowrap cursor-pointer"
+                  >
+                    Compress
+                  </button>
+                </div>
                 <button
                   type="button"
-                  onClick={() => onOpenFolder(file.id)}
-                  style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-                  className="py-2.5 px-3 rounded-xl text-xs font-medium whitespace-nowrap cursor-pointer"
+                  onClick={() => onToggleProtect(file)}
+                  style={
+                    file.protected
+                      ? { background: 'var(--primary-soft)', color: 'var(--primary)' }
+                      : { background: 'var(--surface)', color: 'var(--ink)' }
+                  }
+                  className="w-full py-2.5 px-3 rounded-xl text-xs font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-85"
                 >
-                  Open
+                  {file.protected ? <LockOpen size={13} /> : <Lock size={13} />}
+                  <span>{file.protected ? 'Remove Protection' : 'Protect Folder'}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => onCompress(file)}
-                  style={{ background: 'var(--card)', color: 'var(--ink)' }}
-                  className="py-2.5 px-3 rounded-xl b-all text-xs font-medium whitespace-nowrap cursor-pointer"
-                >
-                  Compress
-                </button>
-              </div>
+              </>
             ) : (
               <>
                 <div className="grid grid-cols-2 gap-2">
