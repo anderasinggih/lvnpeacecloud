@@ -815,6 +815,8 @@ function AuthenticatedApp() {
     startDownload,
     resumePausedJob,
     handleResumePickedFile,
+    retryUpload,
+    retryAllFailed,
     cancelTransfer,
     clearLogs,
   } = useTransferManager({
@@ -1477,6 +1479,8 @@ function AuthenticatedApp() {
                       transfers={transfers}
                       onCancel={(id) => void cancelTransfer(id)}
                       onResumePaused={resumePausedJob}
+                      onRetry={(id) => void retryUpload(id)}
+                      onRetryAllFailed={() => void retryAllFailed()}
                       onClearLogs={clearLogs}
                     />
                   ) : section === 'dashboard' && !trimmedSearch ? (

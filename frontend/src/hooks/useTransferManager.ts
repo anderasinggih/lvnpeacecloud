@@ -15,6 +15,7 @@ import {
 } from '../lib/transferLog';
 import {
   deletePendingUpload,
+  getPendingUpload,
   listPendingUploads,
   savePendingUpload,
   updatePendingUpload,
@@ -51,6 +52,8 @@ interface PendingUploadEntry {
   item: QueuedUploadItem;
   displayName: string;
   replaceFileId?: string;
+  existingUploadId?: string;
+  existingOffset?: number;
 }
 
 const MAX_STREAM_DOWNLOAD_BYTES = 250 * 1024 * 1024; // 250 MiB in-memory blob cap
@@ -116,11 +119,12 @@ export function useTransferManager({
   const resumeInputRef = useRef<HTMLInputElement>(null);
   const resumingRecordRef = useRef<PersistedUpload | null>(null);
   const pausedUploadsRef = useRef<Map<string, PersistedUpload>>(new Map());
+  const failedUploadsRef = useRef<Map<string, PendingUploadEntry>>(new Map());
   const uploadQueueRef = useRef<PendingUploadEntry[]>([]);
   const conflictQueueRef = useRef<PendingUploadConflict[]>([]);
   const activeWorkersRef = useRef(0);
   const folderCacheRef = useRef<Map<string, Promise<string>>>(new Map());
-  const batchStatsRef = useRef({ uploaded: 0, lastName: '' });
+  const batchStatsRef = useRef({ uploaded: 0, failed: 0, lastName: '' });
   const refreshTimerRef = useRef<number | undefined>(undefined);
   const cancelledIdsRef = useRef<Set<string>>(new Set());
   const controllersRef = useRef<Map<string, AbortController>>(new Map());
@@ -245,6 +249,7 @@ export function useTransferManager({
         // Clean up IndexedDB after any non-blocking initial save finishes (zero race, zero zombie entries)
         void (savePromise || Promise.resolve()).then(() => deletePendingUpload(rec.id));
         pausedUploadsRef.current.delete(rec.id);
+        failedUploadsRef.current.delete(rec.id);
         patchTransfer(
           rec.id,
           {
@@ -265,10 +270,30 @@ export function useTransferManager({
         if (ac.signal.aborted || cancelledIdsRef.current.has(rec.id)) {
           if (rec.uploadId) await api.cancelUpload(rec.uploadId).catch(() => {});
           await (savePromise || Promise.resolve()).then(() => deletePendingUpload(rec.id));
+          failedUploadsRef.current.delete(rec.id);
           setTransfers((prev) => prev.filter((t) => t.id !== rec.id));
           return false;
         }
         const msg = err instanceof Error ? err.message : 'Upload failed';
+        // Keep cached blob in IndexedDB marked as failed so 1-click Retry works even after reload
+        void (savePromise || Promise.resolve()).then(() =>
+          updatePendingUpload(rec.id, { failed: true, uploadId: rec.uploadId, offset: rec.offset })
+        );
+        const existingFailed = failedUploadsRef.current.get(rec.id);
+        if (existingFailed) {
+          existingFailed.existingUploadId = rec.uploadId || existingFailed.existingUploadId;
+          existingFailed.existingOffset = rec.offset;
+        } else if (blob instanceof File) {
+          failedUploadsRef.current.set(rec.id, {
+            id: rec.id,
+            accountId: rec.accountId,
+            baseParent: rec.parentId,
+            item: { file: blob, relativeDir: '' },
+            displayName: rec.displayName,
+            existingUploadId: rec.uploadId || undefined,
+            existingOffset: rec.offset,
+          });
+        }
         patchTransfer(
           rec.id,
           {
@@ -296,6 +321,9 @@ export function useTransferManager({
             continue;
           }
           try {
+            // Keep reference in memory so 1-click Retry works even for huge files (>300 MiB)
+            failedUploadsRef.current.set(next.id, next);
+
             const targetParent = await ensureFolderPath(
               next.accountId,
               next.baseParent,
@@ -306,6 +334,7 @@ export function useTransferManager({
             // Replace mode: safely move conflicting old Drive file to Trash before uploading replacement
             if (next.replaceFileId) {
               await api.updateFile(next.accountId, next.replaceFileId, { trashed: true }).catch(() => {});
+              next.replaceFileId = undefined;
             }
 
             const persisted: PersistedUpload = {
@@ -317,20 +346,29 @@ export function useTransferManager({
               mimeType: next.item.file.type || 'application/octet-stream',
               size: next.item.file.size,
               lastModified: next.item.file.lastModified,
-              uploadId: '',
-              offset: 0,
+              uploadId: next.existingUploadId || '',
+              offset: next.existingOffset || 0,
               file: next.item.file,
+              failed: false,
               createdAt: Date.now(),
             };
             // Start IndexedDB snapshot in background (0 ms upload startup latency)
             const savePromise = savePendingUpload(persisted);
-            const ok = await runResumableJob(persisted, next.item.file, 'active', savePromise);
+            const ok = await runResumableJob(
+              persisted,
+              next.item.file,
+              next.existingUploadId ? 'resuming' : 'active',
+              savePromise
+            );
             if (ok) {
               batchStatsRef.current.uploaded++;
               batchStatsRef.current.lastName = next.item.file.name;
+            } else if (!cancelledIdsRef.current.has(next.id)) {
+              batchStatsRef.current.failed++;
             }
           } catch (err) {
             const msg = err instanceof Error ? err.message : 'Upload failed';
+            batchStatsRef.current.failed++;
             patchTransfer(
               next.id,
               {
@@ -347,11 +385,16 @@ export function useTransferManager({
         activeWorkersRef.current--;
         if (activeWorkersRef.current === 0 && uploadQueueRef.current.length === 0) {
           folderCacheRef.current.clear();
-          const { uploaded, lastName } = batchStatsRef.current;
-          batchStatsRef.current = { uploaded: 0, lastName: '' };
-          if (uploaded > 0) {
+          const { uploaded, failed, lastName } = batchStatsRef.current;
+          batchStatsRef.current = { uploaded: 0, failed: 0, lastName: '' };
+          if (uploaded > 0 && failed > 0) {
+            scheduleRefresh(true);
+            onToast(`Uploaded ${uploaded} files · ${failed} failed`);
+          } else if (uploaded > 0) {
             scheduleRefresh(true);
             onToast(uploaded === 1 ? `Uploaded ${lastName}` : `Uploaded ${uploaded} files`);
+          } else if (failed > 0) {
+            onToast(failed === 1 ? 'Upload failed' : `${failed} uploads failed`);
           }
         }
       }
@@ -790,12 +833,117 @@ export function useTransferManager({
         onToast(`Select "${rec.name}" to resume from ${Math.round((rec.offset / rec.size) * 100)}%`);
         return;
       }
-      void runResumableJob(rec, picked, 'resuming').then((ok) => {
+      deleteTransferLogEntry(rec.accountId, rec.id);
+      void updatePendingUpload(rec.id, { failed: false });
+      void runResumableJob({ ...rec, failed: false }, picked, 'resuming').then((ok) => {
         if (ok) onToast(`Uploaded ${rec.name}`);
       });
     },
     [runResumableJob, onToast]
   );
+
+  // Retry a single failed upload (instant from memory or IndexedDB, or prompts file pick if >300 MiB after reload)
+  const retryUpload = useCallback(
+    async (id: string, silent = false): Promise<boolean> => {
+      const currAccountId = accountIdRef.current;
+      cancelledIdsRef.current.delete(id);
+
+      // 1. Same-session in-memory entry (works for any size, including folder-creation errors)
+      const mem = failedUploadsRef.current.get(id);
+      if (mem) {
+        deleteTransferLogEntry(mem.accountId, id);
+        void updatePendingUpload(id, { failed: false });
+        setTransfers((prev) =>
+          prev.map((t) =>
+            t.id === id
+              ? {
+                  ...t,
+                  status: 'waiting',
+                  error: undefined,
+                  finishedAt: undefined,
+                  speedBps: undefined,
+                }
+              : t
+          )
+        );
+        uploadQueueRef.current.push(mem);
+        void drainUploadQueue();
+        return true;
+      }
+
+      // 2. Post-reload IndexedDB cached blob (up to 300 MiB) or metadata
+      const persisted = await getPendingUpload(id);
+      if (persisted && persisted.accountId === currAccountId) {
+        if (persisted.file) {
+          deleteTransferLogEntry(persisted.accountId, id);
+          await updatePendingUpload(id, { failed: false });
+          const fileObj =
+            persisted.file instanceof File
+              ? persisted.file
+              : new File([persisted.file], persisted.name, {
+                  type: persisted.mimeType,
+                  lastModified: persisted.lastModified,
+                });
+          const entry: PendingUploadEntry = {
+            id: persisted.id,
+            accountId: persisted.accountId,
+            baseParent: persisted.parentId,
+            item: { file: fileObj, relativeDir: '' },
+            displayName: persisted.displayName,
+            existingUploadId: persisted.uploadId || undefined,
+            existingOffset: persisted.offset || 0,
+          };
+          failedUploadsRef.current.set(id, entry);
+          setTransfers((prev) =>
+            prev.map((t) =>
+              t.id === id
+                ? {
+                    ...t,
+                    status: 'waiting',
+                    error: undefined,
+                    finishedAt: undefined,
+                    speedBps: undefined,
+                  }
+                : t
+            )
+          );
+          uploadQueueRef.current.push(entry);
+          void drainUploadQueue();
+          return true;
+        }
+        // Huge file (>300 MiB) after reload: let user re-pick exact file to resume from saved offset
+        if (!silent) {
+          resumingRecordRef.current = persisted;
+          resumeInputRef.current?.click();
+        }
+        return false;
+      }
+
+      if (!silent) {
+        onToast('File is no longer cached — drop it again to retry');
+      }
+      return false;
+    },
+    [drainUploadQueue, onToast]
+  );
+
+  const retryAllFailed = useCallback(async () => {
+    const failedIds = transfers
+      .filter((t) => t.direction === 'upload' && t.status === 'error')
+      .map((t) => t.id);
+    if (failedIds.length === 0) return;
+
+    let started = 0;
+    for (const id of failedIds) {
+      const ok = await retryUpload(id, true);
+      if (ok) started++;
+    }
+    if (started === 0) {
+      onToast('Cached files expired — drop the files again to retry (existing ones will skip)');
+    } else if (started < failedIds.length) {
+      onToast(`Retrying ${started} of ${failedIds.length} failed uploads`);
+    }
+  }, [transfers, retryUpload, onToast]);
 
   // Cancels active/waiting/paused transfer OR removes a log entry ONLY (never touches Google Drive files)
   const cancelTransfer = useCallback(async (id: string) => {
@@ -811,6 +959,7 @@ export function useTransferManager({
       await api.cancelUpload(rec.uploadId).catch(() => {});
     }
     pausedUploadsRef.current.delete(id);
+    failedUploadsRef.current.delete(id);
     await deletePendingUpload(id);
     deleteTransferLogEntry(accountIdRef.current, id);
     setTransfers((prev) => prev.filter((t) => t.id !== id));
@@ -819,14 +968,25 @@ export function useTransferManager({
   // Strictly clears local transfer log entries — NEVER deletes files on Google Drive
   const clearLogs = useCallback((scope: 'all' | 'failed' | 'history') => {
     clearTransferLog(accountIdRef.current, scope);
-    setTransfers((prev) =>
-      prev.filter((t) => {
+    if (scope === 'all' || scope === 'failed') {
+      for (const id of failedUploadsRef.current.keys()) {
+        void deletePendingUpload(id);
+      }
+      failedUploadsRef.current.clear();
+    }
+    setTransfers((prev) => {
+      if (scope === 'all' || scope === 'failed') {
+        for (const t of prev) {
+          if (t.status === 'error') void deletePendingUpload(t.id);
+        }
+      }
+      return prev.filter((t) => {
         if (!isTerminalTransferStatus(t.status)) return true;
         if (scope === 'all') return false;
         if (scope === 'failed') return t.status !== 'error';
         return t.status === 'error';
-      })
-    );
+      });
+    });
   }, []);
 
   const activeCount = transfers.filter((t) => t.status === 'active' || t.status === 'resuming').length;
@@ -853,6 +1013,8 @@ export function useTransferManager({
     startDownload,
     resumePausedJob,
     handleResumePickedFile,
+    retryUpload,
+    retryAllFailed,
     cancelTransfer,
     clearLogs,
   };

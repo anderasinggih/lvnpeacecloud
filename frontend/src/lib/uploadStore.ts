@@ -12,6 +12,7 @@ export interface PersistedUpload {
   uploadId: string;
   offset: number;
   file?: Blob;
+  failed?: boolean;
   createdAt: number;
 }
 
@@ -56,7 +57,7 @@ export async function savePendingUpload(rec: PersistedUpload): Promise<void> {
 
 export async function updatePendingUpload(
   id: string,
-  patch: Partial<Pick<PersistedUpload, 'uploadId' | 'offset' | 'parentId'>>
+  patch: Partial<Pick<PersistedUpload, 'uploadId' | 'offset' | 'parentId' | 'failed'>>
 ): Promise<void> {
   try {
     const db = await openDB();
@@ -79,6 +80,22 @@ export async function updatePendingUpload(
   }
 }
 
+export async function getPendingUpload(id: string): Promise<PersistedUpload | null> {
+  try {
+    const db = await openDB();
+    const rec = await new Promise<PersistedUpload | undefined>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).get(id);
+      req.onsuccess = () => resolve(req.result as PersistedUpload | undefined);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return rec || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function listPendingUploads(accountId: number): Promise<PersistedUpload[]> {
   try {
     const db = await openDB();
@@ -91,7 +108,7 @@ export async function listPendingUploads(accountId: number): Promise<PersistedUp
     db.close();
     const cutoff = Date.now() - 48 * 60 * 60 * 1000;
     return all
-      .filter((r) => r.accountId === accountId && r.createdAt > cutoff)
+      .filter((r) => r.accountId === accountId && !r.failed && r.createdAt > cutoff)
       .sort((a, b) => a.createdAt - b.createdAt);
   } catch {
     return [];

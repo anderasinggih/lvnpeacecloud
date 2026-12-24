@@ -18,6 +18,8 @@ interface TransfersViewProps {
   transfers: TransferItem[];
   onCancel: (id: string) => void;
   onResumePaused: (id: string) => void;
+  onRetry: (id: string) => void;
+  onRetryAllFailed: () => void;
   onClearLogs: (scope: 'all' | 'failed' | 'history') => void;
 }
 
@@ -27,10 +29,12 @@ function TransferRow({
   item,
   onCancel,
   onResumePaused,
+  onRetry,
 }: {
   item: TransferItem;
   onCancel: (id: string) => void;
   onResumePaused: (id: string) => void;
+  onRetry?: (id: string) => void;
 }) {
   const isUp = item.direction === 'upload';
   const isRunning = item.status === 'active' || item.status === 'resuming';
@@ -139,6 +143,17 @@ function TransferRow({
               <span>Resume</span>
             </button>
           )}
+          {item.status === 'error' && item.direction === 'upload' && onRetry && (
+            <button
+              type="button"
+              onClick={() => onRetry(item.id)}
+              style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
+              className="h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 hover:brightness-95 cursor-pointer"
+            >
+              <RotateCw size={11} />
+              <span>Retry</span>
+            </button>
+          )}
           <button
             type="button"
             title={isLogEntry ? 'Remove log entry (keeps Drive file)' : 'Cancel'}
@@ -171,6 +186,8 @@ export function TransfersView({
   transfers,
   onCancel,
   onResumePaused,
+  onRetry,
+  onRetryAllFailed,
   onClearLogs,
 }: TransfersViewProps) {
   const [filter, setFilter] = useState<ViewFilter>('all');
@@ -317,22 +334,41 @@ export function TransfersView({
 
           {failed.length > 0 && (
             <section className="space-y-2">
-              <div className="flex items-center justify-between px-1">
+              <div className="flex items-center justify-between px-1 gap-2">
                 <div className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--error)' }}>
                   Failed ({failed.length})
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onClearLogs('failed')}
-                  style={{ color: 'var(--ink-3)' }}
-                  className="text-[11px] font-medium hover:opacity-80 cursor-pointer"
-                >
-                  Clear Failed
-                </button>
+                <div className="flex items-center gap-3">
+                  {failed.some((t) => t.direction === 'upload') && (
+                    <button
+                      type="button"
+                      onClick={onRetryAllFailed}
+                      style={{ color: 'var(--primary)' }}
+                      className="text-[11px] font-medium inline-flex items-center gap-1 hover:opacity-80 cursor-pointer"
+                    >
+                      <RotateCw size={11} />
+                      <span>Retry All</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onClearLogs('failed')}
+                    style={{ color: 'var(--ink-3)' }}
+                    className="text-[11px] font-medium hover:opacity-80 cursor-pointer"
+                  >
+                    Clear Failed
+                  </button>
+                </div>
               </div>
               <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">
                 {failed.map((item) => (
-                  <TransferRow key={item.id} item={item} onCancel={onCancel} onResumePaused={onResumePaused} />
+                  <TransferRow
+                    key={item.id}
+                    item={item}
+                    onCancel={onCancel}
+                    onResumePaused={onResumePaused}
+                    onRetry={onRetry}
+                  />
                 ))}
               </div>
             </section>
