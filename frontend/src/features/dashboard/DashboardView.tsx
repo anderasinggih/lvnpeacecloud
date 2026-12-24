@@ -1,10 +1,8 @@
 import {
   CheckCircle2,
-  Copy,
+  ChevronRight,
   Eye,
   FolderOpen,
-  HardDrive,
-  Link2,
   Lock,
   Trash2,
 } from 'lucide-react';
@@ -23,15 +21,16 @@ interface DashboardViewProps {
   onTrashFile: (f: FileRecord) => void;
 }
 
+// Restrained Apple macOS Storage palette anchored on System Blue (#0A84FF)
 const TYPE_META: Record<string, { label: string; color: string; filter?: FileTypeFilter }> = {
   image: { label: 'Photos', color: '#0a84ff', filter: 'image' },
-  video: { label: 'Videos', color: '#30d158', filter: 'video' },
-  audio: { label: 'Audio', color: '#bf5af2', filter: 'audio' },
+  video: { label: 'Videos', color: '#5ac8fa', filter: 'video' },
   pdf: { label: 'PDF', color: '#ff453a', filter: 'pdf' },
   doc: { label: 'Docs', color: '#ff9f0a', filter: 'doc' },
-  code: { label: 'Code', color: '#5ac8fa', filter: 'code' },
-  archive: { label: 'Archives', color: '#64d2ff', filter: 'archive' },
-  other: { label: 'Other', color: '#8e8e93' },
+  audio: { label: 'Audio', color: '#30d158', filter: 'audio' },
+  code: { label: 'Code', color: '#64d2ff', filter: 'code' },
+  archive: { label: 'Archives', color: '#a1a1aa', filter: 'archive' },
+  other: { label: 'Other', color: '#636366' },
 };
 
 function formatMonthLabel(ym: string): string {
@@ -52,13 +51,9 @@ export function DashboardView({
 }: DashboardViewProps) {
   if (loading && !report) {
     return (
-      <div className="space-y-4">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} style={{ background: 'var(--card)' }} className="h-24 rounded-2xl b-all animate-pulse" />
-          ))}
-        </div>
-        <div style={{ background: 'var(--card)' }} className="h-32 rounded-2xl b-all animate-pulse" />
+      <div className="max-w-3xl mx-auto space-y-5">
+        <div style={{ background: 'var(--card)' }} className="h-36 rounded-2xl b-all animate-pulse" />
+        <div style={{ background: 'var(--card)' }} className="h-44 rounded-2xl b-all animate-pulse" />
       </div>
     );
   }
@@ -68,396 +63,382 @@ export function DashboardView({
   const { overview, byType, largestFiles, topFolders, duplicates, monthlyActivity, topShares } = report;
   const usedPct =
     overview.storageLimit > 0 ? Math.min(100, (overview.storageUsed / overview.storageLimit) * 100) : 0;
-  const reclaimableBytes = overview.trashBytes + overview.duplicateWastedBytes;
   const totalTypeBytes = byType.reduce((sum, t) => sum + t.bytes, 0) || 1;
   const maxFolderBytes = topFolders.reduce((m, f) => Math.max(m, f.totalBytes), 0) || 1;
   const maxMonthCount = monthlyActivity.reduce((m, b) => Math.max(m, b.count), 0) || 1;
 
+  const sectionLabel = 'px-1 text-[11px] font-medium uppercase tracking-wider';
+
   return (
-    <div className="space-y-5 pb-4">
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-        <div style={{ background: 'var(--card)' }} className="p-4 rounded-2xl b-all space-y-1">
-          <div className="text-[11px] font-medium flex items-center justify-between" style={{ color: 'var(--ink-3)' }}>
-            <span>Storage Used</span>
-            <HardDrive size={13} style={{ color: 'var(--primary)' }} />
-          </div>
-          <div className="text-lg font-semibold mono tracking-tight">{formatBytes(overview.storageUsed)}</div>
-          <div className="text-[11px] mono" style={{ color: 'var(--ink-3)' }}>
-            {usedPct.toFixed(1)}% of {formatBytes(overview.storageLimit)}
-          </div>
+    <div className="max-w-3xl mx-auto space-y-6 pb-6">
+      {/* Deck 1: Storage Overview (Apple macOS / iOS Storage style) */}
+      <section className="space-y-2">
+        <div className={sectionLabel} style={{ color: 'var(--ink-3)' }}>
+          Storage
         </div>
+        <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden">
+          <div className="p-4 sm:p-5 space-y-3.5">
+            <div className="flex items-baseline justify-between gap-3">
+              <div className="text-sm font-semibold">My Drive</div>
+              <div className="mono text-xs" style={{ color: 'var(--ink-2)' }}>
+                <span className="font-semibold" style={{ color: 'var(--ink)' }}>
+                  {formatBytes(overview.storageUsed)}
+                </span>{' '}
+                of {formatBytes(overview.storageLimit)} used ({usedPct.toFixed(1)}%)
+              </div>
+            </div>
 
-        <div style={{ background: 'var(--card)' }} className="p-4 rounded-2xl b-all space-y-1">
-          <div className="text-[11px] font-medium" style={{ color: 'var(--ink-3)' }}>
-            My Drive Index
-          </div>
-          <div className="text-lg font-semibold mono tracking-tight">
-            {overview.totalFiles.toLocaleString()}
-          </div>
-          <div className="text-[11px]" style={{ color: 'var(--ink-3)' }}>
-            {overview.totalFolders} folders · {formatBytes(overview.indexedBytes)}
-          </div>
-        </div>
+            {/* Segmented Bar */}
+            <div
+              className="w-full h-2.5 rounded-full overflow-hidden flex gap-[2px]"
+              style={{ background: 'var(--surface)' }}
+            >
+              {byType.map((t) => {
+                const pct = t.bytes > 0 ? Math.max((t.bytes / totalTypeBytes) * 100, 1.5) : 0;
+                const meta = TYPE_META[t.fileType] || TYPE_META.other;
+                return (
+                  <div
+                    key={t.fileType}
+                    title={`${meta.label}: ${formatBytes(t.bytes)} (${t.count} files)`}
+                    style={{ width: `${pct}%`, background: meta.color }}
+                    className="h-full first:rounded-l-full last:rounded-r-full"
+                  />
+                );
+              })}
+            </div>
 
-        <button
-          type="button"
-          onClick={onOpenTrash}
-          style={{ background: 'var(--card)' }}
-          className="p-4 rounded-2xl b-all space-y-1 text-left hover:opacity-90 transition-opacity cursor-pointer"
-        >
-          <div className="text-[11px] font-medium flex items-center justify-between" style={{ color: 'var(--ink-3)' }}>
-            <span>Reclaimable</span>
-            <Trash2 size={13} style={{ color: reclaimableBytes > 0 ? 'var(--warning)' : 'var(--success)' }} />
+            {/* Clean Inline Clickable Legend (no clunky nested sub-cards) */}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-0.5">
+              {byType.map((t) => {
+                const meta = TYPE_META[t.fileType] || TYPE_META.other;
+                const clickable = Boolean(meta.filter);
+                return (
+                  <button
+                    key={t.fileType}
+                    type="button"
+                    disabled={!clickable}
+                    onClick={() => meta.filter && onFilterByType(meta.filter)}
+                    className={`inline-flex items-center gap-1.5 text-xs ${
+                      clickable ? 'hover:opacity-75 cursor-pointer' : 'cursor-default'
+                    }`}
+                  >
+                    <span className="w-2 h-2 rounded-full shrink-0" style={{ background: meta.color }} />
+                    <span style={{ color: 'var(--ink)' }}>{meta.label}</span>
+                    <span className="mono" style={{ color: 'var(--ink-3)' }}>
+                      {formatBytes(t.bytes)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-          <div className="text-lg font-semibold mono tracking-tight">{formatBytes(reclaimableBytes)}</div>
-          <div className="text-[11px]" style={{ color: 'var(--ink-3)' }}>
-            {overview.trashCount} in Trash · {overview.duplicateGroupsCount} dup groups
-          </div>
-        </button>
 
-        <button
-          type="button"
-          onClick={onOpenShares}
-          style={{ background: 'var(--card)' }}
-          className="p-4 rounded-2xl b-all space-y-1 text-left hover:opacity-90 transition-opacity cursor-pointer"
-        >
-          <div className="text-[11px] font-medium flex items-center justify-between" style={{ color: 'var(--ink-3)' }}>
-            <span>Vault &amp; Shares</span>
-            <Lock size={13} style={{ color: 'var(--primary)' }} />
-          </div>
-          <div className="text-lg font-semibold mono tracking-tight">
-            {overview.protectedFoldersCount} locked
-          </div>
-          <div className="text-[11px]" style={{ color: 'var(--ink-3)' }}>
-            {overview.shareLinksCount} links · {overview.totalShareDownloads} downloads
-          </div>
-        </button>
-      </div>
+          {/* Hairline Footer Metrics Row */}
+          <div className="grid grid-cols-3 divide-x divide-[var(--border)] b-t text-xs">
+            <div className="px-4 py-3">
+              <div className="text-[11px]" style={{ color: 'var(--ink-3)' }}>
+                Indexed
+              </div>
+              <div className="mono font-semibold mt-0.5">
+                {overview.totalFiles} files · {overview.totalFolders} folders
+              </div>
+            </div>
 
-      {/* Apple-Style Multi-Segment Storage Breakdown */}
-      <section style={{ background: 'var(--card)' }} className="p-4 sm:p-5 rounded-2xl b-all space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-xs font-semibold">Storage Breakdown</h2>
-            <p className="text-[11px]" style={{ color: 'var(--ink-3)' }}>
-              Click any category to browse those files
-            </p>
+            <button
+              type="button"
+              onClick={onOpenTrash}
+              className="px-4 py-3 text-left hover:bg-[var(--hover)] transition-colors cursor-pointer"
+            >
+              <div className="text-[11px] flex items-center justify-between" style={{ color: 'var(--ink-3)' }}>
+                <span>Trash</span>
+                <ChevronRight size={12} />
+              </div>
+              <div className="mono font-semibold mt-0.5">
+                {formatBytes(overview.trashBytes)}{' '}
+                <span className="font-normal" style={{ color: 'var(--ink-3)' }}>
+                  ({overview.trashCount})
+                </span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenShares}
+              className="px-4 py-3 text-left hover:bg-[var(--hover)] transition-colors cursor-pointer"
+            >
+              <div className="text-[11px] flex items-center justify-between" style={{ color: 'var(--ink-3)' }}>
+                <span>Vault &amp; Shares</span>
+                <ChevronRight size={12} />
+              </div>
+              <div className="mono font-semibold mt-0.5 flex items-center gap-1.5">
+                <Lock size={11} style={{ color: 'var(--primary)' }} />
+                <span>
+                  {overview.protectedFoldersCount} · {overview.shareLinksCount} links
+                </span>
+              </div>
+            </button>
           </div>
-          <span className="mono text-xs font-medium">{formatBytes(overview.indexedBytes)}</span>
-        </div>
-
-        {/* Segmented Bar */}
-        <div
-          className="w-full h-3 rounded-full overflow-hidden flex gap-0.5 p-0.5"
-          style={{ background: 'var(--surface)' }}
-        >
-          {byType.map((t) => {
-            const pct = Math.max((t.bytes / totalTypeBytes) * 100, t.bytes > 0 ? 1.5 : 0);
-            const meta = TYPE_META[t.fileType] || TYPE_META.other;
-            return (
-              <div
-                key={t.fileType}
-                title={`${meta.label}: ${formatBytes(t.bytes)} (${t.count} files)`}
-                style={{ width: `${pct}%`, background: meta.color }}
-                className="h-full first:rounded-l-full last:rounded-r-full transition-all"
-              />
-            );
-          })}
-        </div>
-
-        {/* Clickable Category Pills */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {byType.map((t) => {
-            const meta = TYPE_META[t.fileType] || TYPE_META.other;
-            const clickable = Boolean(meta.filter);
-            return (
-              <button
-                key={t.fileType}
-                type="button"
-                disabled={!clickable}
-                onClick={() => meta.filter && onFilterByType(meta.filter)}
-                style={{ background: 'var(--bg)' }}
-                className={`p-2.5 rounded-xl b-all text-left flex items-center justify-between gap-2 ${
-                  clickable ? 'hover:opacity-85 cursor-pointer' : 'cursor-default'
-                }`}
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: meta.color }} />
-                  <div className="min-w-0">
-                    <div className="text-xs font-medium truncate">{meta.label}</div>
-                    <div className="text-[10px] mono" style={{ color: 'var(--ink-3)' }}>
-                      {t.count} files
-                    </div>
-                  </div>
-                </div>
-                <span className="mono text-[11px] font-medium shrink-0">{formatBytes(t.bytes)}</span>
-              </button>
-            );
-          })}
         </div>
       </section>
 
-      {/* Main 2-Column Actionable Panels */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Largest Files (Actionable Cleanup) */}
-        <section style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden flex flex-col">
-          <div className="px-4 py-3 b-b flex items-center justify-between">
-            <h2 className="text-xs font-semibold">Largest Files</h2>
+      {/* Deck 2: 6-Month Activity (Isolated Bar Track — Zero Overflow) */}
+      {monthlyActivity.length > 0 && (
+        <section className="space-y-2">
+          <div className="flex items-center justify-between px-1">
+            <span className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+              Activity
+            </span>
             <span className="text-[11px]" style={{ color: 'var(--ink-3)' }}>
-              Top {largestFiles.length}
+              Files modified per month
             </span>
           </div>
+          <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all px-4 py-5 sm:px-6">
+            <div className="grid grid-cols-6 gap-3">
+              {monthlyActivity.map((m) => {
+                const hPct = Math.max(8, Math.round((m.count / maxMonthCount) * 100));
+                return (
+                  <div
+                    key={m.month}
+                    title={`${m.month}: ${m.count} files (${formatBytes(m.bytes)})`}
+                    className="flex flex-col items-center gap-2 min-w-0"
+                  >
+                    <span className="mono text-[11px] leading-none" style={{ color: 'var(--ink-2)' }}>
+                      {m.count}
+                    </span>
+                    <div
+                      className="w-full max-w-[28px] h-24 rounded-lg overflow-hidden flex items-end"
+                      style={{ background: 'var(--surface)' }}
+                    >
+                      <div
+                        className="w-full rounded-t-md transition-all"
+                        style={{ height: `${hPct}%`, background: 'var(--primary)' }}
+                      />
+                    </div>
+                    <span className="text-[11px] leading-none" style={{ color: 'var(--ink-3)' }}>
+                      {formatMonthLabel(m.month)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Deck 3: Largest Files (Actionable Cleanup) */}
+      <section className="space-y-2">
+        <div className="flex items-center justify-between px-1">
+          <span className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+            Largest Files
+          </span>
+          <span className="mono text-[11px]" style={{ color: 'var(--ink-3)' }}>
+            Top {largestFiles.length}
+          </span>
+        </div>
+        <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">
           {largestFiles.length === 0 ? (
-            <div className="p-8 text-center text-xs" style={{ color: 'var(--ink-3)' }}>
+            <div className="px-4 py-6 text-center text-xs" style={{ color: 'var(--ink-3)' }}>
               No files indexed yet.
             </div>
           ) : (
-            <div className="divide-y divide-[var(--border)]">
-              {largestFiles.map((f) => (
-                <div
-                  key={f.id}
-                  className="px-4 py-2.5 flex items-center justify-between gap-2.5 hover:bg-[var(--hover)] transition-colors"
+            largestFiles.slice(0, 8).map((f) => (
+              <div
+                key={f.id}
+                className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-[var(--hover)] transition-colors"
+              >
+                <button
+                  type="button"
+                  onClick={() => onPreviewFile(f)}
+                  className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
                 >
+                  <FileIcon fileType={f.fileType} size={18} />
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-medium truncate">{f.name}</div>
+                    <div className="text-[11px] truncate" style={{ color: 'var(--ink-3)' }}>
+                      {f.parentName || 'My Drive'}
+                    </div>
+                  </div>
+                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <span className="mono text-xs mr-1.5" style={{ color: 'var(--ink-2)' }}>
+                    {formatBytes(f.size)}
+                  </span>
                   <button
                     type="button"
-                    onClick={() => onPreviewFile(f)}
-                    className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                    title="Open folder"
+                    onClick={() => onOpenFolder(f.parentId || 'root')}
+                    className="p-1.5 rounded-lg hover:bg-[var(--surface)] cursor-pointer"
+                    style={{ color: 'var(--ink-3)' }}
                   >
-                    <FileIcon fileType={f.fileType} size={17} />
-                    <div className="min-w-0">
-                      <div className="text-xs font-medium truncate">{f.name}</div>
-                      <div className="text-[10px] truncate" style={{ color: 'var(--ink-3)' }}>
-                        {f.parentName || 'My Drive'}
-                      </div>
-                    </div>
+                    <FolderOpen size={14} />
                   </button>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="mono text-[11px] font-medium mr-1">{formatBytes(f.size)}</span>
+                  {f.canTrash && (
                     <button
                       type="button"
-                      title="Open folder"
-                      onClick={() => onOpenFolder(f.parentId || 'root')}
-                      className="p-1.5 rounded-lg hover:bg-[var(--surface)] cursor-pointer"
-                      style={{ color: 'var(--ink-2)' }}
+                      title="Move to Trash"
+                      onClick={() => onTrashFile(f)}
+                      className="p-1.5 rounded-lg hover:bg-red-500/10 cursor-pointer"
+                      style={{ color: 'var(--error)' }}
                     >
-                      <FolderOpen size={13} />
+                      <Trash2 size={14} />
                     </button>
-                    {f.canTrash && (
-                      <button
-                        type="button"
-                        title="Move to Trash"
-                        onClick={() => onTrashFile(f)}
-                        className="p-1.5 rounded-lg hover:bg-red-500/10 cursor-pointer"
-                        style={{ color: 'var(--error)' }}
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    )}
-                  </div>
+                  )}
                 </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* Exact Duplicate Files (MD5 Checksum) */}
-        <section style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden flex flex-col">
-          <div className="px-4 py-3 b-b flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <Copy size={13} style={{ color: 'var(--primary)' }} />
-              <h2 className="text-xs font-semibold">Duplicate Files (Exact MD5)</h2>
-            </div>
-            {overview.duplicateWastedBytes > 0 && (
-              <span className="mono text-[11px] font-medium" style={{ color: 'var(--warning)' }}>
-                {formatBytes(overview.duplicateWastedBytes)} wasted
-              </span>
-            )}
-          </div>
-          {duplicates.length === 0 ? (
-            <div className="p-8 text-center space-y-2 flex-1 flex flex-col items-center justify-center">
-              <CheckCircle2 size={22} style={{ color: 'var(--success)' }} />
-              <div className="text-xs font-medium">No duplicates detected</div>
-              <div className="text-[11px]" style={{ color: 'var(--ink-3)' }}>
-                Every file in My Drive has a unique MD5 checksum.
               </div>
+            ))
+          )}
+        </div>
+      </section>
+
+      {/* Deck 4: Duplicate Files (Exact MD5) */}
+      <section className="space-y-2">
+        <div className="flex items-center justify-between px-1">
+          <span className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+            Duplicates (MD5)
+          </span>
+          {overview.duplicateWastedBytes > 0 && (
+            <span className="mono text-[11px] font-medium" style={{ color: 'var(--warning)' }}>
+              {formatBytes(overview.duplicateWastedBytes)} reclaimable
+            </span>
+          )}
+        </div>
+        <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">
+          {duplicates.length === 0 ? (
+            <div className="px-4 py-3.5 flex items-center gap-2.5 text-xs">
+              <CheckCircle2 size={15} style={{ color: 'var(--success)' }} />
+              <span className="font-medium">No duplicate files</span>
+              <span style={{ color: 'var(--ink-3)' }}>· Every file has a unique checksum</span>
             </div>
           ) : (
-            <div className="divide-y divide-[var(--border)] max-h-[420px] overflow-y-auto">
-              {duplicates.map((grp) => (
-                <div key={grp.md5} className="p-3.5 space-y-2">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-medium">
-                      {grp.count} identical copies · {formatBytes(grp.size)} each
-                    </span>
-                    <span className="mono" style={{ color: 'var(--warning)' }}>
-                      Save {formatBytes(grp.wastedBytes)}
-                    </span>
-                  </div>
-                  <div className="space-y-1">
-                    {grp.files.map((f, idx) => (
-                      <div
-                        key={f.id}
-                        style={{ background: 'var(--bg)' }}
-                        className="px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 text-xs"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate font-medium flex items-center gap-1.5">
-                            <span className="truncate">{f.name}</span>
-                            {idx === 0 && (
-                              <span
-                                className="text-[9px] px-1.5 py-0.5 rounded-full font-medium shrink-0"
-                                style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
-                              >
-                                Keep
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[10px] truncate" style={{ color: 'var(--ink-3)' }}>
-                            {f.parentName || 'My Drive'}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
+            duplicates.map((grp) => (
+              <div key={grp.md5} className="px-4 py-3 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium">
+                    {grp.count} identical copies · {formatBytes(grp.size)}
+                  </span>
+                  <span className="mono text-[11px]" style={{ color: 'var(--warning)' }}>
+                    Save {formatBytes(grp.wastedBytes)}
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  {grp.files.map((f, idx) => (
+                    <div
+                      key={f.id}
+                      className="py-1 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0 flex-1 flex items-center gap-2">
+                        <span className="truncate">{f.name}</span>
+                        <span className="text-[11px] truncate shrink-0" style={{ color: 'var(--ink-3)' }}>
+                          {f.parentName || 'My Drive'}
+                        </span>
+                        {idx === 0 && (
+                          <span
+                            className="text-[10px] px-1.5 py-0.5 rounded-full font-medium shrink-0"
+                            style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
+                          >
+                            Keep
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          title="Quick Look"
+                          onClick={() => onPreviewFile(f)}
+                          className="p-1 rounded hover:bg-[var(--surface)] cursor-pointer"
+                          style={{ color: 'var(--ink-3)' }}
+                        >
+                          <Eye size={13} />
+                        </button>
+                        {f.canTrash && (
                           <button
                             type="button"
-                            title="Quick Look"
-                            onClick={() => onPreviewFile(f)}
-                            className="p-1 rounded hover:bg-[var(--surface)] cursor-pointer"
-                            style={{ color: 'var(--ink-2)' }}
+                            title="Move copy to Trash"
+                            onClick={() => onTrashFile(f)}
+                            className="p-1 rounded hover:bg-red-500/10 cursor-pointer"
+                            style={{ color: 'var(--error)' }}
                           >
-                            <Eye size={13} />
+                            <Trash2 size={13} />
                           </button>
-                          {f.canTrash && (
-                            <button
-                              type="button"
-                              title="Move copy to Trash"
-                              onClick={() => onTrashFile(f)}
-                              className="p-1 rounded hover:bg-red-500/10 cursor-pointer"
-                              style={{ color: 'var(--error)' }}
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          )}
-                        </div>
+                        )}
                       </div>
-                    ))}
-                  </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              </div>
+            ))
           )}
-        </section>
+        </div>
+      </section>
 
-        {/* Largest Folders */}
-        <section style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden">
-          <div className="px-4 py-3 b-b flex items-center justify-between">
-            <h2 className="text-xs font-semibold">Top Folders by Size</h2>
-            <span className="text-[11px]" style={{ color: 'var(--ink-3)' }}>
-              My Drive
-            </span>
+      {/* Deck 5: Top Folders */}
+      {topFolders.length > 0 && (
+        <section className="space-y-2">
+          <div className={sectionLabel} style={{ color: 'var(--ink-3)' }}>
+            Folders
           </div>
-          {topFolders.length === 0 ? (
-            <div className="p-8 text-center text-xs" style={{ color: 'var(--ink-3)' }}>
-              No folders yet.
-            </div>
-          ) : (
-            <div className="p-3 space-y-2">
-              {topFolders.map((fld) => {
-                const pct = Math.max(4, (fld.totalBytes / maxFolderBytes) * 100);
-                return (
-                  <button
-                    key={fld.id}
-                    type="button"
-                    onClick={() => onOpenFolder(fld.id)}
-                    className="w-full p-2 rounded-xl hover:bg-[var(--hover)] text-left space-y-1.5 transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="flex items-center gap-2 min-w-0">
-                        <MacFolderIcon size={18} locked={fld.protected} />
-                        <span className="font-medium truncate">{fld.name}</span>
-                      </span>
-                      <span className="mono text-[11px] shrink-0" style={{ color: 'var(--ink-2)' }}>
-                        {formatBytes(fld.totalBytes)} · {fld.fileCount}
+          <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">
+            {topFolders.map((fld) => {
+              const pct = Math.max(3, (fld.totalBytes / maxFolderBytes) * 100);
+              return (
+                <button
+                  key={fld.id}
+                  type="button"
+                  onClick={() => onOpenFolder(fld.id)}
+                  className="w-full px-4 py-3 hover:bg-[var(--hover)] text-left flex items-center gap-3 transition-colors cursor-pointer"
+                >
+                  <MacFolderIcon size={20} locked={fld.protected} />
+                  <div className="flex-1 min-w-0 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[13px]">
+                      <span className="font-medium truncate">{fld.name}</span>
+                      <span className="mono text-xs shrink-0" style={{ color: 'var(--ink-2)' }}>
+                        {formatBytes(fld.totalBytes)}{' '}
+                        <span style={{ color: 'var(--ink-3)' }}>({fld.fileCount})</span>
                       </span>
                     </div>
-                    <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--surface)' }}>
+                    <div className="w-full h-1 rounded-full overflow-hidden" style={{ background: 'var(--surface)' }}>
                       <div
                         className="h-full rounded-full"
                         style={{ width: `${pct}%`, background: 'var(--primary)' }}
                       />
                     </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        {/* Monthly Activity + Top Shares */}
-        <section style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden flex flex-col">
-          <div className="px-4 py-3 b-b flex items-center justify-between">
-            <h2 className="text-xs font-semibold">Recent Activity (6 Months)</h2>
-            <span className="text-[11px]" style={{ color: 'var(--ink-3)' }}>
-              Files modified
-            </span>
-          </div>
-          <div className="p-4 flex-1 flex flex-col justify-between gap-4">
-            {monthlyActivity.length === 0 ? (
-              <div className="py-8 text-center text-xs" style={{ color: 'var(--ink-3)' }}>
-                No activity recorded yet.
-              </div>
-            ) : (
-              <div className="grid grid-cols-6 gap-2 items-end h-32 pt-4">
-                {monthlyActivity.map((m) => {
-                  const hPct = Math.max(10, Math.round((m.count / maxMonthCount) * 100));
-                  return (
-                    <div key={m.month} className="flex flex-col items-center gap-1.5 h-full justify-end">
-                      <span className="mono text-[10px]" style={{ color: 'var(--ink-3)' }}>
-                        {m.count}
-                      </span>
-                      <div
-                        title={`${m.month}: ${m.count} files (${formatBytes(m.bytes)})`}
-                        className="w-full max-w-[34px] rounded-t-lg transition-all"
-                        style={{ height: `${hPct}%`, background: 'var(--primary)' }}
-                      />
-                      <span className="text-[10px] font-medium" style={{ color: 'var(--ink-2)' }}>
-                        {formatMonthLabel(m.month)}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {topShares.length > 0 && (
-              <div className="pt-3 b-t space-y-1.5">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-medium flex items-center gap-1.5" style={{ color: 'var(--ink-2)' }}>
-                    <Link2 size={12} style={{ color: 'var(--primary)' }} />
-                    <span>Active Share Links</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={onOpenShares}
-                    style={{ color: 'var(--primary)' }}
-                    className="hover:underline cursor-pointer"
-                  >
-                    Manage all
-                  </button>
-                </div>
-                {topShares.slice(0, 3).map((sh) => (
-                  <div key={sh.id} className="flex items-center justify-between text-xs gap-2">
-                    <span className="truncate">{sh.fileName || sh.slug}</span>
-                    <span className="mono text-[11px] shrink-0" style={{ color: 'var(--ink-3)' }}>
-                      {sh.downloadCount} dl
-                    </span>
                   </div>
-                ))}
-              </div>
-            )}
+                  <ChevronRight size={14} className="shrink-0" style={{ color: 'var(--ink-3)' }} />
+                </button>
+              );
+            })}
           </div>
         </section>
-      </div>
+      )}
+
+      {/* Deck 6: Active Share Links (only shown if any exist) */}
+      {topShares.length > 0 && (
+        <section className="space-y-2">
+          <div className="flex items-center justify-between px-1">
+            <span className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+              Shared Links
+            </span>
+            <button
+              type="button"
+              onClick={onOpenShares}
+              style={{ color: 'var(--primary)' }}
+              className="text-[11px] font-medium hover:underline cursor-pointer"
+            >
+              Manage all
+            </button>
+          </div>
+          <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">
+            {topShares.map((sh) => (
+              <div key={sh.id} className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
+                <span className="font-medium truncate">{sh.fileName || sh.slug}</span>
+                <span className="mono shrink-0" style={{ color: 'var(--ink-3)' }}>
+                  {sh.downloadCount} downloads
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

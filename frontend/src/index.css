@@ -56,14 +56,24 @@ html, body, #root {
   -webkit-touch-callout: none;
   background: var(--bg);
   color: var(--ink);
-  font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  font-family: "Helvetica Neue", Helvetica, -apple-system, BlinkMacSystemFont, "SF Pro Text", Arial, sans-serif;
   font-size: 14px;
+  letter-spacing: -0.005em;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button, input, select, textarea {
+  font-family: inherit;
 }
 
 input, textarea, pre, code, .selectable {
   user-select: text;
   -webkit-user-select: text;
+}
+
+pre, code {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
 }
 
 img {
@@ -73,7 +83,7 @@ img {
 }
 
 .mono {
-  font-family: ui-monospace, SFMono-Regular, "JetBrains Mono", "SF Mono", Menlo, monospace;
+  font-family: "Helvetica Neue", Helvetica, -apple-system, BlinkMacSystemFont, "SF Pro Text", Arial, sans-serif;
   font-variant-numeric: tabular-nums;
 }
 
