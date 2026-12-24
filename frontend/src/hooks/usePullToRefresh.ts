@@ -27,9 +27,11 @@ export function usePullToRefresh({ enabled, containerRef, onRefresh }: UsePullTo
     const el = containerRef.current;
     if (!enabled || !el) return;
 
+    const getScrollTop = () => Math.max(window.scrollY || 0, el.scrollTop || 0);
+
     const onStart = (e: TouchEvent) => {
       if (window.innerWidth >= 768 || refreshingRef.current || e.touches.length !== 1) return;
-      if (el.scrollTop > 2) return;
+      if (getScrollTop() > 2) return;
       startY.current = e.touches[0].clientY;
       startX.current = e.touches[0].clientX;
       pulling.current = false;
@@ -37,7 +39,7 @@ export function usePullToRefresh({ enabled, containerRef, onRefresh }: UsePullTo
 
     const onMove = (e: TouchEvent) => {
       if (startY.current === null || startX.current === null || e.touches.length !== 1) return;
-      if (el.scrollTop > 2) {
+      if (getScrollTop() > 2) {
         startY.current = null;
         return;
       }

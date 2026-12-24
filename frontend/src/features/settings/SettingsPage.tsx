@@ -937,11 +937,11 @@ export function SettingsPage({
   );
 
   return (
-    <div className="h-full flex flex-col overflow-hidden" style={{ background: 'var(--bg)' }}>
+    <div className="min-h-[100svh] md:h-full flex flex-col md:overflow-hidden" style={{ background: 'var(--bg)' }}>
       {/* Notch-safe Top Header blended seamlessly with Safari status bar */}
       <header
         style={{ background: 'var(--bg)' }}
-        className="shrink-0 b-b px-4 sm:px-6 pb-3 pt-safe-sidebar flex items-center justify-between"
+        className="sticky top-0 z-20 md:static shrink-0 b-b px-4 sm:px-6 pb-3 pt-safe-sidebar flex items-center justify-between"
       >
         <div className="flex items-center gap-3">
           <button
@@ -962,7 +962,7 @@ export function SettingsPage({
       </header>
 
       {/* Body: Instagram-style 2-column on desktop, stacked grouped decks on mobile */}
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 md:overflow-y-auto">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-5 pb-safe-sheet">
           <div className="grid grid-cols-1 md:grid-cols-[230px_1fr] gap-6 items-start">
             {/* Desktop Category Deck Sidebar */}

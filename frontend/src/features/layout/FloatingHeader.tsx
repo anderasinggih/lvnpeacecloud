@@ -100,7 +100,7 @@ export function FloatingHeader({
     'h-8 w-8 rounded-full flex items-center justify-center hover:bg-[var(--hover)] cursor-pointer transition-colors shrink-0';
 
   return (
-    <div className="absolute top-0 inset-x-0 z-20 floating-top-wrap px-2.5 sm:px-5 pointer-events-none">
+    <div className="fixed md:absolute top-0 inset-x-0 z-20 floating-top-wrap px-2.5 sm:px-5 pointer-events-none">
       <header className="ios-glass pointer-events-auto h-11 rounded-full px-1.5 sm:px-2.5 flex items-center justify-between gap-1.5 max-w-full">
         {/* Left: Mobile Menu + Finder Back/Forward + Seamless Search */}
         <div className="flex items-center gap-0.5 flex-1 min-w-0">

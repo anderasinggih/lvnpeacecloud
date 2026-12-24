@@ -1007,7 +1007,7 @@ function AuthenticatedApp() {
   // Loading & Auth gates
   if (authQuery.isLoading) {
     return (
-      <div className="h-full flex items-center justify-center text-xs" style={{ color: 'var(--ink-3)', background: 'var(--bg)' }}>
+      <div className="min-h-[100svh] md:h-full flex items-center justify-center text-xs" style={{ color: 'var(--ink-3)', background: 'var(--bg)' }}>
         Loading LVN Drive...
       </div>
     );
@@ -1078,7 +1078,7 @@ function AuthenticatedApp() {
   }
 
   return (
-    <div className="h-full overflow-hidden flex flex-col" style={{ background: 'var(--bg)' }}>
+    <div className="min-h-[100svh] md:h-full md:overflow-hidden flex flex-col" style={{ background: 'var(--bg)' }}>
       <input
         ref={fileInputRef}
         type="file"
@@ -1218,7 +1218,7 @@ function AuthenticatedApp() {
 
             <main
               ref={mainScrollRef}
-              className="flex-1 min-w-0 overflow-y-auto mobile-no-scrollbar px-2.5 sm:px-5 canvas-scroll-pad pb-safe-dock md:pb-6"
+              className="flex-1 min-w-0 md:overflow-y-auto mobile-no-scrollbar px-2.5 sm:px-5 canvas-scroll-pad pb-safe-dock md:pb-6"
               onClick={() => {
                 if (!selectMode && selectedIds.size > 0) clearSelection();
               }}

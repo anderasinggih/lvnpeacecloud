@@ -95,7 +95,7 @@ export function SetupScreen({ onComplete }: SetupScreenProps) {
 
   if (phrase) {
     return (
-      <div className="h-full overflow-y-auto flex items-center justify-center p-4 pt-safe-sidebar pb-safe" style={{ background: 'var(--bg)' }}>
+      <div className="min-h-[100svh] md:h-full md:overflow-y-auto flex items-center justify-center p-4 pt-safe-sidebar pb-safe" style={{ background: 'var(--bg)' }}>
         <div style={{ background: 'var(--card)' }} className="w-full max-w-md rounded-2xl b-all p-6 shadow-sm space-y-5">
           <div className="text-center space-y-1.5">
             <div
@@ -172,7 +172,7 @@ export function SetupScreen({ onComplete }: SetupScreenProps) {
   }
 
   return (
-    <div className="h-full overflow-y-auto flex items-center justify-center p-4 pt-safe-sidebar pb-safe" style={{ background: 'var(--bg)' }}>
+    <div className="min-h-[100svh] md:h-full md:overflow-y-auto flex items-center justify-center p-4 pt-safe-sidebar pb-safe" style={{ background: 'var(--bg)' }}>
       <div style={{ background: 'var(--card)' }} className="w-full max-w-sm rounded-2xl b-all p-6 shadow-sm space-y-5">
         <div className="text-center space-y-2">
           <div
@@ -268,7 +268,7 @@ export function UnlockScreen({ status, onUnlocked }: UnlockScreenProps) {
   }
 
   return (
-    <div className="h-full overflow-y-auto flex items-center justify-center p-4 pt-safe-sidebar pb-safe" style={{ background: 'var(--bg)' }}>
+    <div className="min-h-[100svh] md:h-full md:overflow-y-auto flex items-center justify-center p-4 pt-safe-sidebar pb-safe" style={{ background: 'var(--bg)' }}>
       <div style={{ background: 'var(--card)' }} className="w-full max-w-sm rounded-2xl b-all p-6 shadow-sm space-y-5">
         <div className="text-center space-y-2">
           <div
