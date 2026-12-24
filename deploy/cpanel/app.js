@@ -9,8 +9,13 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 
-const BIN_PATH = path.join(__dirname, 'lvn-drive-linux-amd64');
-const LOG_PATH = path.join(__dirname, 'lvn-drive.log');
+const ROOT_DIR = fs.existsSync(path.join(__dirname, 'lvn-drive-linux-amd64'))
+  ? __dirname
+  : path.resolve(__dirname, '../..');
+const BIN_PATH = fs.existsSync(path.join(ROOT_DIR, 'bin', 'lvn-drive-linux-amd64'))
+  ? path.join(ROOT_DIR, 'bin', 'lvn-drive-linux-amd64')
+  : path.join(ROOT_DIR, 'lvn-drive-linux-amd64');
+const LOG_PATH = path.join(ROOT_DIR, 'lvn-drive.log');
 
 let goPort = null;
 let goChild = null;
@@ -86,7 +91,7 @@ async function ensureBackendRunning() {
 
     const outFd = fs.openSync(LOG_PATH, 'a');
     const child = spawn(BIN_PATH, [], {
-      cwd: __dirname,
+      cwd: ROOT_DIR,
       env: {
         ...process.env,
         BIND_HOST: '127.0.0.1',

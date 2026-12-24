@@ -2,6 +2,7 @@
 .env.local
 data/
 bin/
+tmp/
 backend/data/
 backend/internal/web/dist/
 frontend/node_modules/
