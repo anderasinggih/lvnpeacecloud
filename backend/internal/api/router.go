@@ -13,6 +13,7 @@ import (
 	"lvnpeace/backend/internal/config"
 	"lvnpeace/backend/internal/db"
 	"lvnpeace/backend/internal/gdrive"
+	"lvnpeace/backend/internal/preview"
 	"lvnpeace/backend/internal/realtime"
 	"lvnpeace/backend/internal/storage"
 	"lvnpeace/backend/internal/web"
@@ -25,6 +26,7 @@ type Server struct {
 	oauth       *gdrive.OAuthManager
 	provider    storage.Provider
 	archive     *archive.Service
+	preview     *preview.Service
 	broker      *realtime.Broker
 	authLimiter *ipRateLimiter
 }
@@ -36,6 +38,7 @@ func NewServer(
 	oauthMgr *gdrive.OAuthManager,
 	provider storage.Provider,
 	archiveSvc *archive.Service,
+	previewSvc *preview.Service,
 	broker *realtime.Broker,
 ) *Server {
 	return &Server{
@@ -45,6 +48,7 @@ func NewServer(
 		oauth:       oauthMgr,
 		provider:    provider,
 		archive:     archiveSvc,
+		preview:     previewSvc,
 		broker:      broker,
 		authLimiter: newIPRateLimiter(10, time.Minute),
 	}
@@ -93,6 +97,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/files/{id}/thumbnail", s.requireAuth(s.handleThumbnail))
 	mux.HandleFunc("GET /api/files/{id}/stream", s.requireAuth(s.handleStreamFile))
 	mux.HandleFunc("GET /api/files/{id}/download", s.requireAuth(s.handleDownloadFile))
+	mux.HandleFunc("GET /api/files/{id}/preview", s.requireAuth(s.handleDocumentPreview))
 	mux.HandleFunc("GET /api/search", s.requireAuth(s.handleSearchFiles))
 	mux.HandleFunc("POST /api/folders", s.requireAuth(s.handleCreateFolder))
 	mux.HandleFunc("PUT /api/folders/{id}/protect", s.requireAuth(s.handleSetFolderProtected))
@@ -104,9 +109,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/uploads/{uploadId}/chunk", s.requireAuth(s.handleUploadChunk))
 	mux.HandleFunc("DELETE /api/uploads/{uploadId}", s.requireAuth(s.handleUploadCancel))
 
-	// Cloud Archive Compress (.zip) & Extract (.zip, .tar.gz, .tgz, .tar)
+	// Cloud Archive Compress (.zip), Extract & Inspect (.zip, .tar.gz, .tgz, .tar)
 	mux.HandleFunc("POST /api/archive/compress", s.requireAuth(s.handleCompress))
 	mux.HandleFunc("POST /api/archive/extract", s.requireAuth(s.handleExtract))
+	mux.HandleFunc("GET /api/archive/{id}/inspect", s.requireAuth(s.handleInspectArchive))
 
 	// Local Custom Tags
 	mux.HandleFunc("GET /api/tags", s.requireAuth(s.handleListTags))

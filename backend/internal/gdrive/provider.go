@@ -166,17 +166,41 @@ func (p *Provider) DeleteFile(ctx context.Context, accountID int64, fileID strin
 	return nil
 }
 
+func isGoogleWorkspaceExportable(mimeType string) bool {
+	switch mimeType {
+	case "application/vnd.google-apps.document",
+		"application/vnd.google-apps.spreadsheet",
+		"application/vnd.google-apps.presentation",
+		"application/vnd.google-apps.drawing":
+		return true
+	default:
+		return false
+	}
+}
+
 func (p *Provider) StreamFile(ctx context.Context, accountID int64, fileID, rangeHeader string) (*storage.StreamResponse, error) {
 	client, err := p.oauth.HTTPClientForAccount(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
-	endpoint := fmt.Sprintf("https://www.googleapis.com/drive/v3/files/%s?alt=media", fileID)
+
+	isWorkspace := false
+	if rec, err := p.db.GetFile(ctx, accountID, fileID); err == nil && isGoogleWorkspaceExportable(rec.MimeType) {
+		isWorkspace = true
+	}
+
+	var endpoint string
+	if isWorkspace {
+		endpoint = fmt.Sprintf("https://www.googleapis.com/drive/v3/files/%s/export?mimeType=application/pdf", fileID)
+	} else {
+		endpoint = fmt.Sprintf("https://www.googleapis.com/drive/v3/files/%s?alt=media", fileID)
+	}
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
 	}
-	if rangeHeader != "" {
+	if rangeHeader != "" && !isWorkspace {
 		req.Header.Set("Range", rangeHeader)
 	}
 	resp, err := client.Do(req)
@@ -187,10 +211,14 @@ func (p *Provider) StreamFile(ctx context.Context, accountID int64, fileID, rang
 		defer resp.Body.Close()
 		return nil, fmt.Errorf("drive stream error: status %d", resp.StatusCode)
 	}
+	ct := resp.Header.Get("Content-Type")
+	if isWorkspace && ct == "" {
+		ct = "application/pdf"
+	}
 	return &storage.StreamResponse{
 		Body:          resp.Body,
 		StatusCode:    resp.StatusCode,
-		ContentType:   resp.Header.Get("Content-Type"),
+		ContentType:   ct,
 		ContentLength: resp.Header.Get("Content-Length"),
 		ContentRange:  resp.Header.Get("Content-Range"),
 		AcceptRanges:  resp.Header.Get("Accept-Ranges"),

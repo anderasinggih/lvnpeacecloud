@@ -1,21 +1,64 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Copy, Download, X } from 'lucide-react';
+import {
+  Archive,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Download,
+  ExternalLink,
+  File as FileGlyph,
+  Music,
+  PackageOpen,
+  X,
+} from 'lucide-react';
 import { api } from '../../lib/api';
-import { formatBytes, formatDate, getExt } from '../../lib/format';
-import type { FileRecord } from '../../lib/types';
-import { FileIcon } from '../../ui/FileIcon';
+import { formatBytes, formatDate, getExt, isExtractableArchive } from '../../lib/format';
+import type { ArchiveInspectResult, DocumentPreview, FileRecord } from '../../lib/types';
+import { FileIcon, MacFolderIcon } from '../../ui/FileIcon';
 
 interface MediaPreviewModalProps {
   accountId: number;
   file: FileRecord | null;
   onClose: () => void;
   onStep: (dir: -1 | 1) => void;
+  onExtract?: (f: FileRecord) => void;
   onToast: (msg: string) => void;
 }
 
-export function MediaPreviewModal({ accountId, file, onClose, onStep, onToast }: MediaPreviewModalProps) {
+const GOOGLE_PDF_MIMES = new Set([
+  'application/vnd.google-apps.document',
+  'application/vnd.google-apps.spreadsheet',
+  'application/vnd.google-apps.presentation',
+  'application/vnd.google-apps.drawing',
+]);
+
+function isAudioFile(f: FileRecord): boolean {
+  if (f.fileType === 'audio' || f.mimeType.startsWith('audio/')) return true;
+  return /\.(mp3|wav|m4a|ogg|flac|aac|opus)$/i.test(f.name);
+}
+
+function isOfficeDoc(f: FileRecord): boolean {
+  return /\.(docx|xlsx|pptx|csv)$/i.test(f.name) ||
+    f.mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+    f.mimeType === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
+    f.mimeType === 'application/vnd.openxmlformats-officedocument.presentationml.presentation' ||
+    f.mimeType === 'text/csv';
+}
+
+export function MediaPreviewModal({
+  accountId,
+  file,
+  onClose,
+  onStep,
+  onExtract,
+  onToast,
+}: MediaPreviewModalProps) {
   const [textContent, setTextContent] = useState<string | null>(null);
-  const [loadingText, setLoadingText] = useState(false);
+  const [docPreview, setDocPreview] = useState<DocumentPreview | null>(null);
+  const [activeSheet, setActiveSheet] = useState(0);
+  const [archiveInfo, setArchiveInfo] = useState<ArchiveInspectResult | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadErr, setLoadErr] = useState('');
   const swipeX = useRef(0);
 
   useEffect(() => {
@@ -31,20 +74,69 @@ export function MediaPreviewModal({ accountId, file, onClose, onStep, onToast }:
 
   useEffect(() => {
     setTextContent(null);
-    if (!file || file.fileType !== 'code' || file.size > 2 * 1024 * 1024) return;
+    setDocPreview(null);
+    setActiveSheet(0);
+    setArchiveInfo(null);
+    setLoadErr('');
+    setLoading(false);
+    if (!file) return;
+
     let active = true;
-    setLoadingText(true);
-    fetch(api.streamUrl(accountId, file.id), { credentials: 'include' })
-      .then((r) => r.text())
-      .then((txt) => {
-        if (active) setTextContent(txt);
-      })
-      .catch(() => {
-        if (active) setTextContent('Failed to load file preview.');
-      })
-      .finally(() => {
-        if (active) setLoadingText(false);
-      });
+
+    if (isOfficeDoc(file)) {
+      setLoading(true);
+      api
+        .previewDocument(accountId, file.id)
+        .then((res) => {
+          if (active) setDocPreview(res);
+        })
+        .catch((err) => {
+          if (active) setLoadErr(err instanceof Error ? err.message : 'Unable to preview document.');
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+      return () => {
+        active = false;
+      };
+    }
+
+    if (isExtractableArchive(file.name)) {
+      setLoading(true);
+      api
+        .inspectArchive(accountId, file.id)
+        .then((res) => {
+          if (active) setArchiveInfo(res);
+        })
+        .catch((err) => {
+          if (active) setLoadErr(err instanceof Error ? err.message : 'Unable to inspect archive.');
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+      return () => {
+        active = false;
+      };
+    }
+
+    if (file.fileType === 'code' && file.size <= 2 * 1024 * 1024) {
+      setLoading(true);
+      fetch(api.streamUrl(accountId, file.id), { credentials: 'include' })
+        .then((r) => r.text())
+        .then((txt) => {
+          if (active) setTextContent(txt);
+        })
+        .catch(() => {
+          if (active) setLoadErr('Failed to load file preview.');
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+      return () => {
+        active = false;
+      };
+    }
+
     return () => {
       active = false;
     };
@@ -54,6 +146,10 @@ export function MediaPreviewModal({ accountId, file, onClose, onStep, onToast }:
 
   const streamUrl = api.streamUrl(accountId, file.id);
   const dlUrl = api.downloadUrl(accountId, file.id);
+  const isAudio = isAudioFile(file);
+  const isPdfOrGoogleDoc = file.fileType === 'pdf' || GOOGLE_PDF_MIMES.has(file.mimeType);
+  const isOffice = isOfficeDoc(file);
+  const isArchive = isExtractableArchive(file.name);
 
   return (
     <div className="fixed inset-0 z-50 bg-black/92 flex flex-col">
@@ -61,7 +157,7 @@ export function MediaPreviewModal({ accountId, file, onClose, onStep, onToast }:
       <div className="flex items-center justify-between px-3 sm:px-4 pb-3 pt-safe-lightbox text-white bg-black/40 border-b border-white/10">
         <div className="min-w-0 flex items-center gap-2.5">
           <span className="text-sm font-medium truncate">{file.name}</span>
-          <span className="mono text-xs text-white/55 hidden sm:inline">
+          <span className="mono text-xs text-white/55 hidden sm:inline shrink-0">
             {formatBytes(file.size)} · {formatDate(file.modifiedTime)}
           </span>
         </div>
@@ -82,6 +178,28 @@ export function MediaPreviewModal({ accountId, file, onClose, onStep, onToast }:
           >
             <ChevronRight size={16} />
           </button>
+          {isArchive && onExtract && (
+            <button
+              type="button"
+              onClick={() => onExtract(file)}
+              className="h-8 px-3 rounded-full text-xs font-medium bg-blue-600 text-white inline-flex items-center gap-1.5 hover:brightness-110 cursor-pointer"
+            >
+              <PackageOpen size={13} />
+              <span className="hidden sm:inline">Extract Here</span>
+            </button>
+          )}
+          {file.webViewLink && (isOffice || GOOGLE_PDF_MIMES.has(file.mimeType)) && (
+            <a
+              href={file.webViewLink}
+              target="_blank"
+              rel="noreferrer"
+              title="Open in Google Drive"
+              className="h-8 px-3 rounded-full text-xs font-medium bg-white/10 text-white inline-flex items-center gap-1.5 hover:bg-white/20"
+            >
+              <ExternalLink size={13} />
+              <span className="hidden md:inline">Google Drive</span>
+            </a>
+          )}
           <a
             href={dlUrl}
             className="h-8 px-3 rounded-full text-xs font-medium bg-white text-black inline-flex items-center gap-1.5 hover:opacity-90"
@@ -102,13 +220,13 @@ export function MediaPreviewModal({ accountId, file, onClose, onStep, onToast }:
 
       {/* Swipeable Stage */}
       <div
-        className="flex-1 flex items-center justify-center p-3 sm:p-8 overflow-auto"
+        className="flex-1 flex items-center justify-center p-3 sm:p-6 overflow-auto"
         onTouchStart={(e) => {
           swipeX.current = e.changedTouches[0].screenX;
         }}
         onTouchEnd={(e) => {
           const diff = e.changedTouches[0].screenX - swipeX.current;
-          if (Math.abs(diff) > 50) onStep(diff < 0 ? 1 : -1);
+          if (Math.abs(diff) > 60 && !isOffice && !isArchive) onStep(diff < 0 ? 1 : -1);
         }}
       >
         {file.fileType === 'image' ? (
@@ -126,12 +244,251 @@ export function MediaPreviewModal({ accountId, file, onClose, onStep, onToast }:
             playsInline
             className="max-h-[82dvh] max-w-full rounded-xl shadow-2xl bg-black"
           />
-        ) : file.fileType === 'pdf' ? (
+        ) : isAudio ? (
+          <div className="bg-zinc-900/95 border border-white/10 rounded-2xl p-6 sm:p-8 text-center text-white space-y-5 max-w-md w-full shadow-2xl">
+            <div className="w-20 h-20 mx-auto rounded-2xl bg-blue-500/15 border border-blue-400/25 text-blue-400 flex items-center justify-center">
+              <Music size={34} />
+            </div>
+            <div className="space-y-1 min-w-0">
+              <div className="font-semibold text-sm break-words">{file.name}</div>
+              <div className="text-xs text-zinc-400 mono">
+                {getExt(file.name)} · {formatBytes(file.size)}
+              </div>
+            </div>
+            <audio key={file.id} src={streamUrl} controls autoPlay className="w-full" />
+          </div>
+        ) : isPdfOrGoogleDoc ? (
           <iframe
             title={file.name}
             src={streamUrl}
             className="w-full max-w-4xl h-[82dvh] rounded-xl bg-white shadow-2xl border-0"
           />
+        ) : isOffice ? (
+          <div className="w-full max-w-4xl h-[82dvh] rounded-2xl overflow-hidden bg-zinc-950 border border-white/12 shadow-2xl flex flex-col text-zinc-100">
+            {loading ? (
+              <div className="flex-1 flex items-center justify-center text-xs text-zinc-400">
+                Rendering document preview...
+              </div>
+            ) : loadErr || !docPreview ? (
+              <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-3">
+                <FileIcon fileType={file.fileType} size={36} />
+                <div className="text-xs text-zinc-400 max-w-sm">{loadErr || 'Preview unavailable.'}</div>
+                <a
+                  href={dlUrl}
+                  className="px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-medium hover:brightness-110"
+                >
+                  Download File
+                </a>
+              </div>
+            ) : docPreview.kind === 'docx' ? (
+              <div className="flex-1 overflow-y-auto p-6 sm:p-10 bg-white text-zinc-900 select-text">
+                <div className="max-w-2xl mx-auto space-y-4">
+                  {(docPreview.blocks || []).length === 0 ? (
+                    <div className="text-xs text-zinc-500 text-center py-12">Document has no text content.</div>
+                  ) : (
+                    (docPreview.blocks || []).map((blk, i) =>
+                      blk.type === 'heading' ? (
+                        <h2 key={i} className="text-lg font-semibold tracking-tight text-zinc-950 pt-2">
+                          {blk.text}
+                        </h2>
+                      ) : blk.type === 'table' && blk.rows ? (
+                        <div key={i} className="overflow-x-auto rounded-lg border border-zinc-200 my-2">
+                          <table className="w-full text-xs border-collapse text-left">
+                            <tbody>
+                              {blk.rows.map((row, ri) => (
+                                <tr key={ri} className={ri === 0 ? 'bg-zinc-100 font-medium' : 'border-t border-zinc-200'}>
+                                  {row.map((cell, ci) => (
+                                    <td key={ci} className="px-3 py-2 border-r last:border-r-0 border-zinc-200 whitespace-pre-wrap">
+                                      {cell}
+                                    </td>
+                                  ))}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <p key={i} className="text-sm leading-relaxed text-zinc-800 whitespace-pre-wrap">
+                          {blk.text}
+                        </p>
+                      )
+                    )
+                  )}
+                </div>
+              </div>
+            ) : docPreview.kind === 'xlsx' || docPreview.kind === 'csv' ? (
+              (() => {
+                const sheets = docPreview.sheets || [];
+                const sheet = sheets[activeSheet] || sheets[0];
+                const rows = sheet?.rows || [];
+                return (
+                  <div className="flex-1 flex flex-col min-h-0">
+                    {sheets.length > 1 && (
+                      <div className="flex items-center gap-1 px-3 py-2 border-b border-white/10 bg-zinc-900 overflow-x-auto no-scrollbar shrink-0">
+                        {sheets.map((sh, idx) => (
+                          <button
+                            key={`${sh.name}-${idx}`}
+                            type="button"
+                            onClick={() => setActiveSheet(idx)}
+                            className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                              idx === activeSheet
+                                ? 'bg-blue-600 text-white'
+                                : 'text-zinc-400 hover:text-white hover:bg-white/10'
+                            }`}
+                          >
+                            {sh.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <div className="flex-1 overflow-auto select-text">
+                      {rows.length === 0 ? (
+                        <div className="text-xs text-zinc-400 text-center py-12">Empty sheet</div>
+                      ) : (
+                        <table className="w-full text-xs border-collapse text-left">
+                          <thead className="sticky top-0 z-10 bg-zinc-900 text-zinc-200">
+                            <tr className="border-b border-white/15">
+                              <th className="py-2 px-2.5 mono text-[10px] text-zinc-500 w-10 text-right border-r border-white/10">
+                                #
+                              </th>
+                              {rows[0].map((cell, ci) => (
+                                <th
+                                  key={ci}
+                                  className="py-2 px-3 font-medium whitespace-nowrap border-r border-white/10 last:border-r-0"
+                                >
+                                  {cell || `Col ${ci + 1}`}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {rows.slice(1).map((row, ri) => (
+                              <tr key={ri} className="border-b border-white/8 hover:bg-white/[0.03]">
+                                <td className="py-1.5 px-2.5 mono text-[10px] text-zinc-500 text-right border-r border-white/10">
+                                  {ri + 2}
+                                </td>
+                                {row.map((cell, ci) => (
+                                  <td
+                                    key={ci}
+                                    className="py-1.5 px-3 text-zinc-200 whitespace-nowrap max-w-[280px] truncate border-r border-white/8 last:border-r-0"
+                                    title={cell}
+                                  >
+                                    {cell}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
+                    </div>
+                    {sheet?.truncated && (
+                      <div className="px-3 py-1.5 border-t border-white/10 bg-zinc-900 text-[11px] text-zinc-400 shrink-0">
+                        Showing first 500 rows. Download the file for complete data.
+                      </div>
+                    )}
+                  </div>
+                );
+              })()
+            ) : (
+              /* PPTX Slide Deck */
+              <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 bg-zinc-950 select-text">
+                {(docPreview.slides || []).length === 0 ? (
+                  <div className="text-xs text-zinc-400 text-center py-12">No slides found.</div>
+                ) : (
+                  (docPreview.slides || []).map((slide) => (
+                    <div
+                      key={slide.index}
+                      className="max-w-2xl mx-auto rounded-xl bg-zinc-900 border border-white/10 p-6 space-y-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-white/10 text-zinc-300">
+                          Slide {slide.index}
+                        </span>
+                      </div>
+                      <h3 className="text-base font-semibold text-white">{slide.title}</h3>
+                      {slide.lines && slide.lines.length > 0 && (
+                        <ul className="space-y-1.5 text-sm text-zinc-300 list-disc pl-5">
+                          {slide.lines.map((line, li) => (
+                            <li key={li}>{line}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+        ) : isArchive ? (
+          <div className="w-full max-w-3xl h-[80dvh] rounded-2xl overflow-hidden bg-zinc-950 border border-white/12 shadow-2xl flex flex-col text-zinc-100">
+            <div className="px-4 py-3 border-b border-white/10 bg-zinc-900/90 flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Archive size={16} className="text-blue-400 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold truncate">Archive Contents</div>
+                  {archiveInfo && (
+                    <div className="mono text-[11px] text-zinc-400">
+                      {archiveInfo.format.toUpperCase()} · {archiveInfo.totalFiles} files
+                      {archiveInfo.totalDirs > 0 ? ` · ${archiveInfo.totalDirs} folders` : ''} ·{' '}
+                      {formatBytes(archiveInfo.totalSize)} uncompressed
+                    </div>
+                  )}
+                </div>
+              </div>
+              {onExtract && (
+                <button
+                  type="button"
+                  onClick={() => onExtract(file)}
+                  className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium inline-flex items-center gap-1.5 hover:brightness-110 cursor-pointer shrink-0"
+                >
+                  <PackageOpen size={13} />
+                  <span>Extract</span>
+                </button>
+              )}
+            </div>
+
+            {loading ? (
+              <div className="flex-1 flex items-center justify-center text-xs text-zinc-400">
+                Reading archive table of contents...
+              </div>
+            ) : loadErr || !archiveInfo ? (
+              <div className="flex-1 flex items-center justify-center p-6 text-xs text-zinc-400 text-center">
+                {loadErr || 'Unable to read archive contents.'}
+              </div>
+            ) : (
+              <div className="flex-1 overflow-y-auto divide-y divide-white/8">
+                {archiveInfo.entries.length === 0 ? (
+                  <div className="text-xs text-zinc-400 text-center py-12">Archive is empty.</div>
+                ) : (
+                  archiveInfo.entries.map((entry, idx) => (
+                    <div
+                      key={`${entry.path}-${idx}`}
+                      className="px-4 py-2 flex items-center justify-between gap-3 text-xs hover:bg-white/[0.03]"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {entry.isDir ? (
+                          <MacFolderIcon size={16} />
+                        ) : (
+                          <FileGlyph size={14} className="text-zinc-400 shrink-0" />
+                        )}
+                        <span className="truncate font-mono text-[12px] text-zinc-200">{entry.path}</span>
+                      </div>
+                      <span className="mono text-[11px] text-zinc-400 shrink-0">
+                        {entry.isDir ? 'Folder' : formatBytes(entry.size)}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+
+            {archiveInfo?.truncated && (
+              <div className="px-4 py-2 border-t border-white/10 bg-zinc-900 text-[11px] text-zinc-400 shrink-0">
+                Showing first 500 entries of {archiveInfo.totalFiles + archiveInfo.totalDirs} total items.
+              </div>
+            )}
+          </div>
         ) : file.fileType === 'code' ? (
           <div className="max-w-3xl w-full rounded-xl overflow-hidden bg-zinc-950 border border-white/15 shadow-2xl">
             <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/10 text-xs text-zinc-400 mono">
@@ -151,14 +508,22 @@ export function MediaPreviewModal({ accountId, file, onClose, onStep, onToast }:
               )}
             </div>
             <pre className="p-4 sm:p-5 text-xs sm:text-sm mono text-zinc-100 overflow-x-auto max-h-[72dvh] leading-relaxed m-0">
-              {loadingText ? 'Loading preview...' : textContent || 'File too large for inline text preview.'}
+              {loading ? 'Loading preview...' : loadErr || textContent || 'File too large for inline text preview.'}
             </pre>
           </div>
         ) : (
-          <div className="bg-zinc-900 border border-white/10 rounded-xl p-8 text-center text-white space-y-3 max-w-sm w-full">
-            <div className="flex justify-center">
-              <FileIcon fileType={file.fileType} size={42} />
-            </div>
+          <div className="bg-zinc-900 border border-white/10 rounded-xl p-8 text-center text-white space-y-4 max-w-sm w-full">
+            {file.thumbnailLink ? (
+              <img
+                src={api.thumbnailUrl(accountId, file.id)}
+                alt={file.name}
+                className="max-h-56 mx-auto rounded-lg object-contain bg-black/40"
+              />
+            ) : (
+              <div className="flex justify-center">
+                <FileIcon fileType={file.fileType} size={42} />
+              </div>
+            )}
             <div className="font-medium break-words">{file.name}</div>
             <div className="text-xs text-zinc-400 mono">
               {getExt(file.name)} · {formatBytes(file.size)}

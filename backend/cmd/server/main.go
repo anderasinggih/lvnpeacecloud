@@ -15,6 +15,7 @@ import (
 	"lvnpeace/backend/internal/config"
 	"lvnpeace/backend/internal/db"
 	"lvnpeace/backend/internal/gdrive"
+	"lvnpeace/backend/internal/preview"
 	"lvnpeace/backend/internal/realtime"
 )
 
@@ -39,13 +40,14 @@ func main() {
 	oauthMgr := gdrive.NewOAuthManager(cfg, database)
 	driveProvider := gdrive.NewProvider(cfg, database, oauthMgr, broker)
 	archiveSvc := archive.NewService(database, driveProvider, broker)
+	previewSvc := preview.NewService(database, driveProvider)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	driveProvider.StartScheduler(ctx)
 
-	srv := api.NewServer(cfg, database, authSvc, oauthMgr, driveProvider, archiveSvc, broker)
+	srv := api.NewServer(cfg, database, authSvc, oauthMgr, driveProvider, archiveSvc, previewSvc, broker)
 	httpServer := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           srv.Handler(),

@@ -375,10 +375,16 @@ func (s *Server) streamFileDirect(w http.ResponseWriter, r *http.Request, accoun
 	} else {
 		w.Header().Set("Accept-Ranges", "bytes")
 	}
+	filename := meta.Name
+	if strings.HasPrefix(meta.MimeType, "application/vnd.google-apps.") &&
+		strings.EqualFold(ct, "application/pdf") &&
+		!strings.HasSuffix(strings.ToLower(filename), ".pdf") {
+		filename += ".pdf"
+	}
 	if asAttachment {
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename=%q`, meta.Name))
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename=%q`, filename))
 	} else {
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename=%q`, meta.Name))
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename=%q`, filename))
 	}
 	w.WriteHeader(stream.StatusCode)
 	_, _ = io.Copy(w, stream.Body)

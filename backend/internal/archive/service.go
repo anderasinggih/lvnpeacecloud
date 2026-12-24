@@ -12,7 +12,9 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
+	"time"
 
 	"lvnpeace/backend/internal/db"
 	"lvnpeace/backend/internal/model"
@@ -20,7 +22,29 @@ import (
 	"lvnpeace/backend/internal/storage"
 )
 
-const uploadChunkSize = 4 * 1024 * 1024 // 4 MiB chunks for resumable upload
+const (
+	uploadChunkSize = 4 * 1024 * 1024   // 4 MiB chunks for resumable upload
+	maxInspectBytes = 150 * 1024 * 1024 // 150 MiB cap for archive inspection
+	maxInspectItems = 500
+)
+
+type ArchiveEntry struct {
+	Path           string     `json:"path"`
+	IsDir          bool       `json:"isDir"`
+	Size           int64      `json:"size"`
+	CompressedSize int64      `json:"compressedSize,omitempty"`
+	ModifiedTime   *time.Time `json:"modifiedTime,omitempty"`
+}
+
+type InspectResult struct {
+	FileName   string         `json:"fileName"`
+	Format     string         `json:"format"` // zip | tar.gz | tar
+	TotalFiles int            `json:"totalFiles"`
+	TotalDirs  int            `json:"totalDirs"`
+	TotalSize  int64          `json:"totalSize"`
+	Truncated  bool           `json:"truncated,omitempty"`
+	Entries    []ArchiveEntry `json:"entries"`
+}
 
 type CompressRequest struct {
 	FileIDs     []string `json:"fileIds"`
@@ -485,4 +509,173 @@ func (s *Service) uploadLocalFile(ctx context.Context, accountID int64, parentID
 		}
 	}
 	return nil, errors.New("upload ended without completion record")
+}
+
+// Inspect reads the contents table of a .zip, .tar.gz, .tgz, or .tar archive without extracting it.
+func (s *Service) Inspect(ctx context.Context, accountID int64, fileID string) (*InspectResult, error) {
+	meta, err := s.db.GetFile(ctx, accountID, fileID)
+	if err != nil {
+		return nil, err
+	}
+	if !IsExtractable(meta.Name) {
+		return nil, fmt.Errorf("unsupported archive format: %s", meta.Name)
+	}
+	if meta.Size > maxInspectBytes {
+		return nil, fmt.Errorf("archive exceeds %d MB inspection limit", maxInspectBytes>>20)
+	}
+
+	tmp, err := os.CreateTemp("", "lvn-inspect-*")
+	if err != nil {
+		return nil, err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+
+	stream, err := s.provider.StreamFile(ctx, accountID, fileID, "")
+	if err != nil {
+		_ = tmp.Close()
+		return nil, err
+	}
+	if _, err := io.Copy(tmp, io.LimitReader(stream.Body, maxInspectBytes+1)); err != nil {
+		_ = stream.Body.Close()
+		_ = tmp.Close()
+		return nil, err
+	}
+	_ = stream.Body.Close()
+	if err := tmp.Close(); err != nil {
+		return nil, err
+	}
+
+	lower := strings.ToLower(meta.Name)
+	switch {
+	case strings.HasSuffix(lower, ".zip"):
+		return inspectZipFile(meta.Name, tmpPath)
+	case strings.HasSuffix(lower, ".tar.gz"), strings.HasSuffix(lower, ".tgz"):
+		return inspectTarFile(meta.Name, tmpPath, true)
+	case strings.HasSuffix(lower, ".tar"):
+		return inspectTarFile(meta.Name, tmpPath, false)
+	default:
+		return nil, fmt.Errorf("unsupported archive format: %s", meta.Name)
+	}
+}
+
+func inspectZipFile(fileName, zipPath string) (*InspectResult, error) {
+	zr, err := zip.OpenReader(zipPath)
+	if err != nil {
+		return nil, err
+	}
+	defer zr.Close()
+
+	res := &InspectResult{
+		FileName: fileName,
+		Format:   "zip",
+		Entries:  make([]ArchiveEntry, 0, min(len(zr.File), maxInspectItems)),
+	}
+	for _, f := range zr.File {
+		clean, ok := CleanArchivePath(f.Name)
+		if !ok {
+			continue
+		}
+		isDir := f.FileInfo().IsDir() || strings.HasSuffix(f.Name, "/")
+		if isDir {
+			res.TotalDirs++
+		} else {
+			res.TotalFiles++
+			res.TotalSize += int64(f.UncompressedSize64)
+		}
+		if len(res.Entries) >= maxInspectItems {
+			res.Truncated = true
+			continue
+		}
+		mod := f.Modified.UTC()
+		var modPtr *time.Time
+		if !mod.IsZero() {
+			modPtr = &mod
+		}
+		res.Entries = append(res.Entries, ArchiveEntry{
+			Path:           clean,
+			IsDir:          isDir,
+			Size:           int64(f.UncompressedSize64),
+			CompressedSize: int64(f.CompressedSize64),
+			ModifiedTime:   modPtr,
+		})
+	}
+	sortArchiveEntries(res.Entries)
+	return res, nil
+}
+
+func inspectTarFile(fileName, tarPath string, gzipped bool) (*InspectResult, error) {
+	f, err := os.Open(tarPath)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	var reader io.Reader = f
+	format := "tar"
+	if gzipped {
+		gz, err := gzip.NewReader(f)
+		if err != nil {
+			return nil, err
+		}
+		defer gz.Close()
+		reader = gz
+		format = "tar.gz"
+	}
+
+	tr := tar.NewReader(reader)
+	res := &InspectResult{
+		FileName: fileName,
+		Format:   format,
+		Entries:  make([]ArchiveEntry, 0, 64),
+	}
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		if hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeDir {
+			continue
+		}
+		clean, ok := CleanArchivePath(hdr.Name)
+		if !ok {
+			continue
+		}
+		isDir := hdr.Typeflag == tar.TypeDir
+		if isDir {
+			res.TotalDirs++
+		} else {
+			res.TotalFiles++
+			res.TotalSize += hdr.Size
+		}
+		if len(res.Entries) >= maxInspectItems {
+			res.Truncated = true
+			continue
+		}
+		mod := hdr.ModTime.UTC()
+		var modPtr *time.Time
+		if !mod.IsZero() {
+			modPtr = &mod
+		}
+		res.Entries = append(res.Entries, ArchiveEntry{
+			Path:         clean,
+			IsDir:        isDir,
+			Size:         hdr.Size,
+			ModifiedTime: modPtr,
+		})
+	}
+	sortArchiveEntries(res.Entries)
+	return res, nil
+}
+
+func sortArchiveEntries(entries []ArchiveEntry) {
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].IsDir != entries[j].IsDir {
+			return entries[i].IsDir
+		}
+		return strings.ToLower(entries[i].Path) < strings.ToLower(entries[j].Path)
+	})
 }

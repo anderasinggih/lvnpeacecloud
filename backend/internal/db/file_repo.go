@@ -61,6 +61,11 @@ func ClassifyFileType(mimeType, name string) string {
 	if strings.HasPrefix(m, "video/") {
 		return "video"
 	}
+	if strings.HasPrefix(m, "audio/") ||
+		ext == ".mp3" || ext == ".wav" || ext == ".m4a" || ext == ".ogg" ||
+		ext == ".flac" || ext == ".aac" || ext == ".opus" {
+		return "audio"
+	}
 	if m == "application/pdf" || ext == ".pdf" {
 		return "pdf"
 	}

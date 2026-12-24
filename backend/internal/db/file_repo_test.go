@@ -11,6 +11,8 @@ func TestClassifyFileType(t *testing.T) {
 		{"application/vnd.google-apps.folder", "Projects", "folder"},
 		{"image/jpeg", "sunset.jpg", "image"},
 		{"video/mp4", "drone.mp4", "video"},
+		{"audio/mpeg", "podcast.mp3", "audio"},
+		{"application/octet-stream", "voice.flac", "audio"},
 		{"application/pdf", "invoice.pdf", "pdf"},
 		{"text/plain", "syncer.go", "code"},
 		{"application/octet-stream", "schema.sql", "code"},

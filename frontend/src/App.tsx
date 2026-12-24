@@ -30,6 +30,7 @@ const TYPE_CHIPS: Array<[FileTypeFilter, string]> = [
   ['all', 'All'],
   ['image', 'Photos'],
   ['video', 'Videos'],
+  ['audio', 'Audio'],
   ['pdf', 'PDF'],
   ['code', 'Code'],
   ['doc', 'Docs'],
@@ -1124,6 +1125,10 @@ function AuthenticatedApp() {
             file={previewFile}
             onClose={() => setPreviewFile(null)}
             onStep={handleStepPreview}
+            onExtract={(f) => {
+              setPreviewFile(null);
+              void handleExtractArchive(f);
+            }}
             onToast={showToast}
           />
           <NewFolderModal

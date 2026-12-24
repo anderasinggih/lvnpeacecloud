@@ -6,6 +6,7 @@ import {
   FileText,
   Film,
   Image as ImageIcon,
+  Music,
 } from 'lucide-react';
 import { useId } from 'react';
 
@@ -108,6 +109,8 @@ export function FileIcon({ fileType, size = 18, locked = false }: FileIconProps)
       return <ImageIcon size={size} className="shrink-0" style={{ color: 'var(--warning)' }} />;
     case 'video':
       return <Film size={size} className="shrink-0" style={{ color: 'var(--success)' }} />;
+    case 'audio':
+      return <Music size={size} className="shrink-0" style={{ color: 'var(--primary)' }} />;
     case 'pdf':
       return <FileText size={size} className="shrink-0" style={{ color: 'var(--error)' }} />;
     case 'doc':

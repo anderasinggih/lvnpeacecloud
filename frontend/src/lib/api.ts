@@ -1,7 +1,9 @@
 import type {
   Account,
+  ArchiveInspectResult,
   AuthStatus,
   Breadcrumb,
+  DocumentPreview,
   FileRecord,
   FolderCounts,
   PasskeyRecord,
@@ -188,6 +190,10 @@ export const api = {
     `/api/files/${encodeURIComponent(fileId)}/stream?accountId=${accountId}`,
   downloadUrl: (accountId: number, fileId: string) =>
     `/api/files/${encodeURIComponent(fileId)}/download?accountId=${accountId}`,
+  previewDocument: (accountId: number, fileId: string) =>
+    request<DocumentPreview>(`/api/files/${encodeURIComponent(fileId)}/preview`, {
+      headers: withAccount(accountId),
+    }),
 
   // 4MB Chunked Resumable Upload
   uploadFileChunked: async (
@@ -249,6 +255,10 @@ export const api = {
       method: 'POST',
       headers: withAccount(accountId),
       body: JSON.stringify({ fileId, destinationParentId, createSubfolder: true }),
+    }),
+  inspectArchive: (accountId: number, fileId: string) =>
+    request<ArchiveInspectResult>(`/api/archive/${encodeURIComponent(fileId)}/inspect`, {
+      headers: withAccount(accountId),
     }),
 
   // Tags

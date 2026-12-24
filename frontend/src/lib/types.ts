@@ -1,7 +1,7 @@
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type ViewMode = 'grid' | 'list';
 export type Section = 'drive' | 'recent' | 'starred' | 'shares' | 'trash';
-export type FileTypeFilter = 'all' | 'image' | 'video' | 'pdf' | 'code' | 'doc' | 'archive';
+export type FileTypeFilter = 'all' | 'image' | 'video' | 'audio' | 'pdf' | 'code' | 'doc' | 'archive';
 
 export interface OwnerProfile {
   email: string;
@@ -114,4 +114,48 @@ export interface PublicShareMeta {
   unlocked: boolean;
   expiresAt?: string | null;
   downloadCount: number;
+}
+
+export interface DocBlock {
+  type: 'heading' | 'paragraph' | 'table';
+  text?: string;
+  rows?: string[][];
+}
+
+export interface SheetData {
+  name: string;
+  rows: string[][];
+  truncated?: boolean;
+}
+
+export interface SlideData {
+  index: number;
+  title: string;
+  lines: string[];
+}
+
+export interface DocumentPreview {
+  kind: 'docx' | 'xlsx' | 'csv' | 'pptx';
+  fileName: string;
+  blocks?: DocBlock[];
+  sheets?: SheetData[];
+  slides?: SlideData[];
+}
+
+export interface ArchiveEntry {
+  path: string;
+  isDir: boolean;
+  size: number;
+  compressedSize?: number;
+  modifiedTime?: string | null;
+}
+
+export interface ArchiveInspectResult {
+  fileName: string;
+  format: string;
+  totalFiles: number;
+  totalDirs: number;
+  totalSize: number;
+  truncated?: boolean;
+  entries: ArchiveEntry[];
 }
