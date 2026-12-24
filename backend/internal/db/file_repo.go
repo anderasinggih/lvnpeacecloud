@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 
 	"lvnpeace/backend/internal/model"
@@ -220,6 +221,25 @@ func (d *DB) ListFiles(ctx context.Context, p ListFilesParams) ([]model.FileReco
 	if err := d.AttachTags(ctx, p.AccountID, items); err != nil {
 		return nil, err
 	}
+	if err := d.AttachFolderSizes(ctx, p.AccountID, items, p.Section == "trash"); err != nil {
+		return nil, err
+	}
+	// When sorting by size, re-order folders using their computed recursive sizes (keeping folders grouped first)
+	if strings.EqualFold(p.SortBy, "size") {
+		desc := strings.EqualFold(p.SortDir, "desc")
+		sort.SliceStable(items, func(i, j int) bool {
+			if items[i].IsFolder != items[j].IsFolder {
+				return items[i].IsFolder
+			}
+			if !items[i].IsFolder {
+				return false
+			}
+			if desc {
+				return items[i].Size > items[j].Size
+			}
+			return items[i].Size < items[j].Size
+		})
+	}
 	return items, nil
 }
 
@@ -285,6 +305,9 @@ func (d *DB) SearchFiles(ctx context.Context, accountID int64, rawQuery, fileTyp
 	if err := d.AttachTags(ctx, accountID, items); err != nil {
 		return nil, mode, err
 	}
+	if err := d.AttachFolderSizes(ctx, accountID, items, false); err != nil {
+		return nil, mode, err
+	}
 	return items, mode, nil
 }
 
@@ -308,7 +331,94 @@ func (d *DB) GetFile(ctx context.Context, accountID int64, fileID string) (*mode
 	if err == nil {
 		f.Tags = tags
 	}
+	if f.IsFolder {
+		slice := []model.FileRecord{f}
+		if err := d.AttachFolderSizes(ctx, accountID, slice, f.Trashed); err == nil {
+			f.Size = slice[0].Size
+			f.ItemCount = slice[0].ItemCount
+		}
+	}
 	return &f, nil
+}
+
+// AttachFolderSizes computes exact recursive byte totals & descendant item counts for all folders in items in one CTE.
+func (d *DB) AttachFolderSizes(ctx context.Context, accountID int64, items []model.FileRecord, includeTrashed bool) error {
+	folderIDs := make([]string, 0)
+	for i := range items {
+		if items[i].IsFolder {
+			folderIDs = append(folderIDs, items[i].ID)
+		}
+	}
+	if len(folderIDs) == 0 {
+		return nil
+	}
+
+	placeholders := make([]string, len(folderIDs))
+	args := make([]any, 0, len(folderIDs)+2)
+	args = append(args, accountID)
+	for i, id := range folderIDs {
+		placeholders[i] = "?"
+		args = append(args, id)
+	}
+	args = append(args, accountID)
+
+	trashFilter := "AND f.trashed = 0"
+	if includeTrashed {
+		trashFilter = ""
+	}
+
+	query := fmt.Sprintf(`
+		WITH RECURSIVE tree AS (
+			SELECT id AS root_id, id, is_folder, size, 0 AS depth
+			FROM files
+			WHERE account_id = ? AND id IN (%s)
+			UNION ALL
+			SELECT t.root_id, f.id, f.is_folder, f.size, t.depth + 1
+			FROM files f
+			INNER JOIN tree t ON f.parent_id = t.id
+			WHERE f.account_id = ? AND f.owned_by_me = 1 %s AND t.depth < 32
+		)
+		SELECT root_id,
+		       COALESCE(SUM(CASE WHEN is_folder = 0 THEN size ELSE 0 END), 0) AS total_size,
+		       SUM(CASE WHEN id <> root_id THEN 1 ELSE 0 END) AS item_count
+		FROM tree
+		GROUP BY root_id
+	`, strings.Join(placeholders, ","), trashFilter)
+
+	rows, err := d.sql.QueryContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	type stat struct {
+		size  int64
+		count int
+	}
+	stats := make(map[string]stat, len(folderIDs))
+	for rows.Next() {
+		var (
+			rootID string
+			s      stat
+		)
+		if err := rows.Scan(&rootID, &s.size, &s.count); err != nil {
+			return err
+		}
+		stats[rootID] = s
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	for i := range items {
+		if items[i].IsFolder {
+			if s, ok := stats[items[i].ID]; ok {
+				items[i].Size = s.size
+				items[i].ItemCount = s.count
+			}
+		}
+	}
+	return nil
 }
 
 func (d *DB) GetBreadcrumbs(ctx context.Context, accountID int64, rootID, itemID string) ([]model.Breadcrumb, error) {

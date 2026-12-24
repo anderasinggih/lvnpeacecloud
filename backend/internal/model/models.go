@@ -54,6 +54,7 @@ type FileRecord struct {
 	ParentID      string     `json:"parentId"`
 	ParentName    string     `json:"parentName,omitempty"`
 	Size          int64      `json:"size"`
+	ItemCount     int        `json:"itemCount,omitempty"`
 	Starred       bool       `json:"starred"`
 	Trashed       bool       `json:"trashed"`
 	Shared        bool       `json:"shared"`

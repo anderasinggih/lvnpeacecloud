@@ -298,8 +298,16 @@ export function FileDetailContent({
         <div className="space-y-1.5 pt-3 b-t text-xs">
           <div className="flex justify-between">
             <span style={{ color: 'var(--ink-3)' }}>Size</span>
-            <span className="mono">{formatBytes(file.size)}</span>
+            <span className="mono">{file.isFolder && file.size === 0 ? 'Empty' : formatBytes(file.size)}</span>
           </div>
+          {file.isFolder && typeof file.itemCount === 'number' && (
+            <div className="flex justify-between">
+              <span style={{ color: 'var(--ink-3)' }}>Items</span>
+              <span className="mono">
+                {file.itemCount} {file.itemCount === 1 ? 'item' : 'items'}
+              </span>
+            </div>
+          )}
           <div className="flex justify-between">
             <span style={{ color: 'var(--ink-3)' }}>Modified</span>
             <span className="mono">{formatDate(file.modifiedTime)}</span>

@@ -355,7 +355,10 @@ export function FileBrowser({
                           )}
                         </div>
                         <div className="text-xs truncate sm:hidden mt-0.5 mono" style={{ color: 'var(--ink-3)' }}>
-                          {f.isFolder ? 'Folder' : formatBytes(f.size)} · {formatDate(f.modifiedTime)}
+                          {f.isFolder && f.size === 0 ? 'Empty' : formatBytes(f.size)}
+                          {f.isFolder && typeof f.itemCount === 'number' && f.itemCount > 0 ? ` · ${f.itemCount} items` : ''}
+                          {' · '}
+                          {formatDate(f.modifiedTime)}
                         </div>
                       </div>
                     </div>
@@ -364,7 +367,7 @@ export function FileBrowser({
                     {formatDate(f.modifiedTime)}
                   </td>
                   <td className="py-2.5 px-3 mono text-xs text-right hidden sm:table-cell whitespace-nowrap" style={{ color: 'var(--ink-2)' }}>
-                    {formatBytes(f.size)}
+                    {f.isFolder && f.size === 0 ? 'Empty' : formatBytes(f.size)}
                   </td>
                   <td className="py-2.5 px-3 text-right whitespace-nowrap">
                     <div className="inline-flex items-center gap-1">
@@ -553,7 +556,11 @@ export function FileBrowser({
                   </div>
 
                   <span
-                    title={f.name}
+                    title={
+                      f.size > 0
+                        ? `${f.name} · ${formatBytes(f.size)}${f.itemCount ? ` (${f.itemCount} items)` : ''}`
+                        : f.name
+                    }
                     style={
                       selected || isDrop
                         ? { background: 'var(--primary)', color: 'var(--primary-ink)' }

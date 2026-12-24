@@ -59,6 +59,7 @@ export interface FileRecord {
   parentId: string;
   parentName?: string;
   size: number;
+  itemCount?: number;
   starred: boolean;
   trashed: boolean;
   shared: boolean;
