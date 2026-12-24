@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { hapticMedium } from '../lib/haptics';
 
 interface UsePullToRefreshArgs {
   enabled: boolean;
@@ -19,6 +20,7 @@ export function usePullToRefresh({ enabled, containerRef, onRefresh }: UsePullTo
   const startX = useRef<number | null>(null);
   const pulling = useRef(false);
   const pullRef = useRef(0);
+  const snappedRef = useRef(false);
   const refreshingRef = useRef(false);
   const onRefreshRef = useRef(onRefresh);
   onRefreshRef.current = onRefresh;
@@ -35,6 +37,7 @@ export function usePullToRefresh({ enabled, containerRef, onRefresh }: UsePullTo
       startY.current = e.touches[0].clientY;
       startX.current = e.touches[0].clientX;
       pulling.current = false;
+      snappedRef.current = false;
     };
 
     const onMove = (e: TouchEvent) => {
@@ -61,8 +64,14 @@ export function usePullToRefresh({ enabled, containerRef, onRefresh }: UsePullTo
         return;
       }
 
-      // Rubber-band damping (Apple scroll physics feel)
+      // Rubber-band damping (Apple scroll physics feel + Taptic snap on threshold)
       const damped = Math.min(82, Math.round(dy * 0.48));
+      if (damped >= THRESHOLD && !snappedRef.current) {
+        snappedRef.current = true;
+        hapticMedium();
+      } else if (damped < THRESHOLD - 6) {
+        snappedRef.current = false;
+      }
       pullRef.current = damped;
       setPullPx(damped);
     };

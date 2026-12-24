@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Check, MoreVertical, Play, Star } from 'lucide-reac
 import { api } from '../../lib/api';
 import { getDraggedFileIds, isInternalDrag, LVN_DRAG_MIME } from '../../lib/folderUpload';
 import { formatBytes, formatDate, getExt } from '../../lib/format';
+import { hapticMedium, hapticTap } from '../../lib/haptics';
 import type { FileRecord, ViewMode } from '../../lib/types';
 import { FileIcon, MacFolderIcon } from '../../ui/FileIcon';
 import { MediaThumb } from '../../ui/MediaThumb';
@@ -103,6 +104,7 @@ export function FileBrowser({
       window.clearTimeout(longPressTimer.current);
       longPressTimer.current = window.setTimeout(() => {
         longPressTriggered.current = true;
+        hapticMedium();
         onSelect(f, null, true);
       }, 450);
     },
@@ -225,13 +227,15 @@ export function FileBrowser({
   if (files.length === 0) {
     return (
       <div
-        style={{ background: 'var(--card)', color: 'var(--ink-3)' }}
-        className="flex flex-col items-center justify-center py-16 text-center space-y-2 rounded-xl b-all"
+        style={{ color: 'var(--ink-3)' }}
+        className="flex flex-col items-center justify-center py-28 px-6 text-center space-y-1.5"
       >
-        <div className="text-sm font-medium" style={{ color: 'var(--ink)' }}>
-          Nothing here yet
+        <div className="text-[15px] font-semibold tracking-[-0.01em]" style={{ color: 'var(--ink-2)' }}>
+          No Items
         </div>
-        <div className="text-xs">Drag &amp; drop files or folders anywhere to upload, or try another filter.</div>
+        <div className="text-xs max-w-[260px] leading-relaxed">
+          Drop files or folders here, or tap + to upload.
+        </div>
       </div>
     );
   }
@@ -243,6 +247,7 @@ export function FileBrowser({
       return;
     }
     if (selectMode) {
+      hapticTap();
       onToggleSelect?.(f);
       return;
     }

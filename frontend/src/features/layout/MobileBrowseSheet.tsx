@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { formatBytes } from '../../lib/format';
+import { hapticTap } from '../../lib/haptics';
 import type { Account, FolderCounts, Section, Tag } from '../../lib/types';
 
 interface MobileBrowseSheetProps {
@@ -102,14 +103,14 @@ export function MobileBrowseSheet({
 
   return (
     <div
-      className="fixed inset-0 z-50 md:hidden flex items-end justify-center bg-black/45"
+      className="fixed inset-0 z-50 md:hidden flex items-end justify-center bg-black/45 ios-backdrop-in"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
         style={{ background: 'var(--bg)' }}
-        className="w-full rounded-t-[26px] b-t px-4 pt-2.5 pb-safe-sheet space-y-4 max-h-[85vh] overflow-y-auto shadow-2xl"
+        className="w-full rounded-t-[26px] b-t px-4 pt-2.5 pb-safe-sheet space-y-4 max-h-[85vh] overflow-y-auto shadow-2xl ios-sheet-up"
       >
         {/* iOS grabber */}
         <div className="w-10 h-1 rounded-full mx-auto" style={{ background: 'var(--border)' }} />
@@ -162,6 +163,7 @@ export function MobileBrowseSheet({
             <button
               type="button"
               onClick={() => {
+                hapticTap();
                 onClose();
                 onOpenSettings();
               }}
@@ -204,6 +206,7 @@ export function MobileBrowseSheet({
                   key={id}
                   type="button"
                   onClick={() => {
+                    hapticTap();
                     onSelectSection(id);
                     onClose();
                   }}

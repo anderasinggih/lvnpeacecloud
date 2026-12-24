@@ -29,13 +29,15 @@ export function SharesView({ shares, onRevoke, onToast }: SharesViewProps) {
   if (shares.length === 0) {
     return (
       <div
-        style={{ background: 'var(--card)', color: 'var(--ink-3)' }}
-        className="rounded-xl b-all p-12 text-center space-y-1.5"
+        style={{ color: 'var(--ink-3)' }}
+        className="py-28 px-6 text-center space-y-1.5"
       >
-        <div className="text-sm font-medium" style={{ color: 'var(--ink)' }}>
-          No shared links
+        <div className="text-[15px] font-semibold tracking-[-0.01em]" style={{ color: 'var(--ink-2)' }}>
+          No Shared Links
         </div>
-        <div className="text-xs">Share any file or folder to create a link.</div>
+        <div className="text-xs max-w-[260px] mx-auto leading-relaxed">
+          Share any file or folder to create a link.
+        </div>
       </div>
     );
   }

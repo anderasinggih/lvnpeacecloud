@@ -22,6 +22,7 @@ import { ApiError, api } from './lib/api';
 import { copyFileToOSClipboard, type ClipboardBuffer } from './lib/clipboard';
 import { extractInputFiles } from './lib/folderUpload';
 import { shareNativeFiles } from './lib/nativeShare';
+import { hapticTap } from './lib/haptics';
 import { playDrop, playTrash } from './lib/sounds';
 import { buildRouteUrl, parseRoute, type AppRoute } from './lib/route';
 import type { Breadcrumb, FileRecord, FileTypeFilter, Section, ThemeMode, ViewMode } from './lib/types';
@@ -1513,6 +1514,7 @@ function AuthenticatedApp() {
                               key={key}
                               type="button"
                               onClick={() => {
+                                hapticTap();
                                 navigateRoute({ ...route, fileType: key });
                                 if (key === 'image') setView('grid');
                                 clearSelection();
@@ -1743,14 +1745,14 @@ function AuthenticatedApp() {
       {/* Mobile Bottom Sheet Detail Panel */}
       {mobileSheetOpen && selectedFile && activeAccount && (
         <div
-          className="fixed inset-0 z-50 lg:hidden flex items-end justify-center bg-black/50"
+          className="fixed inset-0 z-50 lg:hidden flex items-end justify-center bg-black/50 ios-backdrop-in"
           onClick={(e) => {
             if (e.target === e.currentTarget) setMobileSheetOpen(false);
           }}
         >
           <div
             style={{ background: 'var(--card)' }}
-            className="w-full sm:max-w-md rounded-t-[24px] b-t px-4 pt-3 pb-safe-sheet space-y-4 max-h-[85dvh] overflow-y-auto"
+            className="w-full sm:max-w-md rounded-t-[26px] b-t px-4 pt-3 pb-safe-sheet space-y-4 max-h-[85dvh] overflow-y-auto ios-sheet-up"
           >
             <div className="w-10 h-1 rounded-full mx-auto" style={{ background: 'var(--border)' }} />
             <FileDetailContent

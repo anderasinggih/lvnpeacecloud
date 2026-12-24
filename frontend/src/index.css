@@ -115,17 +115,87 @@ img {
 .b-t   { border-top: 1px solid var(--border); }
 
 .ios-glass {
-  background: rgba(255, 255, 255, 0.82);
-  -webkit-backdrop-filter: saturate(190%) blur(22px);
-  backdrop-filter: saturate(190%) blur(22px);
+  background: rgba(255, 255, 255, 0.80);
+  -webkit-backdrop-filter: saturate(200%) blur(24px);
+  backdrop-filter: saturate(200%) blur(24px);
   border: 1px solid rgba(0, 0, 0, 0.08);
-  box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.12), 0 1px 4px rgba(0, 0, 0, 0.05);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    0 8px 26px -8px rgba(0, 0, 0, 0.12),
+    0 1px 4px rgba(0, 0, 0, 0.05);
 }
 
 html.dark .ios-glass {
-  background: rgba(36, 36, 38, 0.82);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 10px 28px -6px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.35);
+  background: rgba(34, 34, 37, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.22),
+    0 12px 30px -6px rgba(0, 0, 0, 0.58),
+    0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+/* Native iOS spring & fluid micro-motion */
+@keyframes ios-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes ios-sheet-up {
+  from {
+    opacity: 0.6;
+    transform: translate3d(0, 100%, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ios-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translate3d(0, -4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ios-toast-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.ios-backdrop-in {
+  animation: ios-backdrop-in 180ms ease-out both;
+}
+
+.ios-sheet-up {
+  animation: ios-sheet-up 300ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.ios-pop-in {
+  animation: ios-pop-in 170ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+.ios-toast-in {
+  animation: ios-toast-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ios-backdrop-in,
+  .ios-sheet-up,
+  .ios-pop-in,
+  .ios-toast-in {
+    animation: none !important;
+  }
 }
 
 @layer utilities {

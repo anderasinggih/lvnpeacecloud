@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Account, ViewMode } from '../../lib/types';
+import { hapticTap } from '../../lib/haptics';
 
 interface FloatingHeaderProps {
   activeAccount: Account | null;
@@ -111,7 +112,10 @@ export function FloatingHeader({
           <button
             type="button"
             aria-label="Account & locations"
-            onClick={onOpenMobileSheet}
+            onClick={() => {
+              hapticTap();
+              onOpenMobileSheet();
+            }}
             className="md:hidden relative h-8 w-8 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition-transform cursor-pointer"
           >
             {activeAccount?.avatarUrl ? (
@@ -202,7 +206,10 @@ export function FloatingHeader({
                 type="button"
                 title="List view"
                 aria-label="List view"
-                onClick={() => onViewChange('list')}
+                onClick={() => {
+                  hapticTap();
+                  onViewChange('list');
+                }}
                 style={{
                   background: view === 'list' ? 'var(--primary-soft)' : 'transparent',
                   color: view === 'list' ? 'var(--primary)' : 'var(--ink-3)',
@@ -215,7 +222,10 @@ export function FloatingHeader({
                 type="button"
                 title="Grid view"
                 aria-label="Grid view"
-                onClick={() => onViewChange('grid')}
+                onClick={() => {
+                  hapticTap();
+                  onViewChange('grid');
+                }}
                 style={{
                   background: view === 'grid' ? 'var(--primary-soft)' : 'transparent',
                   color: view === 'grid' ? 'var(--primary)' : 'var(--ink-3)',
@@ -230,7 +240,10 @@ export function FloatingHeader({
                 type="button"
                 title="Sort by"
                 aria-label="Sort by"
-                onClick={() => setOpenMenu((m) => (m === 'sort' ? null : 'sort'))}
+                onClick={() => {
+                  hapticTap();
+                  setOpenMenu((m) => (m === 'sort' ? null : 'sort'));
+                }}
                 style={{
                   background: openMenu === 'sort' ? 'var(--primary-soft)' : 'transparent',
                   color: openMenu === 'sort' ? 'var(--primary)' : 'var(--ink-2)',
@@ -260,7 +273,10 @@ export function FloatingHeader({
                 type="button"
                 title="Actions"
                 aria-label="Actions"
-                onClick={() => setOpenMenu((m) => (m === 'more' ? null : 'more'))}
+                onClick={() => {
+                  hapticTap();
+                  setOpenMenu((m) => (m === 'more' ? null : 'more'));
+                }}
                 style={{
                   background: openMenu === 'more' ? 'var(--primary-soft)' : 'transparent',
                   color: openMenu === 'more' ? 'var(--primary)' : 'var(--ink-2)',
@@ -276,7 +292,7 @@ export function FloatingHeader({
           {openMenu === 'sort' && (
             <div
               style={{ background: 'var(--card)' }}
-              className="absolute right-0 top-11 w-48 rounded-2xl b-all shadow-2xl p-1.5 text-xs z-40"
+              className="ios-pop-in absolute right-0 top-11 w-48 rounded-2xl b-all shadow-2xl p-1.5 text-xs z-40"
             >
               <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
                 Sort By
@@ -342,7 +358,7 @@ export function FloatingHeader({
           {openMenu === 'more' && (
             <div
               style={{ background: 'var(--card)' }}
-              className="absolute right-0 top-11 w-48 rounded-2xl b-all shadow-2xl p-1.5 text-xs z-40"
+              className="ios-pop-in absolute right-0 top-11 w-48 rounded-2xl b-all shadow-2xl p-1.5 text-xs z-40"
             >
               <button
                 type="button"

@@ -330,16 +330,16 @@ export function TransfersView({
 
       {filtered.length === 0 ? (
         <div
-          style={{ background: 'var(--card)', color: 'var(--ink-3)' }}
-          className="rounded-2xl b-all p-14 text-center space-y-1.5"
+          style={{ color: 'var(--ink-3)' }}
+          className="py-28 px-6 text-center space-y-1.5"
         >
-          <div className="text-sm font-medium" style={{ color: 'var(--ink)' }}>
-            {filter === 'failed' ? 'No failed transfers' : 'No transfers'}
+          <div className="text-[15px] font-semibold tracking-[-0.01em]" style={{ color: 'var(--ink-2)' }}>
+            {filter === 'failed' ? 'No Failed Transfers' : 'No Transfers'}
           </div>
-          <div className="text-xs">
+          <div className="text-xs max-w-[260px] mx-auto leading-relaxed">
             {filter === 'failed'
-              ? 'Interrupted or failed uploads and downloads are logged here.'
-              : 'Uploads and downloads will appear here.'}
+              ? 'Interrupted or failed uploads and downloads will appear here.'
+              : 'Your uploads and downloads will appear here.'}
           </div>
         </div>
       ) : (

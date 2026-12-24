@@ -1,4 +1,5 @@
 import { BarChart3, Clock, Folder, Plus, Star } from 'lucide-react';
+import { hapticTap } from '../../lib/haptics';
 import type { Section } from '../../lib/types';
 
 interface FloatingDockProps {
@@ -22,7 +23,10 @@ export function FloatingDock({ section, activeTagId, onSelectSection, onUploadCl
       >
         <button
           type="button"
-          onClick={() => onSelectSection('drive')}
+          onClick={() => {
+            hapticTap();
+            onSelectSection('drive');
+          }}
           style={tabStyle(!activeTagId && section === 'drive')}
           className="flex flex-col items-center justify-center gap-1 h-[50px] rounded-full active:scale-95 transition-all cursor-pointer"
         >
@@ -32,7 +36,10 @@ export function FloatingDock({ section, activeTagId, onSelectSection, onUploadCl
 
         <button
           type="button"
-          onClick={() => onSelectSection('recent')}
+          onClick={() => {
+            hapticTap();
+            onSelectSection('recent');
+          }}
           style={tabStyle(!activeTagId && section === 'recent')}
           className="flex flex-col items-center justify-center gap-1 h-[50px] rounded-full active:scale-95 transition-all cursor-pointer"
         >
@@ -44,7 +51,10 @@ export function FloatingDock({ section, activeTagId, onSelectSection, onUploadCl
           <button
             type="button"
             aria-label="Upload files"
-            onClick={onUploadClick}
+            onClick={() => {
+              hapticTap();
+              onUploadClick();
+            }}
             style={{
               background: 'var(--primary)',
               color: 'var(--primary-ink)',
@@ -58,7 +68,10 @@ export function FloatingDock({ section, activeTagId, onSelectSection, onUploadCl
 
         <button
           type="button"
-          onClick={() => onSelectSection('starred')}
+          onClick={() => {
+            hapticTap();
+            onSelectSection('starred');
+          }}
           style={tabStyle(!activeTagId && section === 'starred')}
           className="flex flex-col items-center justify-center gap-1 h-[50px] rounded-full active:scale-95 transition-all cursor-pointer"
         >
@@ -68,7 +81,10 @@ export function FloatingDock({ section, activeTagId, onSelectSection, onUploadCl
 
         <button
           type="button"
-          onClick={() => onSelectSection('dashboard')}
+          onClick={() => {
+            hapticTap();
+            onSelectSection('dashboard');
+          }}
           style={tabStyle(!activeTagId && section === 'dashboard')}
           className="flex flex-col items-center justify-center gap-1 h-[50px] rounded-full active:scale-95 transition-all cursor-pointer"
         >
