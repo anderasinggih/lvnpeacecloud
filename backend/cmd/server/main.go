@@ -5,7 +5,9 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -51,15 +53,21 @@ func main() {
 
 	driveProvider.StartScheduler(ctx)
 
+	bindHost := strings.TrimSpace(os.Getenv("BIND_HOST"))
 	srv := api.NewServer(cfg, database, authSvc, oauthMgr, driveProvider, archiveSvc, previewSvc, organizerSvc, webdavSvc, broker)
 	httpServer := &http.Server{
-		Addr:              ":" + cfg.Port,
+		Addr:              bindHost + ":" + cfg.Port,
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
 	go func() {
-		log.Printf("[server] LVN Drive listening on http://localhost:%s (sync=%s)", cfg.Port, cfg.SyncMode)
+		log.Printf("[server] LVN Drive listening on http://%s:%s (sync=%s)", func() string {
+			if bindHost != "" {
+				return bindHost
+			}
+			return "localhost"
+		}(), cfg.Port, cfg.SyncMode)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("[server] listen error: %v", err)
 		}
