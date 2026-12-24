@@ -213,11 +213,44 @@ export function ShareCreateModal({ accountId, file, onClose, onCreated }: ShareC
   );
 }
 
+function inferShareFileType(mime: string, name: string): string {
+  const m = (mime || '').toLowerCase();
+  const ext = name.toLowerCase().slice(name.lastIndexOf('.'));
+  if (m.startsWith('image/')) return 'image';
+  if (m.startsWith('video/')) return 'video';
+  if (m.startsWith('audio/') || /\.(mp3|wav|m4a|ogg|flac|aac|opus)$/.test(ext)) return 'audio';
+  if (
+    m === 'application/pdf' ||
+    ext === '.pdf' ||
+    m === 'application/vnd.google-apps.document' ||
+    m === 'application/vnd.google-apps.spreadsheet' ||
+    m === 'application/vnd.google-apps.presentation' ||
+    m === 'application/vnd.google-apps.drawing'
+  ) {
+    return 'pdf';
+  }
+  if (m.startsWith('text/') || m.includes('json') || /\.(txt|md|json|yaml|yml|xml|sql|go|ts|tsx|js|jsx|py|php|css|html|sh)$/.test(ext)) {
+    return 'code';
+  }
+  if (/\.(zip|tar|gz|tgz|rar|7z)$/.test(ext)) return 'archive';
+  if (/\.(doc|docx|xls|xlsx|ppt|pptx|csv)$/.test(ext)) return 'doc';
+  return 'other';
+}
+
 export function PublicSharePage({ slug }: { slug: string }) {
   const [meta, setMeta] = useState<PublicShareMeta | null>(null);
   const [error, setError] = useState('');
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
+  const [textPreview, setTextPreview] = useState<string | null>(null);
+
+  // Respect saved or system dark/light theme on standalone public share pages
+  useEffect(() => {
+    const saved = localStorage.getItem('lvn-theme') || 'system';
+    const dark =
+      saved === 'dark' || (saved === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.classList.toggle('dark', dark);
+  }, []);
 
   async function load() {
     setError('');
@@ -232,6 +265,26 @@ export function PublicSharePage({ slug }: { slug: string }) {
   useEffect(() => {
     void load();
   }, [slug]);
+
+  const fileType = meta ? inferShareFileType(meta.fileMimeType, meta.fileName) : 'other';
+  const streamUrl = `/s/${encodeURIComponent(slug)}/stream`;
+  const downloadUrl = `/s/${encodeURIComponent(slug)}/download`;
+  const hasRichPreview = Boolean(meta && !meta.requiresPassword && ['image', 'video', 'audio', 'pdf', 'code'].includes(fileType));
+
+  useEffect(() => {
+    setTextPreview(null);
+    if (!meta || meta.requiresPassword || fileType !== 'code' || meta.fileSize > 2 * 1024 * 1024) return;
+    let active = true;
+    fetch(streamUrl, { credentials: 'include' })
+      .then((r) => (r.ok ? r.text() : ''))
+      .then((txt) => {
+        if (active) setTextPreview(txt);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [meta, fileType, streamUrl]);
 
   async function handleUnlock(e: React.FormEvent) {
     e.preventDefault();
@@ -248,71 +301,154 @@ export function PublicSharePage({ slug }: { slug: string }) {
   }
 
   return (
-    <div className="h-[100dvh] flex items-center justify-center p-4" style={{ background: 'var(--bg)' }}>
-      <div style={{ background: 'var(--card)' }} className="w-full max-w-sm rounded-2xl b-all p-6 text-center space-y-5 shadow-sm">
-        <div className="flex items-center justify-center gap-2 text-xs" style={{ color: 'var(--ink-3)' }}>
-          <Cloud size={15} style={{ color: 'var(--primary)' }} />
-          <span>LVN Drive · Shared File</span>
+    <div
+      className="min-h-[100dvh] overflow-y-auto flex items-center justify-center p-4 pb-safe"
+      style={{ background: 'var(--bg)' }}
+    >
+      <div
+        style={{ background: 'var(--card)' }}
+        className={`w-full ${hasRichPreview ? 'max-w-2xl' : 'max-w-sm'} rounded-2xl b-all overflow-hidden shadow-sm`}
+      >
+        {/* Header Bar */}
+        <div className="px-5 py-3.5 b-b flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs min-w-0">
+            <Cloud size={15} style={{ color: 'var(--primary)' }} className="shrink-0" />
+            <span className="font-semibold truncate">{meta?.fileName || 'LVN Drive · Shared File'}</span>
+          </div>
+          {meta && !meta.requiresPassword && (
+            <a
+              href={downloadUrl}
+              style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+              className="h-8 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 hover:brightness-95 shrink-0 whitespace-nowrap"
+            >
+              <Download size={13} />
+              <span>Download</span>
+            </a>
+          )}
         </div>
 
-        {!meta && error && (
-          <div className="py-4 text-sm" style={{ color: 'var(--error)' }}>
-            {error}
-          </div>
-        )}
-
-        {meta && (
-          <>
-            <div className="w-14 h-14 mx-auto rounded-2xl b-all flex items-center justify-center" style={{ background: 'var(--bg)' }}>
-              {meta.requiresPassword ? <Lock size={24} style={{ color: 'var(--primary)' }} /> : <FileIcon fileType="other" size={28} />}
+        <div className="p-5 sm:p-6 space-y-4">
+          {!meta && error && (
+            <div className="py-6 text-center text-sm" style={{ color: 'var(--error)' }}>
+              {error}
             </div>
+          )}
 
-            <div className="space-y-1">
-              <div className="text-sm font-semibold break-words">{meta.fileName}</div>
-              <div className="text-xs mono" style={{ color: 'var(--ink-3)' }}>
-                {formatBytes(meta.fileSize)}
-                {meta.expiresAt ? ` · Expires ${formatDate(meta.expiresAt)}` : ''}
-              </div>
-            </div>
+          {meta && (
+            <>
+              {meta.requiresPassword ? (
+                <div className="text-center space-y-4 py-2">
+                  <div
+                    className="w-14 h-14 mx-auto rounded-2xl b-all flex items-center justify-center"
+                    style={{ background: 'var(--bg)' }}
+                  >
+                    <Lock size={24} style={{ color: 'var(--primary)' }} />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="text-sm font-semibold break-words">{meta.fileName}</div>
+                    <div className="text-xs mono" style={{ color: 'var(--ink-3)' }}>
+                      {formatBytes(meta.fileSize)}
+                      {meta.expiresAt ? ` · Expires ${formatDate(meta.expiresAt)}` : ''}
+                    </div>
+                  </div>
+                  {error && (
+                    <div className="text-xs px-3 py-2 rounded-lg" style={{ background: 'rgba(255,69,58,0.12)', color: 'var(--error)' }}>
+                      {error}
+                    </div>
+                  )}
+                  <form onSubmit={handleUnlock} className="space-y-2.5 max-w-xs mx-auto">
+                    <input
+                      type="password"
+                      required
+                      autoFocus
+                      value={pin}
+                      onChange={(e) => setPin(e.target.value)}
+                      placeholder="Enter PIN to unlock"
+                      style={{ background: 'var(--bg)', color: 'var(--ink)' }}
+                      className="w-full h-11 px-3 rounded-xl b-all text-xs text-center mono focus:outline-none focus:border-[var(--primary)]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+                      className="w-full h-11 rounded-xl text-xs font-medium cursor-pointer"
+                    >
+                      {busy ? 'Unlocking...' : 'Unlock File'}
+                    </button>
+                  </form>
+                </div>
+              ) : (
+                <>
+                  {/* Live File Preview Stage */}
+                  {fileType === 'image' ? (
+                    <div
+                      style={{ background: 'var(--bg)' }}
+                      className="rounded-xl b-all overflow-hidden flex items-center justify-center p-3 sm:p-4"
+                    >
+                      <img
+                        src={streamUrl}
+                        alt={meta.fileName}
+                        className="max-h-[62dvh] max-w-full rounded-lg object-contain"
+                      />
+                    </div>
+                  ) : fileType === 'video' ? (
+                    <div className="rounded-xl overflow-hidden bg-black">
+                      <video src={streamUrl} controls playsInline className="w-full max-h-[62dvh]" />
+                    </div>
+                  ) : fileType === 'audio' ? (
+                    <div style={{ background: 'var(--bg)' }} className="rounded-xl b-all p-6 space-y-4 text-center">
+                      <div className="flex justify-center">
+                        <FileIcon fileType="audio" size={38} />
+                      </div>
+                      <audio src={streamUrl} controls className="w-full" />
+                    </div>
+                  ) : fileType === 'pdf' ? (
+                    <iframe
+                      title={meta.fileName}
+                      src={streamUrl}
+                      className="w-full h-[64dvh] rounded-xl b-all bg-white"
+                    />
+                  ) : fileType === 'code' && textPreview !== null ? (
+                    <pre
+                      style={{ background: 'var(--bg)', color: 'var(--ink)' }}
+                      className="p-4 rounded-xl b-all text-xs overflow-auto max-h-[58dvh] leading-relaxed selectable m-0"
+                    >
+                      {textPreview}
+                    </pre>
+                  ) : (
+                    <div
+                      style={{ background: 'var(--bg)' }}
+                      className="w-16 h-16 mx-auto rounded-2xl b-all flex items-center justify-center"
+                    >
+                      <FileIcon fileType={fileType} size={30} />
+                    </div>
+                  )}
 
-            {error && (
-              <div className="text-xs px-3 py-2 rounded-lg" style={{ background: 'rgba(220,38,38,0.1)', color: 'var(--error)' }}>
-                {error}
-              </div>
-            )}
-
-            {meta.requiresPassword ? (
-              <form onSubmit={handleUnlock} className="space-y-2.5">
-                <input
-                  type="password"
-                  required
-                  value={pin}
-                  onChange={(e) => setPin(e.target.value)}
-                  placeholder="Enter PIN to unlock"
-                  style={{ background: 'var(--bg)', color: 'var(--ink)' }}
-                  className="w-full h-10 px-3 rounded-xl b-all text-xs text-center mono focus:outline-none focus:border-[var(--primary)]"
-                />
-                <button
-                  type="submit"
-                  disabled={busy}
-                  style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-                  className="w-full h-10 rounded-xl text-xs font-medium cursor-pointer"
-                >
-                  {busy ? 'Unlocking...' : 'Unlock File'}
-                </button>
-              </form>
-            ) : (
-              <a
-                href={`/s/${encodeURIComponent(slug)}/download`}
-                style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-                className="w-full h-10 rounded-xl text-xs font-medium inline-flex items-center justify-center gap-2 hover:brightness-95"
-              >
-                <Download size={15} />
-                <span>Download File</span>
-              </a>
-            )}
-          </>
-        )}
+                  {/* Footer Meta + Download CTA */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="text-sm font-semibold break-words">{meta.fileName}</div>
+                      <div className="text-xs mono" style={{ color: 'var(--ink-3)' }}>
+                        {formatBytes(meta.fileSize)}
+                        {meta.expiresAt ? ` · Expires ${formatDate(meta.expiresAt)}` : ''}
+                        {' · '}
+                        {meta.downloadCount} downloads
+                      </div>
+                    </div>
+                    <a
+                      href={downloadUrl}
+                      style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+                      className="h-11 sm:h-9 px-4 rounded-xl text-xs font-medium inline-flex items-center justify-center gap-2 hover:brightness-95 shrink-0 whitespace-nowrap"
+                    >
+                      <Download size={14} />
+                      <span>Download File</span>
+                    </a>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
