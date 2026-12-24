@@ -7,21 +7,23 @@ import {
   CheckSquare,
   ChevronLeft,
   ChevronRight,
+  Cloud,
   Ellipsis,
   FolderPlus,
   FolderUp,
   LayoutGrid,
   List,
-  Menu,
   PanelRight,
   RefreshCw,
   Search,
   Upload,
   X,
 } from 'lucide-react';
-import type { ViewMode } from '../../lib/types';
+import type { Account, ViewMode } from '../../lib/types';
 
 interface FloatingHeaderProps {
+  activeAccount: Account | null;
+  transferCount?: number;
   search: string;
   onSearchChange: (val: string) => void;
   view: ViewMode;
@@ -39,7 +41,7 @@ interface FloatingHeaderProps {
   onNewFolder: () => void;
   onSyncNow: () => void;
   onSelectAll: () => void;
-  onOpenSidebar: () => void;
+  onOpenMobileSheet: () => void;
 }
 
 const SORT_FIELDS: Array<{ key: 'name' | 'modified' | 'size'; label: string }> = [
@@ -49,6 +51,8 @@ const SORT_FIELDS: Array<{ key: 'name' | 'modified' | 'size'; label: string }> =
 ];
 
 export function FloatingHeader({
+  activeAccount,
+  transferCount = 0,
   search,
   onSearchChange,
   view,
@@ -66,7 +70,7 @@ export function FloatingHeader({
   onNewFolder,
   onSyncNow,
   onSelectAll,
-  onOpenSidebar,
+  onOpenMobileSheet,
 }: FloatingHeaderProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const menuWrapRef = useRef<HTMLDivElement>(null);
@@ -102,16 +106,35 @@ export function FloatingHeader({
   return (
     <div className="fixed md:absolute top-0 inset-x-0 z-20 floating-top-wrap px-2.5 sm:px-5 pointer-events-none">
       <header className="ios-glass pointer-events-auto h-12 md:h-11 rounded-full px-2 sm:px-2.5 flex items-center justify-between gap-1.5 max-w-full">
-        {/* Left: Mobile Menu + Finder Back/Forward + Seamless Search */}
-        <div className="flex items-center gap-0.5 flex-1 min-w-0">
+        {/* Left: Native iOS Account Avatar (mobile) + Finder Back/Forward (desktop) + Seamless Search */}
+        <div className="flex items-center gap-1 flex-1 min-w-0">
           <button
             type="button"
-            aria-label="Open menu"
-            onClick={onOpenSidebar}
-            className="md:hidden h-8 w-8 rounded-full flex items-center justify-center shrink-0 hover:bg-[var(--hover)] cursor-pointer"
-            style={{ color: 'var(--ink-2)' }}
+            aria-label="Account & locations"
+            onClick={onOpenMobileSheet}
+            className="md:hidden relative h-8 w-8 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition-transform cursor-pointer"
           >
-            <Menu size={16} />
+            {activeAccount?.avatarUrl ? (
+              <img
+                src={activeAccount.avatarUrl}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="w-7 h-7 rounded-full object-cover b-all"
+              />
+            ) : (
+              <span
+                className="w-7 h-7 rounded-full flex items-center justify-center"
+                style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+              >
+                <Cloud size={14} />
+              </span>
+            )}
+            {transferCount > 0 && (
+              <span
+                className="absolute top-0.5 right-0.5 w-2 h-2 rounded-full ring-2 ring-[var(--card)]"
+                style={{ background: 'var(--primary)' }}
+              />
+            )}
           </button>
 
           {/* macOS Finder Back / Forward */}

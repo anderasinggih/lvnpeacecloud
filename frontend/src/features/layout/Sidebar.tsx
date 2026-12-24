@@ -13,15 +13,12 @@ import {
   Star,
   Trash2,
   Upload,
-  X,
 } from 'lucide-react';
 import { getDraggedFileIds, isInternalDrag } from '../../lib/folderUpload';
 import { formatBytes } from '../../lib/format';
 import type { Account, FolderCounts, Section, Tag } from '../../lib/types';
 
 interface SidebarProps {
-  open: boolean;
-  onClose: () => void;
   accounts: Account[];
   activeAccount: Account | null;
   onSelectAccount: (id: number) => void;
@@ -42,8 +39,6 @@ interface SidebarProps {
 }
 
 export function Sidebar({
-  open,
-  onClose,
   accounts,
   activeAccount,
   onSelectAccount,
@@ -79,20 +74,10 @@ export function Sidebar({
   ];
 
   return (
-    <>
-      {open && (
-        <div
-          className="fixed inset-0 bg-black/40 z-30 md:hidden"
-          onClick={onClose}
-        />
-      )}
-
-      <aside
-        style={{ background: 'var(--sidebar)' }}
-        className={`fixed md:static inset-y-0 left-0 z-40 w-64 md:w-60 shrink-0 b-r flex flex-col justify-between transition-transform duration-200 ease-out ${
-          open ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
-        }`}
-      >
+    <aside
+      style={{ background: 'var(--sidebar)' }}
+      className="hidden md:flex static w-60 shrink-0 b-r flex-col justify-between"
+    >
         <div className="px-3.5 pb-3.5 pt-safe-sidebar space-y-5 overflow-y-auto">
           {/* Brand + Account Switcher */}
           <div className="flex items-center justify-between px-1.5 pt-0.5">
@@ -126,14 +111,6 @@ export function Sidebar({
                 )}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="md:hidden p-1.5 rounded-md cursor-pointer"
-              style={{ color: 'var(--ink-3)' }}
-            >
-              <X size={16} />
-            </button>
           </div>
 
           {/* Primary Actions */}
@@ -141,10 +118,7 @@ export function Sidebar({
             <button
               type="button"
               disabled={!activeAccount}
-              onClick={() => {
-                onClose();
-                onUploadClick();
-              }}
+              onClick={onUploadClick}
               style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
               className="h-9 px-2.5 rounded-lg text-xs font-medium whitespace-nowrap flex items-center justify-center gap-1.5 hover:brightness-95 active:scale-[0.98] disabled:opacity-50 transition-all cursor-pointer"
             >
@@ -154,10 +128,7 @@ export function Sidebar({
             <button
               type="button"
               disabled={!activeAccount}
-              onClick={() => {
-                onClose();
-                onNewFolderClick();
-              }}
+              onClick={onNewFolderClick}
               style={{ background: 'var(--card)', color: 'var(--ink)' }}
               className="h-9 px-2.5 rounded-lg b-all text-xs font-medium whitespace-nowrap flex items-center justify-center gap-1.5 hover:opacity-80 active:scale-[0.98] disabled:opacity-50 transition-all cursor-pointer"
             >
@@ -176,10 +147,7 @@ export function Sidebar({
                 <button
                   key={id}
                   type="button"
-                  onClick={() => {
-                    onSelectSection(id);
-                    onClose();
-                  }}
+                  onClick={() => onSelectSection(id)}
                   onDragOver={(e) => {
                     if (!droppable || !isInternalDrag(e.dataTransfer)) return;
                     e.preventDefault();
@@ -246,10 +214,7 @@ export function Sidebar({
                   <button
                     key={t.id}
                     type="button"
-                    onClick={() => {
-                      onSelectTag(t.id);
-                      onClose();
-                    }}
+                    onClick={() => onSelectTag(t.id)}
                     style={
                       active
                         ? { background: 'var(--primary-soft)', color: 'var(--primary)', fontWeight: 500 }
@@ -292,10 +257,7 @@ export function Sidebar({
 
           <button
             type="button"
-            onClick={() => {
-              onClose();
-              onOpenSettings();
-            }}
+            onClick={onOpenSettings}
             style={{ color: 'var(--ink-2)' }}
             className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg hover:opacity-80 cursor-pointer"
           >
@@ -317,6 +279,5 @@ export function Sidebar({
           </button>
         </div>
       </aside>
-    </>
   );
 }

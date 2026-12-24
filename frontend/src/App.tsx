@@ -26,12 +26,14 @@ import { playDrop, playTrash } from './lib/sounds';
 import { buildRouteUrl, parseRoute, type AppRoute } from './lib/route';
 import type { Breadcrumb, FileRecord, FileTypeFilter, Section, ThemeMode, ViewMode } from './lib/types';
 import { useFinderKeyboard } from './hooks/useFinderKeyboard';
+import { useMobileEdgeSwipe } from './hooks/useMobileEdgeSwipe';
 import { usePullToRefresh } from './hooks/usePullToRefresh';
 import { useTransferManager } from './hooks/useTransferManager';
 import { SetupScreen, UnlockScreen } from './features/auth/AuthScreens';
 import { VaultUnlockModal } from './features/auth/VaultUnlockModal';
 import { LegalPage } from './features/legal/LegalPage';
 import { Sidebar } from './features/layout/Sidebar';
+import { MobileBrowseSheet } from './features/layout/MobileBrowseSheet';
 import { FloatingHeader } from './features/layout/FloatingHeader';
 import { FloatingDock } from './features/layout/FloatingDock';
 import { FileBrowser } from './features/files/FileBrowser';
@@ -946,6 +948,13 @@ function AuthenticatedApp() {
     },
   });
 
+  // Stationary-dock mobile edge-swipe Back/Forward (stops iOS PWA from sliding the whole dock away)
+  useMobileEdgeSwipe({
+    enabled: authenticated && !previewFile && !sidebarOpen && !mobileSheetOpen,
+    onBack: () => window.history.back(),
+    onForward: () => window.history.forward(),
+  });
+
   // Modular macOS Finder keyboard & OS Clipboard (Cmd+C/X/V, Cmd+A, Arrows, Space, Cmd+O, Cmd+Backspace)
   useFinderKeyboard({
     enabled: authenticated && !isSettingsRoute && Boolean(activeAccount),
@@ -1123,8 +1132,6 @@ function AuthenticatedApp() {
 
       <div className="flex flex-1 min-h-0 relative">
         <Sidebar
-          open={sidebarOpen}
-          onClose={() => setSidebarOpen(false)}
           accounts={accounts}
           activeAccount={activeAccount}
           onSelectAccount={(id) => {
@@ -1166,10 +1173,53 @@ function AuthenticatedApp() {
           onDropToTrash={(ids) => void handleDropToTrash(ids)}
         />
 
+        {/* Native iOS Bottom Browse Sheet (replaces Android slide-out drawer on mobile) */}
+        <MobileBrowseSheet
+          open={sidebarOpen}
+          onClose={() => setSidebarOpen(false)}
+          accounts={accounts}
+          activeAccount={activeAccount}
+          onSelectAccount={(id) => {
+            setActiveAccountId(id);
+            localStorage.setItem('lvn-accountId', String(id));
+            navigateRoute({
+              isSettings: false,
+              section: 'drive',
+              folderId: 'root',
+              activeTagId: null,
+              fileType: 'all',
+              search: '',
+            });
+            clearSelection();
+          }}
+          section={section}
+          activeTagId={activeTagId}
+          onSelectSection={handleSelectSection}
+          onSelectTag={(id) => {
+            navigateRoute({
+              isSettings: false,
+              section: 'drive',
+              folderId: 'root',
+              activeTagId: id,
+              fileType: 'all',
+              search: '',
+            });
+            clearSelection();
+          }}
+          counts={countsQuery.data}
+          transferCount={pendingBadgeCount}
+          tags={tags}
+          vaultUnlocked={vaultUnlocked}
+          onNewTagClick={() => setNewTagOpen(true)}
+          onOpenSettings={openSettings}
+        />
+
         {/* Workspace Area: Center Column (Floating Header scoped ONLY here!) + Right Detail Inspector */}
         <div className="flex-1 flex min-h-0 min-w-0">
           <div className="flex-1 flex flex-col min-w-0 min-h-0 relative">
             <FloatingHeader
+              activeAccount={activeAccount}
+              transferCount={pendingBadgeCount}
               search={search}
               onSearchChange={(val) => {
                 setSearch(val);
@@ -1213,7 +1263,7 @@ function AuthenticatedApp() {
                   setLastSelectedId(files[0].id);
                 }
               }}
-              onOpenSidebar={() => setSidebarOpen(true)}
+              onOpenMobileSheet={() => setSidebarOpen(true)}
             />
 
             <main

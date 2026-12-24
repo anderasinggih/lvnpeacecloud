@@ -141,8 +141,8 @@ html.dark .ios-glass {
 
 @media (max-width: 767px) {
   html            { font-size: 16.8px; }
-  .pb-safe-dock   { padding-bottom: calc(max(6px, calc(env(safe-area-inset-bottom, 0px) - 22px)) + 72px); }
-  .ios-above-dock { bottom: calc(max(6px, calc(env(safe-area-inset-bottom, 0px) - 22px)) + 66px); }
+  .pb-safe-dock   { padding-bottom: calc(max(6px, calc(env(safe-area-inset-bottom, 0px) - 22px)) + 78px); }
+  .ios-above-dock { bottom: calc(max(6px, calc(env(safe-area-inset-bottom, 0px) - 22px)) + 72px); }
 }
 
 /* macOS Finder Zoom Range Slider */
