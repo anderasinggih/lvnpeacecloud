@@ -462,12 +462,24 @@ export function FileBrowser({
                   className="group relative flex flex-col items-center gap-1 p-2 rounded-xl cursor-pointer transition-colors hover:bg-[var(--hover)]"
                 >
                   <div
-                    className="p-1.5 rounded-xl transition-transform duration-150 group-active:scale-95"
+                    className="relative inline-flex p-1.5 rounded-xl transition-transform duration-150 group-active:scale-95"
                     style={{
                       background: selected ? 'var(--selected)' : 'transparent',
                     }}
                   >
                     <MacFolderIcon size={scale.folderIcon} locked={f.protected} />
+                    <button
+                      type="button"
+                      aria-label="Details"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelect(f, null, true);
+                      }}
+                      className="lg:hidden absolute -top-1 -right-1 w-6 h-6 rounded-full flex items-center justify-center cursor-pointer opacity-75 hover:opacity-100"
+                      style={{ color: 'var(--ink-3)' }}
+                    >
+                      <MoreVertical size={13} />
+                    </button>
                   </div>
 
                   <span
@@ -481,19 +493,6 @@ export function FileBrowser({
                   >
                     {f.name}
                   </span>
-
-                  <button
-                    type="button"
-                    aria-label="Details"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onSelect(f, null, true);
-                    }}
-                    className="absolute top-1 right-1 p-1 rounded-full lg:hidden cursor-pointer opacity-70 hover:opacity-100"
-                    style={{ color: 'var(--ink-3)' }}
-                  >
-                    <MoreVertical size={13} />
-                  </button>
                 </div>
               );
             })}
