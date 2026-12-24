@@ -29,7 +29,7 @@ export function Modal({ open, onClose, children, maxWidth = 'sm:max-w-md' }: Mod
     >
       <div
         style={{ background: 'var(--card)' }}
-        className={`w-full ${maxWidth} rounded-t-[24px] sm:rounded-2xl b-all shadow-xl overflow-hidden max-h-[88dvh] overflow-y-auto pb-safe`}
+        className={`w-full ${maxWidth} rounded-t-[24px] sm:rounded-2xl b-all shadow-xl overflow-hidden max-h-[85dvh] overflow-y-auto pb-safe-sheet sm:pb-0`}
       >
         {children}
       </div>

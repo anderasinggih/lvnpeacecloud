@@ -104,6 +104,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/folders/{id}/protect", s.requireAuth(s.handleSetFolderProtected))
 	mux.HandleFunc("PATCH /api/files/{id}", s.requireAuth(s.handleUpdateFile))
 	mux.HandleFunc("DELETE /api/files/{id}", s.requireAuth(s.handleDeleteFile))
+	mux.HandleFunc("POST /api/files/batch-delete", s.requireAuth(s.handleBatchDeleteFiles))
+	mux.HandleFunc("POST /api/trash/empty", s.requireAuth(s.handleEmptyTrash))
 
 	// 4MB Chunked Resumable Upload
 	mux.HandleFunc("POST /api/uploads/init", s.requireAuth(s.handleUploadInit))

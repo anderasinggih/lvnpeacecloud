@@ -186,6 +186,17 @@ export const api = {
       method: 'DELETE',
       headers: withAccount(accountId),
     }),
+  batchDeleteFiles: (accountId: number, fileIds: string[]) =>
+    request<{ deleted: number; failed: number; lastError?: string }>('/api/files/batch-delete', {
+      method: 'POST',
+      headers: withAccount(accountId),
+      body: JSON.stringify({ fileIds }),
+    }),
+  emptyTrash: (accountId: number) =>
+    request<{ ok: boolean }>('/api/trash/empty', {
+      method: 'POST',
+      headers: withAccount(accountId),
+    }),
 
   thumbnailUrl: (accountId: number, fileId: string) =>
     `/api/files/${encodeURIComponent(fileId)}/thumbnail?accountId=${accountId}`,

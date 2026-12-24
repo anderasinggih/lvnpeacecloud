@@ -524,40 +524,59 @@ function AuthenticatedApp() {
     async (targets: FileRecord[], onProgress: (done: number, total: number) => void) => {
       if (!accId || targets.length === 0) return;
       const total = targets.length;
+
+      // Fast atomic Google Drive EmptyTrash when deleting all items in Trash
+      if (section === 'trash' && files.length > 1 && total >= files.length) {
+        onProgress(Math.max(1, Math.floor(total / 2)), total);
+        await api.emptyTrash(accId);
+        onProgress(total, total);
+        clearSelection();
+        refreshData();
+        showToast('Trash emptied permanently');
+        return;
+      }
+
+      if (total === 1) {
+        await api.deleteFile(accId, targets[0].id);
+        onProgress(1, 1);
+        clearSelection();
+        refreshData();
+        showToast('Deleted permanently');
+        return;
+      }
+
+      // Chunked backend batch delete (10 IDs per request) for smooth live progress + clear errors
+      const batchSize = 10;
       let done = 0;
       let succeeded = 0;
       let failed = 0;
-      let nextIdx = 0;
-      const concurrency = Math.min(4, total);
+      let lastError = '';
 
-      const worker = async () => {
-        while (nextIdx < total) {
-          const item = targets[nextIdx++];
-          try {
-            await api.deleteFile(accId, item.id);
-            succeeded++;
-          } catch {
-            failed++;
-          } finally {
-            done++;
-            onProgress(done, total);
-          }
-        }
-      };
+      for (let i = 0; i < total; i += batchSize) {
+        const chunk = targets.slice(i, i + batchSize);
+        const res = await api.batchDeleteFiles(
+          accId,
+          chunk.map((f) => f.id)
+        );
+        succeeded += res.deleted;
+        failed += res.failed;
+        if (res.lastError) lastError = res.lastError;
+        done += chunk.length;
+        onProgress(done, total);
+      }
 
-      await Promise.all(Array.from({ length: concurrency }, () => worker()));
       clearSelection();
       refreshData();
 
       if (failed === 0) {
-        showToast(succeeded === 1 ? 'Deleted permanently' : `Deleted ${succeeded} items permanently`);
+        showToast(`Deleted ${succeeded} items permanently`);
       } else if (succeeded > 0) {
         showToast(`Deleted ${succeeded} items (${failed} failed)`);
       } else {
-        throw new Error('Failed to delete selected items. Please unlock Vault and try again.');
+        throw new Error(lastError || 'Failed to delete selected items.');
       }
     },
-    [accId, clearSelection, refreshData, showToast]
+    [accId, section, files.length, clearSelection, refreshData, showToast]
   );
 
   const runBatchAction = useCallback(
@@ -1014,6 +1033,18 @@ function AuthenticatedApp() {
                       )}
                     </div>
 
+                    {section === 'trash' && !isViewLocked && files.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteConfirmFiles(files)}
+                        style={{ color: 'var(--error)', background: 'var(--card)' }}
+                        className="self-start sm:self-auto px-3 py-1.5 rounded-full b-all text-xs font-medium inline-flex items-center gap-1.5 hover:bg-red-500/10 whitespace-nowrap cursor-pointer"
+                      >
+                        <Trash2 size={13} />
+                        <span>Empty Trash</span>
+                      </button>
+                    )}
+
                     {section !== 'shares' && section !== 'trash' && section !== 'dashboard' && (
                       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
                         {TYPE_CHIPS.map(([key, label]) => {
@@ -1202,7 +1233,7 @@ function AuthenticatedApp() {
         >
           <div
             style={{ background: 'var(--card)' }}
-            className="w-full sm:max-w-md rounded-t-[24px] b-t p-4 pb-6 space-y-4 max-h-[85dvh] overflow-y-auto pb-safe"
+            className="w-full sm:max-w-md rounded-t-[24px] b-t px-4 pt-3 pb-safe-sheet space-y-4 max-h-[85dvh] overflow-y-auto"
           >
             <div className="w-10 h-1 rounded-full mx-auto" style={{ background: 'var(--border)' }} />
             <FileDetailContent

@@ -110,15 +110,18 @@ func (s *Server) securityMiddleware(next http.Handler) http.Handler {
 
 		// CSRF origin / Sec-Fetch-Site verification on state-changing requests (except external Google webhook)
 		if isMutatingMethod(r.Method) && r.URL.Path != "/api/webhook/gdrive" {
-			if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
-				if origin != s.cfg.FrontendURL && origin != s.cfg.BaseURL {
-					writeError(w, http.StatusForbidden, "cross-origin request blocked")
-					return
-				}
+			fetchSite := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")))
+			if fetchSite != "" && fetchSite != "same-origin" && fetchSite != "same-site" && fetchSite != "none" {
+				writeError(w, http.StatusForbidden, "cross-site request blocked")
+				return
 			}
-			if fetchSite := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); fetchSite != "" {
-				if fetchSite != "same-origin" && fetchSite != "same-site" && fetchSite != "none" {
-					writeError(w, http.StatusForbidden, "cross-site request blocked")
+			if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+				allowed := origin == s.cfg.FrontendURL ||
+					origin == s.cfg.BaseURL ||
+					fetchSite == "same-origin" ||
+					(r.Host != "" && (origin == "http://"+r.Host || origin == "https://"+r.Host))
+				if !allowed {
+					writeError(w, http.StatusForbidden, "cross-origin request blocked")
 					return
 				}
 			}

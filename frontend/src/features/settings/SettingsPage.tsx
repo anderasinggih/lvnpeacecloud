@@ -528,7 +528,7 @@ export function SettingsPage({
 
       {/* Body: Instagram-style 2-column on desktop, stacked grouped decks on mobile */}
       <div className="flex-1 overflow-y-auto">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 pb-16 pb-safe">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-5 pb-safe-sheet">
           <div className="grid grid-cols-1 md:grid-cols-[230px_1fr] gap-6 items-start">
             {/* Desktop Category Deck Sidebar */}
             <aside

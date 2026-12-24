@@ -292,6 +292,60 @@ func (s *Server) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+func (s *Server) handleBatchDeleteFiles(w http.ResponseWriter, r *http.Request) {
+	accountID, err := s.resolveAccountID(r)
+	if err != nil || accountID == 0 {
+		writeError(w, http.StatusBadRequest, "account required")
+		return
+	}
+	var body struct {
+		FileIDs []string `json:"fileIds"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.FileIDs) == 0 {
+		writeError(w, http.StatusBadRequest, "fileIds is required")
+		return
+	}
+	for _, id := range body.FileIDs {
+		if !s.requireVaultForItem(w, r, accountID, id) {
+			return
+		}
+	}
+
+	deleted := 0
+	failed := 0
+	var lastErr string
+	for _, id := range body.FileIDs {
+		if err := s.provider.DeleteFile(r.Context(), accountID, id); err != nil {
+			failed++
+			lastErr = err.Error()
+			continue
+		}
+		deleted++
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"deleted":   deleted,
+		"failed":    failed,
+		"lastError": lastErr,
+	})
+}
+
+func (s *Server) handleEmptyTrash(w http.ResponseWriter, r *http.Request) {
+	accountID, err := s.resolveAccountID(r)
+	if err != nil || accountID == 0 {
+		writeError(w, http.StatusBadRequest, "account required")
+		return
+	}
+	if !s.auth.Sessions().VerifyVaultUnlock(r) {
+		writeVaultLocked(w, "trash")
+		return
+	}
+	if err := s.provider.EmptyTrash(r.Context(), accountID); err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
 func (s *Server) handleThumbnail(w http.ResponseWriter, r *http.Request) {
 	accountID, err := s.resolveAccountID(r)
 	if err != nil || accountID == 0 {

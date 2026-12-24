@@ -172,6 +172,21 @@ func (p *Provider) DeleteFile(ctx context.Context, accountID int64, fileID strin
 	return nil
 }
 
+func (p *Provider) EmptyTrash(ctx context.Context, accountID int64) error {
+	srv, err := p.oauth.DriveService(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	if err := srv.Files.EmptyTrash().Context(ctx).Do(); err != nil {
+		return err
+	}
+	if err := p.db.DeleteTrashedFiles(ctx, accountID); err != nil {
+		return err
+	}
+	p.broker.Publish(realtime.Event{Type: "files_updated", AccountID: accountID, Detail: "empty_trash"})
+	return nil
+}
+
 func isGoogleWorkspaceExportable(mimeType string) bool {
 	switch mimeType {
 	case "application/vnd.google-apps.document",

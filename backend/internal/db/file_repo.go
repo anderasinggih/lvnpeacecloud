@@ -514,7 +514,43 @@ func (d *DB) UpsertFilesBatch(ctx context.Context, items []model.FileRecord) err
 }
 
 func (d *DB) DeleteFile(ctx context.Context, accountID int64, fileID string) error {
-	_, err := d.sql.ExecContext(ctx, `DELETE FROM files WHERE account_id = ? AND id = ?`, accountID, fileID)
+	// Also remove any nested children if fileID is a folder
+	rows, err := d.sql.QueryContext(ctx, `
+		WITH RECURSIVE sub AS (
+			SELECT id, 0 AS depth FROM files WHERE account_id = ? AND id = ?
+			UNION ALL
+			SELECT f.id, s.depth + 1 FROM files f INNER JOIN sub s ON f.parent_id = s.id
+			WHERE f.account_id = ? AND s.depth < 32
+		)
+		SELECT DISTINCT id FROM sub
+	`, accountID, fileID, accountID)
+	if err != nil {
+		_, err = d.sql.ExecContext(ctx, `DELETE FROM files WHERE account_id = ? AND id = ?`, accountID, fileID)
+		return err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
+	if len(ids) == 0 {
+		ids = []string{fileID}
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+	args := make([]any, 0, len(ids)+1)
+	args = append(args, accountID)
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	_, err = d.sql.ExecContext(ctx, fmt.Sprintf(`DELETE FROM files WHERE account_id = ? AND id IN (%s)`, placeholders), args...)
+	return err
+}
+
+func (d *DB) DeleteTrashedFiles(ctx context.Context, accountID int64) error {
+	_, err := d.sql.ExecContext(ctx, `DELETE FROM files WHERE account_id = ? AND trashed = 1`, accountID)
 	return err
 }
 

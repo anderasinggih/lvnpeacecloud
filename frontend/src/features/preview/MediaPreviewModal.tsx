@@ -266,7 +266,7 @@ export function MediaPreviewModal({
 
       {/* Swipeable Stage */}
       <div
-        className="flex-1 flex items-center justify-center p-3 sm:p-6 overflow-auto"
+        className="flex-1 flex items-center justify-center p-3 sm:p-6 pb-safe overflow-auto"
         onTouchStart={(e) => {
           swipeX.current = e.changedTouches[0].screenX;
         }}

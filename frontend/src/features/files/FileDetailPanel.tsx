@@ -167,7 +167,7 @@ export function FileDetailContent({
                 type="button"
                 onClick={() => onRestore(file)}
                 style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-                className="w-full py-2.5 px-3 rounded-xl text-xs font-medium whitespace-nowrap cursor-pointer"
+                className="w-full h-11 sm:h-9 px-3 rounded-xl text-[13px] sm:text-xs font-medium whitespace-nowrap cursor-pointer"
               >
                 Restore
               </button>
@@ -177,7 +177,7 @@ export function FileDetailContent({
                 type="button"
                 onClick={() => onDeletePermanent(file)}
                 style={{ color: 'var(--error)', background: 'var(--card)' }}
-                className="w-full py-2.5 px-3 rounded-xl b-all text-xs font-medium whitespace-nowrap cursor-pointer"
+                className="w-full h-11 sm:h-9 px-3 rounded-xl b-all text-[13px] sm:text-xs font-medium whitespace-nowrap cursor-pointer"
               >
                 Delete Permanently
               </button>
@@ -187,12 +187,12 @@ export function FileDetailContent({
           <>
             {file.isFolder ? (
               <>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-2 gap-2 sm:gap-1.5">
                   <button
                     type="button"
                     onClick={() => onOpenFolder(file.id)}
                     style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-                    className="h-9 px-3 rounded-xl text-xs font-medium whitespace-nowrap cursor-pointer"
+                    className="h-11 sm:h-9 px-3 rounded-xl text-[13px] sm:text-xs font-medium whitespace-nowrap cursor-pointer"
                   >
                     Open
                   </button>
@@ -200,7 +200,7 @@ export function FileDetailContent({
                     type="button"
                     onClick={() => onCompress(file)}
                     style={{ background: 'var(--card)', color: 'var(--ink)' }}
-                    className="h-9 px-3 rounded-xl b-all text-xs font-medium whitespace-nowrap cursor-pointer"
+                    className="h-11 sm:h-9 px-3 rounded-xl b-all text-[13px] sm:text-xs font-medium whitespace-nowrap cursor-pointer"
                   >
                     Compress
                   </button>
@@ -213,7 +213,7 @@ export function FileDetailContent({
                       ? { background: 'var(--primary-soft)', color: 'var(--primary)' }
                       : { background: 'var(--surface)', color: 'var(--ink)' }
                   }
-                  className="w-full h-9 px-3 rounded-xl text-xs font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-85"
+                  className="w-full h-11 sm:h-9 px-3 rounded-xl text-[13px] sm:text-xs font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-85"
                 >
                   {file.protected ? <LockOpen size={13} /> : <Lock size={13} />}
                   <span>{file.protected ? 'Remove Protection' : 'Protect Folder'}</span>
@@ -221,12 +221,12 @@ export function FileDetailContent({
               </>
             ) : (
               <>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-2 gap-2 sm:gap-1.5">
                   <button
                     type="button"
                     onClick={() => onPreview(file)}
                     style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-                    className="h-9 px-3 rounded-xl text-xs font-medium whitespace-nowrap cursor-pointer"
+                    className="h-11 sm:h-9 px-3 rounded-xl text-[13px] sm:text-xs font-medium whitespace-nowrap cursor-pointer"
                   >
                     Quick Look
                   </button>
@@ -235,25 +235,25 @@ export function FileDetailContent({
                     title="Send actual file via AirDrop, WhatsApp, or Apps"
                     onClick={() => onNativeShare(file)}
                     style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
-                    className="h-9 px-3 rounded-xl text-xs font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-85"
+                    className="h-11 sm:h-9 px-3 rounded-xl text-[13px] sm:text-xs font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-85"
                   >
                     <Share size={13} />
                     <span>Send File</span>
                   </button>
                 </div>
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="grid grid-cols-3 gap-2 sm:gap-1.5">
                   <button
                     type="button"
                     onClick={() => onShare(file)}
                     style={{ background: 'var(--card)', color: 'var(--ink)' }}
-                    className="h-8 px-2 rounded-lg b-all text-[11px] font-medium whitespace-nowrap cursor-pointer hover:opacity-85"
+                    className="h-10 sm:h-8 px-2 rounded-xl sm:rounded-lg b-all text-xs sm:text-[11px] font-medium whitespace-nowrap cursor-pointer hover:opacity-85"
                   >
                     Link
                   </button>
                   <a
                     href={api.downloadUrl(accountId, file.id)}
                     style={{ background: 'var(--surface)', color: 'var(--ink)' }}
-                    className="h-8 px-2 rounded-lg text-[11px] font-medium whitespace-nowrap flex items-center justify-center hover:opacity-85"
+                    className="h-10 sm:h-8 px-2 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-medium whitespace-nowrap flex items-center justify-center hover:opacity-85"
                   >
                     Save
                   </a>
@@ -262,7 +262,7 @@ export function FileDetailContent({
                       type="button"
                       onClick={() => onExtract(file)}
                       style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
-                      className="h-8 px-2 rounded-lg text-[11px] font-medium whitespace-nowrap cursor-pointer hover:opacity-85"
+                      className="h-10 sm:h-8 px-2 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-medium whitespace-nowrap cursor-pointer hover:opacity-85"
                     >
                       Extract
                     </button>
@@ -271,7 +271,7 @@ export function FileDetailContent({
                       type="button"
                       onClick={() => onCompress(file)}
                       style={{ background: 'var(--surface)', color: 'var(--ink)' }}
-                      className="h-8 px-2 rounded-lg text-[11px] font-medium whitespace-nowrap cursor-pointer hover:opacity-85"
+                      className="h-10 sm:h-8 px-2 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-medium whitespace-nowrap cursor-pointer hover:opacity-85"
                     >
                       Zip
                     </button>
@@ -281,13 +281,13 @@ export function FileDetailContent({
             )}
 
             {(file.canRename || file.canMove || file.canTrash) && (
-              <div className="flex gap-1.5 pt-1 text-xs">
+              <div className="flex gap-2 sm:gap-1.5 pt-1 text-xs">
                 {file.canRename && (
                   <button
                     type="button"
                     onClick={() => onRename(file)}
                     style={{ background: 'var(--card)', color: 'var(--ink-2)' }}
-                    className="flex-1 py-2 rounded-lg b-all whitespace-nowrap hover:opacity-80 cursor-pointer"
+                    className="flex-1 h-10 sm:h-8 rounded-xl sm:rounded-lg b-all whitespace-nowrap hover:opacity-80 cursor-pointer"
                   >
                     Rename
                   </button>
@@ -297,7 +297,7 @@ export function FileDetailContent({
                     type="button"
                     onClick={() => onMove(file)}
                     style={{ background: 'var(--card)', color: 'var(--ink-2)' }}
-                    className="flex-1 py-2 rounded-lg b-all whitespace-nowrap hover:opacity-80 cursor-pointer"
+                    className="flex-1 h-10 sm:h-8 rounded-xl sm:rounded-lg b-all whitespace-nowrap hover:opacity-80 cursor-pointer"
                   >
                     Move
                   </button>
@@ -307,7 +307,7 @@ export function FileDetailContent({
                     type="button"
                     onClick={() => onTrash(file)}
                     style={{ background: 'var(--card)', color: 'var(--error)' }}
-                    className="flex-1 py-2 rounded-lg b-all whitespace-nowrap hover:opacity-80 cursor-pointer"
+                    className="flex-1 h-10 sm:h-8 rounded-xl sm:rounded-lg b-all whitespace-nowrap hover:opacity-80 cursor-pointer"
                   >
                     Trash
                   </button>
