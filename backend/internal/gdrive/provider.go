@@ -141,6 +141,111 @@ func (p *Provider) UpdateFile(ctx context.Context, accountID int64, fileID strin
 	return rec, nil
 }
 
+// CopyFile performs a fast server-side Google Drive copy (recursive for folders, guarding against self-nesting).
+func (p *Provider) CopyFile(ctx context.Context, accountID int64, fileID, destParentID string) (model.FileRecord, error) {
+	srv, err := p.oauth.DriveService(ctx, accountID)
+	if err != nil {
+		return model.FileRecord{}, err
+	}
+	acc, err := p.db.GetAccount(ctx, accountID)
+	if err != nil {
+		return model.FileRecord{}, err
+	}
+	if destParentID == "" || destParentID == "root" {
+		destParentID = acc.RootFolderID
+	}
+
+	src, err := p.db.GetFile(ctx, accountID, fileID)
+	if err != nil {
+		return model.FileRecord{}, err
+	}
+
+	// Prevent infinite recursion when copying a folder into itself or one of its descendants
+	if src.IsFolder {
+		if inside, err := p.db.IsDescendantOf(ctx, accountID, destParentID, src.ID); err == nil && inside {
+			return model.FileRecord{}, errors.New("cannot copy a folder inside itself")
+		}
+	}
+
+	rec, err := p.copyRecursive(ctx, srv, accountID, *src, destParentID, 0)
+	if err != nil {
+		return model.FileRecord{}, err
+	}
+	p.broker.Publish(realtime.Event{Type: "files_updated", AccountID: accountID, Detail: "copy"})
+	return rec, nil
+}
+
+func (p *Provider) copyRecursive(ctx context.Context, srv *drive.Service, accountID int64, src model.FileRecord, destParentID string, depth int) (model.FileRecord, error) {
+	if depth > 12 {
+		return model.FileRecord{}, errors.New("folder copy exceeded maximum nesting depth")
+	}
+
+	name := src.Name
+	if depth == 0 && src.ParentID == destParentID {
+		name = copyFileName(src.Name, src.IsFolder)
+	}
+
+	if !src.IsFolder {
+		copied, err := srv.Files.Copy(src.ID, &drive.File{
+			Name:    name,
+			Parents: []string{destParentID},
+		}).Fields(fileFields).Context(ctx).Do()
+		if err != nil {
+			return model.FileRecord{}, err
+		}
+		rec := mapDriveFile(accountID, copied)
+		if rec.ParentID == "" {
+			rec.ParentID = destParentID
+		}
+		if err := p.db.UpsertFile(ctx, rec); err != nil {
+			return model.FileRecord{}, err
+		}
+		return rec, nil
+	}
+
+	// Create destination folder then copy all non-trashed children inside it
+	created, err := srv.Files.Create(&drive.File{
+		Name:     name,
+		MimeType: model.FolderMimeType,
+		Parents:  []string{destParentID},
+	}).Fields(fileFields).Context(ctx).Do()
+	if err != nil {
+		return model.FileRecord{}, err
+	}
+	folderRec := mapDriveFile(accountID, created)
+	if folderRec.ParentID == "" {
+		folderRec.ParentID = destParentID
+	}
+	if err := p.db.UpsertFile(ctx, folderRec); err != nil {
+		return model.FileRecord{}, err
+	}
+
+	children, err := p.db.ListFiles(ctx, db.ListFilesParams{
+		AccountID:        accountID,
+		ParentID:         src.ID,
+		Section:          "drive",
+		Limit:            2000,
+		IncludeProtected: true,
+	})
+	if err == nil {
+		for _, child := range children {
+			_, _ = p.copyRecursive(ctx, srv, accountID, child, folderRec.ID, depth+1)
+		}
+	}
+	return folderRec, nil
+}
+
+func copyFileName(name string, isFolder bool) string {
+	if isFolder {
+		return name + " copy"
+	}
+	ext := filepath.Ext(name)
+	if ext == "" || ext == name {
+		return name + " copy"
+	}
+	return strings.TrimSuffix(name, ext) + " copy" + ext
+}
+
 func (p *Provider) DeleteFile(ctx context.Context, accountID int64, fileID string) error {
 	srv, err := p.oauth.DriveService(ctx, accountID)
 	if err != nil {

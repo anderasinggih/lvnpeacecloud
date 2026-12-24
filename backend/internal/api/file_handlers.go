@@ -275,6 +275,47 @@ func (s *Server) handleUpdateFile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, rec)
 }
 
+func (s *Server) handleCopyFiles(w http.ResponseWriter, r *http.Request) {
+	accountID, err := s.resolveAccountID(r)
+	if err != nil || accountID == 0 {
+		writeError(w, http.StatusBadRequest, "account required")
+		return
+	}
+	var body struct {
+		FileIDs             []string `json:"fileIds"`
+		DestinationParentID string   `json:"destinationParentId"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.FileIDs) == 0 {
+		writeError(w, http.StatusBadRequest, "fileIds is required")
+		return
+	}
+	if !s.requireVaultForItem(w, r, accountID, body.DestinationParentID) {
+		return
+	}
+	for _, id := range body.FileIDs {
+		if !s.requireVaultForItem(w, r, accountID, id) {
+			return
+		}
+	}
+
+	copied := 0
+	failed := 0
+	var lastErr string
+	for _, id := range body.FileIDs {
+		if _, err := s.provider.CopyFile(r.Context(), accountID, id, body.DestinationParentID); err != nil {
+			failed++
+			lastErr = err.Error()
+			continue
+		}
+		copied++
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"copied":    copied,
+		"failed":    failed,
+		"lastError": lastErr,
+	})
+}
+
 func (s *Server) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 	accountID, err := s.resolveAccountID(r)
 	if err != nil || accountID == 0 {

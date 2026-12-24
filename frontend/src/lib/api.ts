@@ -181,6 +181,12 @@ export const api = {
       headers: withAccount(accountId),
       body: JSON.stringify(patch),
     }),
+  copyFiles: (accountId: number, fileIds: string[], destinationParentId: string) =>
+    request<{ copied: number; failed: number; lastError?: string }>('/api/files/copy', {
+      method: 'POST',
+      headers: withAccount(accountId),
+      body: JSON.stringify({ fileIds, destinationParentId }),
+    }),
   deleteFile: (accountId: number, fileId: string) =>
     request<{ ok: boolean }>(`/api/files/${encodeURIComponent(fileId)}`, {
       method: 'DELETE',

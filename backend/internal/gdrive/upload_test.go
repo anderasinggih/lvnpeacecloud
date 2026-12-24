@@ -21,3 +21,15 @@ func TestParseDriveRangeEnd(t *testing.T) {
 		}
 	}
 }
+
+func TestCopyFileName(t *testing.T) {
+	if got := copyFileName("photo.jpg", false); got != "photo copy.jpg" {
+		t.Fatalf("got %q, want photo copy.jpg", got)
+	}
+	if got := copyFileName("Vacation", true); got != "Vacation copy" {
+		t.Fatalf("got %q, want Vacation copy", got)
+	}
+	if got := copyFileName("README", false); got != "README copy" {
+		t.Fatalf("got %q, want README copy", got)
+	}
+}

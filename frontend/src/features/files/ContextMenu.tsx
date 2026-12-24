@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Archive,
+  ClipboardPaste,
+  Copy,
   Download,
   Eye,
   FolderInput,
@@ -15,6 +17,7 @@ import {
   Pencil,
   RefreshCw,
   RotateCcw,
+  Scissors,
   Share,
   Star,
   Tag,
@@ -36,11 +39,17 @@ interface ContextMenuProps {
   accountId: number;
   view: ViewMode;
   selectedCount: number;
+  clipboardCount: number;
+  clipboardMode: 'copy' | 'cut' | null;
+  canPasteHere: boolean;
   onClose: () => void;
   onOpenFolder: (id: string) => void;
   onPreview: (f: FileRecord) => void;
   onNativeShare: (f: FileRecord) => void;
   onShare: (f: FileRecord) => void;
+  onCopy: (f: FileRecord) => void;
+  onCut: (f: FileRecord) => void;
+  onPaste: () => void;
   onToggleStar: (f: FileRecord) => void;
   onEditTags: (f: FileRecord) => void;
   onRename: (f: FileRecord) => void;
@@ -63,11 +72,17 @@ export function ContextMenu({
   accountId,
   view,
   selectedCount,
+  clipboardCount,
+  clipboardMode,
+  canPasteHere,
   onClose,
   onOpenFolder,
   onPreview,
   onNativeShare,
   onShare,
+  onCopy,
+  onCut,
+  onPaste,
   onToggleStar,
   onEditTags,
   onRename,
@@ -136,6 +151,20 @@ export function ContextMenu({
     >
       {!f ? (
         <>
+          {canPasteHere && clipboardCount > 0 && (
+            <>
+              <button type="button" className={itemCls} onClick={() => run(onPaste)}>
+                <ClipboardPaste size={14} />
+                <span className="flex-1">
+                  {clipboardMode === 'cut'
+                    ? `Move ${clipboardCount === 1 ? 'Item' : `${clipboardCount} Items`} Here`
+                    : `Paste ${clipboardCount === 1 ? 'Item' : `${clipboardCount} Items`}`}
+                </span>
+                <span className="text-[10px] opacity-55">⌘V</span>
+              </button>
+              <div className="my-1 b-t" />
+            </>
+          )}
           <button type="button" className={itemCls} onClick={() => run(onNewFolder)}>
             <FolderPlus size={14} />
             <span>New Folder</span>
@@ -224,6 +253,21 @@ export function ContextMenu({
               </button>
             </>
           )}
+
+          <button type="button" className={itemCls} onClick={() => run(() => onCopy(f))}>
+            <Copy size={14} />
+            <span className="flex-1">{isBulk ? `Copy ${selectedCount} items` : 'Copy'}</span>
+            <span className="text-[10px] opacity-55">⌘C</span>
+          </button>
+          {f.canMove && (
+            <button type="button" className={itemCls} onClick={() => run(() => onCut(f))}>
+              <Scissors size={14} />
+              <span className="flex-1">{isBulk ? `Cut ${selectedCount} items` : 'Cut'}</span>
+              <span className="text-[10px] opacity-55">⌘X</span>
+            </button>
+          )}
+
+          <div className="my-1 b-t" />
 
           <button type="button" className={itemCls} onClick={() => run(() => onToggleStar(f))}>
             <Star size={14} fill={f.starred ? 'currentColor' : 'none'} />

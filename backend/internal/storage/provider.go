@@ -56,6 +56,7 @@ type Provider interface {
 
 	CreateFolder(ctx context.Context, accountID int64, parentID, name string) (model.FileRecord, error)
 	UpdateFile(ctx context.Context, accountID int64, fileID string, patch UpdatePatch) (model.FileRecord, error)
+	CopyFile(ctx context.Context, accountID int64, fileID, destParentID string) (model.FileRecord, error)
 	DeleteFile(ctx context.Context, accountID int64, fileID string) error
 	EmptyTrash(ctx context.Context, accountID int64) error
 

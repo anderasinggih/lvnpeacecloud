@@ -1,24 +1,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, ArrowDown, ArrowUp, Cloud, FolderInput, Lock, RefreshCw, RotateCcw, Share, Star, Trash2, X } from 'lucide-react';
+import {
+  Archive,
+  ArrowDown,
+  ArrowUp,
+  ChevronRight,
+  ClipboardPaste,
+  Cloud,
+  Copy,
+  FolderInput,
+  Lock,
+  Minus,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Share,
+  Star,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { ApiError, api } from './lib/api';
-import {
-  ensureFolderPath,
-  extractDroppedEntries,
-  extractInputFiles,
-  isInternalDrag,
-  type QueuedUploadItem,
-} from './lib/folderUpload';
-import {
-  deletePendingUpload,
-  listPendingUploads,
-  savePendingUpload,
-  updatePendingUpload,
-  type PersistedUpload,
-} from './lib/uploadStore';
+import { copyFileToOSClipboard, type ClipboardBuffer } from './lib/clipboard';
+import { extractInputFiles } from './lib/folderUpload';
 import { shareNativeFiles } from './lib/nativeShare';
 import { buildRouteUrl, parseRoute, type AppRoute } from './lib/route';
 import type { Breadcrumb, FileRecord, FileTypeFilter, Section, ThemeMode, ViewMode } from './lib/types';
+import { useFinderKeyboard } from './hooks/useFinderKeyboard';
+import { useUploadManager } from './hooks/useUploadManager';
 import { SetupScreen, UnlockScreen } from './features/auth/AuthScreens';
 import { VaultUnlockModal } from './features/auth/VaultUnlockModal';
 import { LegalPage } from './features/legal/LegalPage';
@@ -26,7 +34,7 @@ import { Sidebar } from './features/layout/Sidebar';
 import { FloatingHeader } from './features/layout/FloatingHeader';
 import { FloatingDock } from './features/layout/FloatingDock';
 import { FileBrowser } from './features/files/FileBrowser';
-import { FinderPathBar, MobileFloatingPathPill } from './features/files/FinderPathBar';
+import { FinderPathBar } from './features/files/FinderPathBar';
 import { DashboardView } from './features/dashboard/DashboardView';
 import { ContextMenu, type ContextMenuState } from './features/files/ContextMenu';
 import { FileDetailContent } from './features/files/FileDetailPanel';
@@ -42,7 +50,7 @@ import {
 import { MediaPreviewModal } from './features/preview/MediaPreviewModal';
 import { PublicSharePage, ShareCreateModal, SharesView } from './features/shares/SharesFeature';
 import { SettingsPage } from './features/settings/SettingsPage';
-import { UploadQueueToast, type UploadJob } from './features/upload/UploadQueue';
+import { UploadQueueToast } from './features/upload/UploadQueue';
 
 const TYPE_CHIPS: Array<[FileTypeFilter, string]> = [
   ['all', 'All'],
@@ -121,17 +129,9 @@ function AuthenticatedApp() {
     subtitle: string;
     onSuccess: () => void;
   } | null>(null);
-  const [dragging, setDragging] = useState(false);
-  const [uploadJobs, setUploadJobs] = useState<UploadJob[]>([]);
+  const [clipboard, setClipboard] = useState<ClipboardBuffer | null>(null);
   const [toastMsg, setToastMsg] = useState('');
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const folderInputRef = useRef<HTMLInputElement>(null);
-  const resumeInputRef = useRef<HTMLInputElement>(null);
-  const resumingRecordRef = useRef<PersistedUpload | null>(null);
-  const pausedUploadsRef = useRef<Map<string, PersistedUpload>>(new Map());
-  const resumedAccountRef = useRef<number>(0);
-  const dragCounter = useRef(0);
   const toastTimer = useRef<number | undefined>(undefined);
 
   const showToast = useCallback((msg: string) => {
@@ -751,328 +751,172 @@ function AuthenticatedApp() {
     [accId, files, runBatchAction]
   );
 
-  const runResumableJob = useCallback(
-    async (rec: PersistedUpload, blob: Blob, initialStatus: 'uploading' | 'resuming') => {
-      const initPct = rec.size > 0 ? Math.round((rec.offset / rec.size) * 100) : 0;
-      setUploadJobs((prev) => {
-        const exists = prev.some((j) => j.id === rec.id);
-        const entry: UploadJob = {
-          id: rec.id,
-          name: rec.displayName,
-          progress: initPct,
-          status: initialStatus,
-          uploadId: rec.uploadId || undefined,
-        };
-        return exists ? prev.map((j) => (j.id === rec.id ? entry : j)) : [entry, ...prev];
-      });
+  // Modular chunked resumable upload manager (IndexedDB auto-resume + recursive folder drop)
+  const {
+    uploadJobs,
+    draggingExternal,
+    fileInputRef,
+    folderInputRef,
+    resumeInputRef,
+    uploadItems,
+    resumePausedJob,
+    handleResumePickedFile,
+    cancelUploadJob,
+    clearUploadJobs,
+  } = useUploadManager({
+    authenticated,
+    accountId: accId,
+    section,
+    folderId,
+    onRefresh: refreshData,
+    onToast: showToast,
+  });
 
-      try {
-        await api.uploadFileResumable({
-          accountId: rec.accountId,
-          parentId: rec.parentId,
-          file: blob,
-          fileName: rec.name,
-          mimeType: rec.mimeType,
-          existingUploadId: rec.uploadId || undefined,
-          onSessionReady: (uploadId) => {
-            rec.uploadId = uploadId;
-            void updatePendingUpload(rec.id, { uploadId });
-            setUploadJobs((prev) => prev.map((j) => (j.id === rec.id ? { ...j, uploadId } : j)));
-          },
-          onProgress: (pct, uploadedBytes) => {
-            rec.offset = uploadedBytes;
-            void updatePendingUpload(rec.id, { offset: uploadedBytes });
-            setUploadJobs((prev) =>
-              prev.map((j) => (j.id === rec.id ? { ...j, progress: pct, status: 'uploading' } : j))
-            );
-          },
-        });
-        await deletePendingUpload(rec.id);
-        pausedUploadsRef.current.delete(rec.id);
-        setUploadJobs((prev) => prev.map((j) => (j.id === rec.id ? { ...j, progress: 100, status: 'done' } : j)));
-        refreshData();
-        return true;
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Upload failed';
-        setUploadJobs((prev) =>
-          prev.map((j) => (j.id === rec.id ? { ...j, status: 'error', error: msg } : j))
-        );
-        return false;
-      }
-    },
-    [refreshData]
-  );
-
-  // Silent Auto-Resume after browser refresh / network drop (reads IndexedDB queue + Google Drive byte offset)
-  useEffect(() => {
-    if (!authenticated || !accId || resumedAccountRef.current === accId) return;
-    resumedAccountRef.current = accId;
-
-    void (async () => {
-      const pending = await listPendingUploads(accId);
-      if (pending.length === 0) return;
-
-      let resumedCount = 0;
-      for (const rec of pending) {
-        if (rec.file) {
-          const ok = await runResumableJob(rec, rec.file, 'resuming');
-          if (ok) resumedCount++;
-        } else {
-          // Huge file (>300 MB): keep resumable session ready for 1-click re-attach
-          pausedUploadsRef.current.set(rec.id, rec);
-          const pct = rec.size > 0 ? Math.round((rec.offset / rec.size) * 100) : 0;
-          setUploadJobs((prev) => [
-            {
-              id: rec.id,
-              name: rec.displayName,
-              progress: pct,
-              status: 'paused',
-              uploadId: rec.uploadId || undefined,
-            },
-            ...prev.filter((j) => j.id !== rec.id),
-          ]);
-        }
-      }
-      if (resumedCount > 0) {
-        showToast(resumedCount === 1 ? 'Resumed & finished upload' : `Resumed & finished ${resumedCount} uploads`);
-      }
-    })();
-  }, [authenticated, accId, runResumableJob, showToast]);
-
-  // Chunked Persistent Resumable Upload handler (supports individual files + recursive nested folders!)
-  const handleUploadItems = useCallback(
-    async (items: QueuedUploadItem[]) => {
-      if (items.length === 0 || !accId) return;
-      const baseParent = section === 'drive' ? folderId : 'root';
-      const folderCache = new Map<string, string>();
-      let uploadedCount = 0;
-
-      for (const item of items) {
-        const displayName = item.relativeDir ? `${item.relativeDir}/${item.file.name}` : item.file.name;
-        const jobId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-        try {
-          const targetParent = await ensureFolderPath(accId, baseParent, item.relativeDir, folderCache);
-          const persisted: PersistedUpload = {
-            id: jobId,
-            accountId: accId,
-            parentId: targetParent,
-            name: item.file.name,
-            displayName,
-            mimeType: item.file.type || 'application/octet-stream',
-            size: item.file.size,
-            lastModified: item.file.lastModified,
-            uploadId: '',
-            offset: 0,
-            file: item.file,
-            createdAt: Date.now(),
-          };
-          await savePendingUpload(persisted);
-          const ok = await runResumableJob(persisted, item.file, 'uploading');
-          if (ok) uploadedCount++;
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : 'Upload failed';
-          setUploadJobs((prev) => [
-            { id: jobId, name: displayName, progress: 0, status: 'error', error: msg },
-            ...prev.filter((j) => j.id !== jobId),
-          ]);
-        }
-      }
-      if (uploadedCount > 0) {
-        refreshData();
-        showToast(uploadedCount === 1 ? `Uploaded ${items[0].file.name}` : `Uploaded ${uploadedCount} files`);
-      }
-    },
-    [accId, folderId, section, runResumableJob, refreshData, showToast]
-  );
-
-  const handleResumePausedJob = useCallback((jobId: string) => {
-    const rec = pausedUploadsRef.current.get(jobId);
-    if (!rec) return;
-    resumingRecordRef.current = rec;
-    resumeInputRef.current?.click();
-  }, []);
-
-  const handleCancelUploadJob = useCallback(async (jobId: string) => {
-    const rec = pausedUploadsRef.current.get(jobId);
-    if (rec?.uploadId) {
-      await api.cancelUpload(rec.uploadId).catch(() => {});
-    }
-    pausedUploadsRef.current.delete(jobId);
-    await deletePendingUpload(jobId);
-    setUploadJobs((prev) => prev.filter((j) => j.id !== jobId));
-  }, []);
-
-  // Full-window OS file & folder drag & drop listeners (ignores internal Finder drag-to-move)
-  useEffect(() => {
-    if (!authenticated || !accId) return;
-    const isExternalFileDrag = (dt: DataTransfer | null) =>
-      Boolean(dt) && !isInternalDrag(dt) && Array.from(dt?.types || []).includes('Files');
-
-    const onEnter = (e: DragEvent) => {
-      if (!isExternalFileDrag(e.dataTransfer)) return;
-      e.preventDefault();
-      dragCounter.current++;
-      setDragging(true);
-    };
-    const onOver = (e: DragEvent) => {
-      if (!isExternalFileDrag(e.dataTransfer)) return;
-      e.preventDefault();
-    };
-    const onLeave = (e: DragEvent) => {
-      if (!isExternalFileDrag(e.dataTransfer)) return;
-      dragCounter.current--;
-      if (dragCounter.current <= 0) {
-        dragCounter.current = 0;
-        setDragging(false);
-      }
-    };
-    const onDrop = (e: DragEvent) => {
-      if (!isExternalFileDrag(e.dataTransfer)) return;
-      e.preventDefault();
-      dragCounter.current = 0;
-      setDragging(false);
-      if (e.dataTransfer) {
-        void extractDroppedEntries(e.dataTransfer).then((queued) => {
-          if (queued.length > 0) void handleUploadItems(queued);
-        });
-      }
-    };
-    window.addEventListener('dragenter', onEnter);
-    window.addEventListener('dragover', onOver);
-    window.addEventListener('dragleave', onLeave);
-    window.addEventListener('drop', onDrop);
-    return () => {
-      window.removeEventListener('dragenter', onEnter);
-      window.removeEventListener('dragover', onOver);
-      window.removeEventListener('dragleave', onLeave);
-      window.removeEventListener('drop', onDrop);
-    };
-  }, [authenticated, accId, handleUploadItems]);
-
-  // Full macOS Finder keyboard shortcuts:
-  // Cmd+A (Select All), Arrows (Navigate selection), Space (Quick Look), Cmd+O / Cmd+Down (Open),
-  // Cmd+Backspace (Trash / Permanent Delete), Cmd+1/2 (View), Esc, Backspace (Up Folder)
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const tag = document.activeElement?.tagName;
-      const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
-      const inBrowser = section !== 'shares' && section !== 'dashboard';
-
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && !isTyping && !previewFile && inBrowser) {
-        e.preventDefault();
-        if (files.length > 0) {
-          setSelectedIds(new Set(files.map((f) => f.id)));
-          setLastSelectedId(files[0].id);
-        }
-        return;
-      }
-
-      if ((e.metaKey || e.ctrlKey) && !isTyping && (e.key === '1' || e.key === '2')) {
-        e.preventDefault();
-        const next: ViewMode = e.key === '1' ? 'list' : 'grid';
-        setView(next);
-        localStorage.setItem('lvn-view', next);
-        return;
-      }
-
-      if (
-        (e.metaKey || e.ctrlKey) &&
-        !isTyping &&
-        !previewFile &&
-        inBrowser &&
-        (e.key.toLowerCase() === 'o' || e.key === 'ArrowDown') &&
-        selectedFile
-      ) {
-        e.preventDefault();
-        if (selectedFile.isFolder && !selectedFile.trashed) openFolder(selectedFile.id);
-        else if (!selectedFile.isFolder) setPreviewFile(selectedFile);
-        return;
-      }
-
-      if ((e.metaKey || e.ctrlKey) && e.key === 'Backspace' && !isTyping && !previewFile && inBrowser && selectedFiles.length > 0) {
-        e.preventDefault();
-        if (section === 'trash') {
-          const deletable = selectedFiles.filter((f) => f.canDelete);
-          if (deletable.length > 0) setDeleteConfirmFiles(deletable);
-        } else {
-          const trashable = selectedFiles.filter((f) => f.canTrash);
-          if (trashable.length === 1) void handleTrashFile(trashable[0]);
-          else if (trashable.length > 1) {
-            void runBatchAction(
-              trashable,
-              (f) => api.updateFile(accId, f.id, { trashed: true }),
-              `Moved ${trashable.length} items to Trash`
+  // Seamless Copy / Cut / Paste (LVN Drive ↔ LVN Drive + Mac/iOS Clipboard)
+  const handleCopyFiles = useCallback(
+    (targets: FileRecord[]) => {
+      if (targets.length === 0 || !accId) return;
+      const createdAt = Date.now();
+      setClipboard({ mode: 'copy', files: targets, createdAt });
+      if (targets.length === 1 && !targets[0].isFolder) {
+        const target = targets[0];
+        void copyFileToOSClipboard(accId, target).then(({ kind, osBlobSize }) => {
+          if (osBlobSize) {
+            setClipboard((prev) =>
+              prev && prev.createdAt === createdAt ? { ...prev, osBlobSize } : prev
             );
           }
-        }
+          showToast(
+            kind === 'internal'
+              ? `Copied "${target.name}" — press ⌘V to paste`
+              : `Copied "${target.name}" — paste here or in Mac apps (⌘V)`
+          );
+        });
+      } else {
+        showToast(
+          targets.length === 1
+            ? `Copied "${targets[0].name}" — press ⌘V in destination folder`
+            : `Copied ${targets.length} items — press ⌘V in destination folder`
+        );
+      }
+    },
+    [accId, showToast]
+  );
+
+  const handleCutFiles = useCallback(
+    (targets: FileRecord[]) => {
+      const movable = targets.filter((f) => f.canMove);
+      if (movable.length === 0) {
+        showToast('Selected items cannot be moved');
         return;
       }
+      setClipboard({ mode: 'cut', files: movable, createdAt: Date.now() });
+      showToast(
+        movable.length === 1
+          ? `Cut "${movable[0].name}" — press ⌘V in destination folder`
+          : `Cut ${movable.length} items — press ⌘V in destination folder`
+      );
+    },
+    [showToast]
+  );
 
-      if (
-        !e.metaKey &&
-        !e.ctrlKey &&
-        !isTyping &&
-        !previewFile &&
-        inBrowser &&
-        files.length > 0 &&
-        (e.key === 'ArrowDown' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowLeft')
-      ) {
-        e.preventDefault();
-        const currIdx = lastSelectedId ? files.findIndex((f) => f.id === lastSelectedId) : -1;
-        const delta = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1;
-        const nextIdx =
-          currIdx === -1
-            ? delta > 0
-              ? 0
-              : files.length - 1
-            : Math.max(0, Math.min(files.length - 1, currIdx + delta));
-        const nextFile = files[nextIdx];
-        if (nextFile) {
-          setSelectedIds(new Set([nextFile.id]));
-          setLastSelectedId(nextFile.id);
-        }
+  const handlePasteInternal = useCallback(async () => {
+    if (!accId || !clipboard || clipboard.files.length === 0) return;
+    if (section === 'trash' || section === 'shares' || section === 'dashboard') return;
+
+    const destId = section === 'drive' ? folderId : 'root';
+    const resolvedDest = destId === 'root' ? activeAccount?.rootFolderId || 'root' : destId;
+    const destName = crumbs[crumbs.length - 1]?.name || 'My Drive';
+
+    if (clipboard.mode === 'cut') {
+      const movableIds = clipboard.files
+        .filter((f) => f.parentId !== resolvedDest && f.id !== resolvedDest)
+        .map((f) => f.id);
+      if (movableIds.length === 0) {
+        showToast('Items are already in this folder');
         return;
       }
+      setClipboard(null);
+      await handleMoveFilesToFolder(movableIds, destId, destName);
+      return;
+    }
 
-      if (e.code === 'Space' && !isTyping && inBrowser) {
-        if (previewFile) {
-          e.preventDefault();
-          setPreviewFile(null);
-          return;
-        }
-        if (selectedFile && !selectedFile.isFolder) {
-          e.preventDefault();
-          setPreviewFile(selectedFile);
-          return;
-        }
+    showToast(
+      clipboard.files.length === 1
+        ? `Pasting "${clipboard.files[0].name}"...`
+        : `Pasting ${clipboard.files.length} items...`
+    );
+    try {
+      const res = await api.copyFiles(
+        accId,
+        clipboard.files.map((f) => f.id),
+        destId
+      );
+      refreshData();
+      if (res.failed === 0) {
+        showToast(res.copied === 1 ? `Pasted "${clipboard.files[0].name}"` : `Pasted ${res.copied} items`);
+      } else if (res.copied > 0) {
+        showToast(`Pasted ${res.copied} items (${res.failed} failed)`);
+      } else {
+        showToast(res.lastError || 'Paste failed');
       }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Paste failed');
+    }
+  }, [accId, activeAccount?.rootFolderId, clipboard, crumbs, folderId, handleMoveFilesToFolder, refreshData, section, showToast]);
 
-      if (e.key === 'Escape' && !isTyping && !previewFile && selectedIds.size > 0) {
-        clearSelection();
-        return;
-      }
-
-      if (e.key === 'Backspace' && !e.metaKey && !e.ctrlKey && !isTyping && !previewFile && crumbs.length > 1) {
-        openFolder(crumbs[crumbs.length - 2].id);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [
-    accId,
+  // Modular macOS Finder keyboard & OS Clipboard (Cmd+C/X/V, Cmd+A, Arrows, Space, Cmd+O, Cmd+Backspace)
+  useFinderKeyboard({
+    enabled: authenticated && !isSettingsRoute && Boolean(activeAccount),
+    section,
+    files,
     crumbs,
-    openFolder,
-    previewFile,
+    clipboard,
     selectedFile,
     selectedFiles,
     lastSelectedId,
-    files,
-    section,
-    selectedIds.size,
-    clearSelection,
-    handleTrashFile,
-    runBatchAction,
-  ]);
+    previewFile,
+    onSelectAll: () => {
+      if (files.length > 0) {
+        setSelectedIds(new Set(files.map((f) => f.id)));
+        setLastSelectedId(files[0].id);
+      }
+    },
+    onSelectSingle: (f) => {
+      setSelectedIds(new Set([f.id]));
+      setLastSelectedId(f.id);
+    },
+    onClearSelection: clearSelection,
+    onViewChange: (next) => {
+      setView(next);
+      localStorage.setItem('lvn-view', next);
+    },
+    onOpenFolder: openFolder,
+    onPreview: setPreviewFile,
+    onCopy: handleCopyFiles,
+    onCut: handleCutFiles,
+    onPasteInternal: () => void handlePasteInternal(),
+    onPasteOSFiles: (items) => {
+      showToast(items.length === 1 ? `Pasting "${items[0].file.name}"...` : `Pasting ${items.length} files...`);
+      void uploadItems(items);
+    },
+    onDeleteSelected: (targets) => {
+      if (section === 'trash') {
+        const deletable = targets.filter((f) => f.canDelete);
+        if (deletable.length > 0) setDeleteConfirmFiles(deletable);
+      } else {
+        const trashable = targets.filter((f) => f.canTrash);
+        if (trashable.length === 1) void handleTrashFile(trashable[0]);
+        else if (trashable.length > 1) {
+          void runBatchAction(
+            trashable,
+            (f) => api.updateFile(accId, f.id, { trashed: true }),
+            `Moved ${trashable.length} items to Trash`
+          );
+        }
+      }
+    },
+  });
 
   // Lightbox next/prev stepping
   const handleStepPreview = useCallback(
@@ -1175,7 +1019,7 @@ function AuthenticatedApp() {
         multiple
         className="hidden"
         onChange={(e) => {
-          void handleUploadItems(extractInputFiles(e.target.files));
+          void uploadItems(extractInputFiles(e.target.files));
           e.target.value = '';
         }}
       />
@@ -1186,7 +1030,7 @@ function AuthenticatedApp() {
         {...({ webkitdirectory: '' } as Record<string, string>)}
         className="hidden"
         onChange={(e) => {
-          void handleUploadItems(extractInputFiles(e.target.files));
+          void uploadItems(extractInputFiles(e.target.files));
           e.target.value = '';
         }}
       />
@@ -1195,23 +1039,13 @@ function AuthenticatedApp() {
         type="file"
         className="hidden"
         onChange={(e) => {
-          const picked = e.target.files?.[0];
-          const rec = resumingRecordRef.current;
-          resumingRecordRef.current = null;
+          handleResumePickedFile(e.target.files?.[0]);
           e.target.value = '';
-          if (!picked || !rec) return;
-          if (picked.size !== rec.size) {
-            showToast(`Please select the original "${rec.name}" to resume from ${Math.round((rec.offset / rec.size) * 100)}%`);
-            return;
-          }
-          void runResumableJob(rec, picked, 'resuming').then((ok) => {
-            if (ok) showToast(`Finished uploading ${rec.name}`);
-          });
         }}
       />
 
       {/* Drag & Drop Overlay */}
-      {dragging && (
+      {draggingExternal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-6 pointer-events-none"
           style={{ background: 'rgba(10,132,255,0.08)', backdropFilter: 'blur(3px)' }}
@@ -1341,39 +1175,111 @@ function AuthenticatedApp() {
                     </div>
                   )}
 
-                  {/* Mobile-only floating compact Path + Zoom pill right under search bar (keeps bottom 100% fullscreen) */}
-                  {section !== 'dashboard' && section !== 'shares' && (
-                    <MobileFloatingPathPill
-                      items={finderPathItems}
-                      view={view}
-                      gridScale={gridScale}
-                      vaultUnlocked={vaultUnlocked}
-                      onGridScaleChange={(scale) => {
-                        setGridScale(scale);
-                        localStorage.setItem('lvn-gridScale', String(scale));
-                      }}
-                      onNavigateFolder={openFolder}
-                      onLockVault={() => void handleLockVault()}
-                    />
-                  )}
+                  {/* Unified View Header: Title / Mobile Inline Breadcrumb + Compact Mobile Controls + Type Chips */}
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 mb-3.5">
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      {/* Mobile inline clickable breadcrumb when inside a subfolder; otherwise clean title */}
+                      {section !== 'dashboard' && section !== 'shares' && finderPathItems.length > 1 ? (
+                        <div className="md:hidden flex items-center gap-0.5 overflow-x-auto no-scrollbar whitespace-nowrap min-w-0 text-[13px]">
+                          {finderPathItems.map((seg, idx) => {
+                            const isLast = idx === finderPathItems.length - 1;
+                            const clickable = seg.isFolder && (!isLast || finderPathItems.length > 1);
+                            return (
+                              <span key={`${seg.id}-${idx}`} className="inline-flex items-center gap-0.5 shrink-0">
+                                {idx > 0 && (
+                                  <ChevronRight size={12} className="shrink-0 opacity-45" style={{ color: 'var(--ink-3)' }} />
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={!clickable}
+                                  onClick={() => clickable && openFolder(seg.id || 'root')}
+                                  style={{ color: isLast ? 'var(--ink)' : 'var(--ink-2)' }}
+                                  className={`max-w-[140px] truncate ${isLast ? 'font-semibold' : 'font-normal'} ${
+                                    clickable ? 'cursor-pointer' : 'cursor-default'
+                                  }`}
+                                >
+                                  {seg.name}
+                                </button>
+                              </span>
+                            );
+                          })}
+                        </div>
+                      ) : null}
 
-                  {/* Current View Title + Type Filter Chips (Full path lives cleanly in desktop bottom Finder Path Bar) */}
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
-                    <div className="flex items-center gap-2 min-w-0 text-sm font-semibold tracking-[-0.01em] truncate">
-                      {trimmedSearch ? (
-                        <span className="truncate">Search: &ldquo;{trimmedSearch}&rdquo;</span>
-                      ) : activeTagId ? (
-                        <span className="truncate">#{tags.find((t) => t.id === activeTagId)?.name}</span>
-                      ) : section !== 'drive' ? (
-                        <span className="capitalize">
-                          {section === 'shares'
-                            ? 'Shared Links'
-                            : section === 'dashboard'
-                              ? 'Storage Analytics'
-                              : section}
-                        </span>
-                      ) : (
-                        <span className="truncate">{crumbs[crumbs.length - 1]?.name || 'My Drive'}</span>
+                      <div
+                        className={`${
+                          section !== 'dashboard' && section !== 'shares' && finderPathItems.length > 1
+                            ? 'hidden md:flex'
+                            : 'flex'
+                        } items-center gap-2 min-w-0 text-sm font-semibold tracking-[-0.01em] truncate`}
+                      >
+                        {trimmedSearch ? (
+                          <span className="truncate">Search: &ldquo;{trimmedSearch}&rdquo;</span>
+                        ) : activeTagId ? (
+                          <span className="truncate">#{tags.find((t) => t.id === activeTagId)?.name}</span>
+                        ) : section !== 'drive' ? (
+                          <span className="capitalize">
+                            {section === 'shares'
+                              ? 'Shared Links'
+                              : section === 'dashboard'
+                                ? 'Storage Analytics'
+                                : section}
+                          </span>
+                        ) : (
+                          <span className="truncate">{crumbs[crumbs.length - 1]?.name || 'My Drive'}</span>
+                        )}
+                      </div>
+
+                      {/* Mobile-only compact right controls flush on the exact same title line (zero blank gap!) */}
+                      {section !== 'dashboard' && section !== 'shares' && (
+                        <div className="md:hidden flex items-center gap-1.5 shrink-0">
+                          {view === 'grid' && (
+                            <div
+                              style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+                              className="rounded-full h-7 px-1 border inline-flex items-center gap-0.5"
+                            >
+                              <button
+                                type="button"
+                                aria-label="Zoom out"
+                                disabled={gridScale <= 1}
+                                onClick={() => {
+                                  const next = Math.max(1, gridScale - 1);
+                                  setGridScale(next);
+                                  localStorage.setItem('lvn-gridScale', String(next));
+                                }}
+                                className="w-6 h-6 rounded-full flex items-center justify-center disabled:opacity-30 cursor-pointer"
+                                style={{ color: 'var(--ink-2)' }}
+                              >
+                                <Minus size={11} />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label="Zoom in"
+                                disabled={gridScale >= 5}
+                                onClick={() => {
+                                  const next = Math.min(5, gridScale + 1);
+                                  setGridScale(next);
+                                  localStorage.setItem('lvn-gridScale', String(next));
+                                }}
+                                className="w-6 h-6 rounded-full flex items-center justify-center disabled:opacity-30 cursor-pointer"
+                                style={{ color: 'var(--ink-2)' }}
+                              >
+                                <Plus size={11} />
+                              </button>
+                            </div>
+                          )}
+                          {vaultUnlocked && (
+                            <button
+                              type="button"
+                              onClick={() => void handleLockVault()}
+                              style={{ color: 'var(--primary)', background: 'var(--card)', borderColor: 'var(--border)' }}
+                              className="rounded-full h-7 px-2.5 border inline-flex items-center gap-1 text-[11px] font-medium cursor-pointer"
+                            >
+                              <Lock size={11} />
+                              <span>Lock</span>
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
 
@@ -1579,6 +1485,7 @@ function AuthenticatedApp() {
                   onPreview={(f) => setPreviewFile(f)}
                   onNativeShare={(f) => void handleNativeShare([f])}
                   onShare={(f) => setShareFile(f)}
+                  onCopy={(f) => handleCopyFiles([f])}
                   onEditTags={(f) => setTagFile(f)}
                   onCompress={(f) => setCompressFiles([f])}
                   onExtract={handleExtractArchive}
@@ -1589,6 +1496,7 @@ function AuthenticatedApp() {
                   onRestore={handleRestoreFile}
                   onDeletePermanent={handleDeletePermanentFile}
                   onBulkNativeShare={(targets) => void handleNativeShare(targets)}
+                  onBulkCopy={(targets) => handleCopyFiles(targets)}
                   onBulkCompress={(targets) => setCompressFiles(targets)}
                   onBulkMove={(targets) => setMoveFiles(targets)}
                   onBulkTrash={(targets) =>
@@ -1649,6 +1557,10 @@ function AuthenticatedApp() {
                 setMobileSheetOpen(false);
                 setShareFile(f);
               }}
+              onCopy={(f) => {
+                setMobileSheetOpen(false);
+                handleCopyFiles([f]);
+              }}
               onEditTags={(f) => {
                 setMobileSheetOpen(false);
                 setTagFile(f);
@@ -1689,6 +1601,9 @@ function AuthenticatedApp() {
             accountId={accId}
             view={view}
             selectedCount={contextMenu?.file && selectedIds.has(contextMenu.file.id) ? selectedFiles.length : 1}
+            clipboardCount={clipboard?.files.length || 0}
+            clipboardMode={clipboard?.mode || null}
+            canPasteHere={section !== 'trash' && section !== 'shares' && section !== 'dashboard'}
             onClose={() => setContextMenu(null)}
             onOpenFolder={openFolder}
             onPreview={(f) => setPreviewFile(f)}
@@ -1697,6 +1612,15 @@ function AuthenticatedApp() {
               void handleNativeShare(targets);
             }}
             onShare={(f) => setShareFile(f)}
+            onCopy={(f) => {
+              const targets = selectedIds.has(f.id) && selectedFiles.length > 1 ? selectedFiles : [f];
+              handleCopyFiles(targets);
+            }}
+            onCut={(f) => {
+              const targets = selectedIds.has(f.id) && selectedFiles.length > 1 ? selectedFiles : [f];
+              handleCutFiles(targets);
+            }}
+            onPaste={() => void handlePasteInternal()}
             onToggleStar={handleToggleStar}
             onEditTags={(f) => setTagFile(f)}
             onCompress={(f) => {
@@ -1706,7 +1630,12 @@ function AuthenticatedApp() {
             onExtract={handleExtractArchive}
             onToggleProtect={(f) => void handleToggleProtect(f)}
             onRename={(f) => setRenameFile(f)}
-            onMove={(f) => setMoveFiles([f])}
+            onMove={(f) => {
+              const targets = selectedIds.has(f.id) && selectedFiles.length > 1
+                ? selectedFiles.filter((x) => x.canMove)
+                : [f];
+              if (targets.length > 0) setMoveFiles(targets);
+            }}
             onTrash={(f) => {
               const targets = selectedIds.has(f.id) && selectedFiles.length > 1
                 ? selectedFiles.filter((x) => x.canTrash)
@@ -1863,6 +1792,42 @@ function AuthenticatedApp() {
         }}
       />
 
+      {/* Floating Clipboard Paste Bar (works cleanly on both Mac & iPhone/iPad!) */}
+      {activeAccount &&
+        clipboard &&
+        clipboard.files.length > 0 &&
+        selectedFiles.length <= 1 &&
+        section !== 'trash' &&
+        section !== 'shares' &&
+        section !== 'dashboard' && (
+          <div className="fixed bottom-24 md:bottom-12 left-1/2 -translate-x-1/2 z-30">
+            <div className="ios-glass pl-3 pr-1.5 py-1.5 rounded-full flex items-center gap-2 text-xs whitespace-nowrap">
+              <button
+                type="button"
+                onClick={() => void handlePasteInternal()}
+                style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+                className="px-3 py-1 rounded-full inline-flex items-center gap-1.5 font-medium hover:brightness-95 cursor-pointer"
+              >
+                <ClipboardPaste size={13} />
+                <span>
+                  {clipboard.mode === 'cut'
+                    ? `Move ${clipboard.files.length === 1 ? '1 item' : `${clipboard.files.length} items`} here`
+                    : `Paste ${clipboard.files.length === 1 ? '1 item' : `${clipboard.files.length} items`}`}
+                </span>
+              </button>
+              <button
+                type="button"
+                title="Clear clipboard"
+                onClick={() => setClipboard(null)}
+                style={{ color: 'var(--ink-3)' }}
+                className="p-1.5 rounded-full hover:bg-[var(--surface)] cursor-pointer"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          </div>
+        )}
+
       {/* Floating Multi-Select Bulk Action Bar */}
       {activeAccount && selectedFiles.length > 1 && (
         <div className="fixed bottom-32 md:bottom-12 left-1/2 -translate-x-1/2 z-30">
@@ -1934,6 +1899,14 @@ function AuthenticatedApp() {
                 )}
                 <button
                   type="button"
+                  onClick={() => handleCopyFiles(selectedFiles)}
+                  className="px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer"
+                >
+                  <Copy size={13} />
+                  <span>Copy</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setCompressFiles(selectedFiles)}
                   className="px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer"
                 >
@@ -1987,9 +1960,9 @@ function AuthenticatedApp() {
 
       <UploadQueueToast
         jobs={uploadJobs}
-        onClear={() => setUploadJobs([])}
-        onResumePaused={handleResumePausedJob}
-        onCancelJob={(id) => void handleCancelUploadJob(id)}
+        onClear={clearUploadJobs}
+        onResumePaused={resumePausedJob}
+        onCancelJob={(id) => void cancelUploadJob(id)}
       />
 
       {swUpdateReg && (

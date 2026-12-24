@@ -1,4 +1,4 @@
-import { Archive, FolderInput, Info, Layers, Lock, LockOpen, RotateCcw, Share, Trash2 } from 'lucide-react';
+import { Archive, Copy, FolderInput, Info, Layers, Lock, LockOpen, RotateCcw, Share, Trash2 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { formatBytes, formatDate, getExt, isExtractableArchive } from '../../lib/format';
 import type { FileRecord } from '../../lib/types';
@@ -12,6 +12,7 @@ interface FileDetailContentProps {
   onPreview: (f: FileRecord) => void;
   onNativeShare: (f: FileRecord) => void;
   onShare: (f: FileRecord) => void;
+  onCopy?: (f: FileRecord) => void;
   onEditTags: (f: FileRecord) => void;
   onCompress: (f: FileRecord) => void;
   onExtract: (f: FileRecord) => void;
@@ -22,6 +23,7 @@ interface FileDetailContentProps {
   onRestore: (f: FileRecord) => void;
   onDeletePermanent: (f: FileRecord) => void;
   onBulkNativeShare?: (files: FileRecord[]) => void;
+  onBulkCopy?: (files: FileRecord[]) => void;
   onBulkCompress?: (files: FileRecord[]) => void;
   onBulkMove?: (files: FileRecord[]) => void;
   onBulkTrash?: (files: FileRecord[]) => void;
@@ -37,6 +39,7 @@ export function FileDetailContent({
   onPreview,
   onNativeShare,
   onShare,
+  onCopy,
   onEditTags,
   onCompress,
   onExtract,
@@ -47,6 +50,7 @@ export function FileDetailContent({
   onRestore,
   onDeletePermanent,
   onBulkNativeShare,
+  onBulkCopy,
   onBulkCompress,
   onBulkMove,
   onBulkTrash,
@@ -134,6 +138,17 @@ export function FileDetailContent({
                 >
                   <Share size={13} />
                   <span>Send {shareableFiles.length} Files</span>
+                </button>
+              )}
+              {onBulkCopy && (
+                <button
+                  type="button"
+                  onClick={() => onBulkCopy(selectedFiles)}
+                  style={{ background: 'var(--card)', color: 'var(--ink)' }}
+                  className="w-full h-11 sm:h-9 px-3 rounded-xl b-all text-[13px] sm:text-xs font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Copy size={13} />
+                  <span>Copy {count} Items</span>
                 </button>
               )}
               {onBulkCompress && (
@@ -429,8 +444,18 @@ export function FileDetailContent({
               </>
             )}
 
-            {(file.canRename || file.canMove || file.canTrash) && (
-              <div className="flex gap-2 sm:gap-1.5 pt-1 text-xs">
+            {(onCopy || file.canRename || file.canMove || file.canTrash) && (
+              <div className="flex gap-1.5 pt-1 text-xs">
+                {onCopy && (
+                  <button
+                    type="button"
+                    onClick={() => onCopy(file)}
+                    style={{ background: 'var(--card)', color: 'var(--ink-2)' }}
+                    className="flex-1 h-10 sm:h-8 rounded-xl sm:rounded-lg b-all whitespace-nowrap hover:opacity-80 cursor-pointer"
+                  >
+                    Copy
+                  </button>
+                )}
                 {file.canRename && (
                   <button
                     type="button"
