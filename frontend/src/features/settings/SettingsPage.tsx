@@ -19,6 +19,7 @@ import { api } from '../../lib/api';
 import { formatBytes, formatRelative } from '../../lib/format';
 import { createPasskeyCredential, isWebAuthnSupported } from '../../lib/webauthn';
 import type { Account, AuthStatus, PasskeyRecord, ThemeMode, ViewMode } from '../../lib/types';
+import { ConfirmDialog } from '../../ui/ConfirmDialog';
 import { RecoveryPhraseGrid } from '../auth/AuthScreens';
 
 type SettingsTab = 'preferences' | 'storage' | 'security';
@@ -86,6 +87,12 @@ export function SettingsPage({
   const [pkName, setPkName] = useState('');
   const [newPhrase, setNewPhrase] = useState('');
   const [busy, setBusy] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    run: () => Promise<void>;
+  } | null>(null);
 
   useEffect(() => {
     api
@@ -144,9 +151,9 @@ export function SettingsPage({
   }
 
   const tabs: Array<{ id: SettingsTab; label: string; desc: string; icon: typeof SlidersHorizontal }> = [
-    { id: 'preferences', label: 'Preferences', desc: 'Appearance, view & sorting', icon: SlidersHorizontal },
-    { id: 'storage', label: 'Storage & Sync', desc: 'Connected Google Drive accounts', icon: HardDrive },
-    { id: 'security', label: 'Security', desc: 'Face ID, Touch ID & recovery phrase', icon: Shield },
+    { id: 'preferences', label: 'Preferences', desc: 'Theme, view & sort', icon: SlidersHorizontal },
+    { id: 'storage', label: 'Storage', desc: 'Google Drive & sync', icon: HardDrive },
+    { id: 'security', label: 'Security', desc: 'Face ID & recovery', icon: Shield },
   ];
 
   // Shared deck components so desktop shows tabbed decks & mobile stacks all decks cleanly like Instagram/iOS
@@ -161,7 +168,7 @@ export function SettingsPage({
             <div>
               <div className="text-[13px] font-medium">Theme</div>
               <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
-                Match your device or choose manually
+                Light, dark, or system
               </div>
             </div>
             <div className="grid grid-cols-3 gap-1 p-1 rounded-xl b-all sm:w-56" style={{ background: 'var(--bg)' }}>
@@ -195,7 +202,7 @@ export function SettingsPage({
             <div>
               <div className="text-[13px] font-medium">Default View</div>
               <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
-                Frameless photo grid or compact list
+                Grid or list
               </div>
             </div>
             <div className="inline-flex p-1 rounded-xl b-all" style={{ background: 'var(--bg)' }}>
@@ -220,9 +227,9 @@ export function SettingsPage({
 
           <div className="p-4 flex items-center justify-between gap-3">
             <div>
-              <div className="text-[13px] font-medium">Default Sort Order</div>
+              <div className="text-[13px] font-medium">Sort Order</div>
               <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
-                Folders always stay grouped first
+                Folders stay on top
               </div>
             </div>
             <select
@@ -314,7 +321,14 @@ export function SettingsPage({
                   <button
                     type="button"
                     title="Disconnect account"
-                    onClick={() => handleRemoveAccount(acc.id)}
+                    onClick={() =>
+                      setConfirmAction({
+                        title: 'Disconnect account?',
+                        message: `Remove ${acc.email} from LVN Drive? Your Drive files stay safe.`,
+                        confirmLabel: 'Disconnect',
+                        run: () => handleRemoveAccount(acc.id),
+                      })
+                    }
                     style={{ color: 'var(--error)' }}
                     className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-red-500/10 cursor-pointer"
                   >
@@ -350,9 +364,9 @@ export function SettingsPage({
               className="w-full p-4 flex items-center justify-between text-left hover:bg-[var(--hover)] transition-colors cursor-pointer"
             >
               <div>
-                <div className="text-[13px] font-medium">Force Full Re-index</div>
+                <div className="text-[13px] font-medium">Rebuild Index</div>
                 <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
-                  Rebuild local MySQL index &amp; refresh Drive permissions
+                  Refresh all files and permissions
                 </div>
               </div>
               <RefreshCw size={15} style={{ color: 'var(--ink-3)' }} />
@@ -390,7 +404,14 @@ export function SettingsPage({
               <button
                 type="button"
                 title="Remove passkey"
-                onClick={() => handleDeletePasskey(pk.id)}
+                onClick={() =>
+                  setConfirmAction({
+                    title: 'Remove passkey?',
+                    message: `Remove "${pk.name}" from sign-in?`,
+                    confirmLabel: 'Remove',
+                    run: () => handleDeletePasskey(pk.id),
+                  })
+                }
                 style={{ color: 'var(--error)' }}
                 className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-red-500/10 cursor-pointer shrink-0"
               >
@@ -439,16 +460,23 @@ export function SettingsPage({
                 <KeyRound size={16} />
               </div>
               <div className="min-w-0">
-                <div className="text-[13px] font-medium">12-Word BIP-39 Phrase</div>
+                <div className="text-[13px] font-medium">12-Word Phrase</div>
                 <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
-                  Auto-generated backup key stored as Argon2id hash
+                  Backup key if you lose Face ID
                 </div>
               </div>
             </div>
             <button
               type="button"
               disabled={busy}
-              onClick={handleRegeneratePhrase}
+              onClick={() =>
+                setConfirmAction({
+                  title: 'New recovery phrase?',
+                  message: 'Your old phrase will stop working.',
+                  confirmLabel: 'Regenerate',
+                  run: handleRegeneratePhrase,
+                })
+              }
               style={{ background: 'var(--surface)', color: 'var(--ink)' }}
               className="px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap hover:opacity-80 cursor-pointer shrink-0"
             >
@@ -498,9 +526,9 @@ export function SettingsPage({
         <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden divide-y divide-[var(--border)]">
           <div className="p-4 flex items-center justify-between gap-3">
             <div>
-              <div className="text-[13px] font-medium">Idle Auto-Lock</div>
+              <div className="text-[13px] font-medium">Auto-Lock</div>
               <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
-                Require Face ID / Touch ID after inactivity
+                Lock after inactivity
               </div>
             </div>
             <select
@@ -522,7 +550,7 @@ export function SettingsPage({
             className="w-full p-4 flex items-center gap-2.5 text-[13px] font-medium hover:bg-red-500/5 transition-colors cursor-pointer"
           >
             <LogOut size={16} />
-            <span>Lock &amp; Sign Out</span>
+            <span>Sign Out</span>
           </button>
         </div>
       </div>
@@ -608,6 +636,17 @@ export function SettingsPage({
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(confirmAction)}
+        title={confirmAction?.title || ''}
+        message={confirmAction?.message || ''}
+        confirmLabel={confirmAction?.confirmLabel || 'Confirm'}
+        onClose={() => setConfirmAction(null)}
+        onConfirm={async () => {
+          if (confirmAction) await confirmAction.run();
+        }}
+      />
     </div>
   );
 }

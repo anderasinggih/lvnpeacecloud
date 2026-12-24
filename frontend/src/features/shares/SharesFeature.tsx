@@ -14,15 +14,18 @@ import { api } from '../../lib/api';
 import { formatBytes, formatDate } from '../../lib/format';
 import type { FileRecord, PublicShareMeta, ShareLink } from '../../lib/types';
 import { FileIcon, MacFolderIcon } from '../../ui/FileIcon';
+import { ConfirmDialog } from '../../ui/ConfirmDialog';
 import { Modal } from '../../ui/Modal';
 
 interface SharesViewProps {
   shares: ShareLink[];
-  onRevoke: (id: number) => void;
+  onRevoke: (id: number) => Promise<void> | void;
   onToast: (msg: string) => void;
 }
 
 export function SharesView({ shares, onRevoke, onToast }: SharesViewProps) {
+  const [revokeTarget, setRevokeTarget] = useState<ShareLink | null>(null);
+
   if (shares.length === 0) {
     return (
       <div
@@ -30,69 +33,82 @@ export function SharesView({ shares, onRevoke, onToast }: SharesViewProps) {
         className="rounded-xl b-all p-12 text-center space-y-1.5"
       >
         <div className="text-sm font-medium" style={{ color: 'var(--ink)' }}>
-          No shared links yet
+          No shared links
         </div>
-        <div className="text-xs">Select any file or folder and click Share Link to create a clean link on your own domain.</div>
+        <div className="text-xs">Share any file or folder to create a link.</div>
       </div>
     );
   }
 
   return (
-    <div className="space-y-2.5">
-      {shares.map((s) => {
-        const fullUrl = `${window.location.origin}/s/${s.slug}`;
-        return (
-          <div
-            key={s.id}
-            style={{ background: 'var(--card)' }}
-            className="p-3.5 rounded-xl b-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-          >
-            <div className="min-w-0 space-y-0.5">
-              <div className="text-sm font-medium truncate flex items-center gap-2">
-                {s.isFolder && <MacFolderIcon size={16} />}
-                <span className="truncate">{s.fileName || s.fileId}</span>
+    <>
+      <div className="space-y-2.5">
+        {shares.map((s) => {
+          const fullUrl = `${window.location.origin}/s/${s.slug}`;
+          return (
+            <div
+              key={s.id}
+              style={{ background: 'var(--card)' }}
+              className="p-3.5 rounded-xl b-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="min-w-0 space-y-0.5">
+                <div className="text-sm font-medium truncate flex items-center gap-2">
+                  {s.isFolder && <MacFolderIcon size={16} />}
+                  <span className="truncate">{s.fileName || s.fileId}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs" style={{ color: 'var(--ink-2)' }}>
+                  <a href={`/s/${s.slug}`} target="_blank" rel="noreferrer" className="mono hover:underline" style={{ color: 'var(--primary)' }}>
+                    /s/{s.slug}
+                  </a>
+                  <span>·</span>
+                  <span>{s.isFolder ? 'Folder' : 'File'}</span>
+                  <span>·</span>
+                  <span>{s.hasPassword ? 'PIN' : 'Public'}</span>
+                  <span>·</span>
+                  <span>{s.expiresAt ? `Expires ${formatDate(s.expiresAt)}` : 'No expiry'}</span>
+                  <span>·</span>
+                  <span className="mono">{s.downloadCount} downloads</span>
+                </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2 text-xs" style={{ color: 'var(--ink-2)' }}>
-                <a href={`/s/${s.slug}`} target="_blank" rel="noreferrer" className="mono hover:underline" style={{ color: 'var(--primary)' }}>
-                  /s/{s.slug}
-                </a>
-                <span>·</span>
-                <span>{s.isFolder ? 'Folder' : 'File'}</span>
-                <span>·</span>
-                <span>{s.hasPassword ? 'PIN protected' : 'Public'}</span>
-                <span>·</span>
-                <span>{s.expiresAt ? `Expires ${formatDate(s.expiresAt)}` : 'Never expires'}</span>
-                <span>·</span>
-                <span className="mono">{s.downloadCount} downloads</span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(fullUrl).catch(() => {});
+                    onToast('Link copied');
+                  }}
+                  style={{ background: 'var(--surface)', color: 'var(--ink)' }}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1 hover:opacity-80 cursor-pointer"
+                >
+                  <Copy size={12} />
+                  <span>Copy</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRevokeTarget(s)}
+                  style={{ color: 'var(--error)' }}
+                  className="px-2 py-1.5 rounded-lg text-xs inline-flex items-center gap-1 hover:opacity-80 cursor-pointer"
+                >
+                  <Trash2 size={13} />
+                  <span>Revoke</span>
+                </button>
               </div>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.clipboard?.writeText(fullUrl).catch(() => {});
-                  onToast('Link copied');
-                }}
-                style={{ background: 'var(--surface)', color: 'var(--ink)' }}
-                className="px-2.5 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1 hover:opacity-80 cursor-pointer"
-              >
-                <Copy size={12} />
-                <span>Copy</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onRevoke(s.id)}
-                style={{ color: 'var(--error)' }}
-                className="px-2 py-1.5 rounded-lg text-xs inline-flex items-center gap-1 hover:opacity-80 cursor-pointer"
-              >
-                <Trash2 size={13} />
-                <span>Revoke</span>
-              </button>
-            </div>
-          </div>
-        );
-      })}
-    </div>
+          );
+        })}
+      </div>
+
+      <ConfirmDialog
+        open={Boolean(revokeTarget)}
+        title="Revoke link?"
+        message={`People with /s/${revokeTarget?.slug || ''} won't be able to open it.`}
+        confirmLabel="Revoke"
+        onClose={() => setRevokeTarget(null)}
+        onConfirm={async () => {
+          if (revokeTarget) await onRevoke(revokeTarget.id);
+        }}
+      />
+    </>
   );
 }
 
@@ -152,12 +168,9 @@ export function ShareCreateModal({ accountId, file, onClose, onCreated }: ShareC
     <Modal open={Boolean(file)} onClose={onClose}>
       <form onSubmit={handleSubmit} className="p-5 space-y-4">
         <div>
-          <div className="text-sm font-semibold">
-            {file?.isFolder ? 'Share Folder Link' : 'Create Share Link'}
-          </div>
+          <div className="text-sm font-semibold">Share Link</div>
           <div className="text-xs mt-0.5 truncate" style={{ color: 'var(--ink-3)' }}>
             {file?.name}
-            {file?.isFolder ? ' · Recipients can browse gallery & download as .zip' : ''}
           </div>
         </div>
 
@@ -568,24 +581,14 @@ export function PublicSharePage({ slug }: { slug: string }) {
                 </div>
               )}
 
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-                <div className="space-y-0.5 min-w-0">
-                  <div className="text-sm font-semibold break-words">{meta.fileName}</div>
-                  <div className="text-xs mono" style={{ color: 'var(--ink-3)' }}>
-                    {formatBytes(meta.fileSize)}
-                    {meta.expiresAt ? ` · Expires ${formatDate(meta.expiresAt)}` : ''}
-                    {' · '}
-                    {meta.downloadCount} downloads
-                  </div>
+              <div className="space-y-0.5 min-w-0 pt-1">
+                <div className="text-sm font-semibold break-words">{meta.fileName}</div>
+                <div className="text-xs mono" style={{ color: 'var(--ink-3)' }}>
+                  {formatBytes(meta.fileSize)}
+                  {meta.expiresAt ? ` · Expires ${formatDate(meta.expiresAt)}` : ''}
+                  {' · '}
+                  {meta.downloadCount} downloads
                 </div>
-                <a
-                  href={downloadUrl}
-                  style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-                  className="h-11 sm:h-9 px-4 rounded-xl text-xs font-medium inline-flex items-center justify-center gap-2 hover:brightness-95 shrink-0 whitespace-nowrap"
-                >
-                  <Download size={14} />
-                  <span>Download File</span>
-                </a>
               </div>
             </>
           )}

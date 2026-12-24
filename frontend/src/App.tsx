@@ -51,6 +51,7 @@ import { MediaPreviewModal } from './features/preview/MediaPreviewModal';
 import { PublicSharePage, ShareCreateModal, SharesView } from './features/shares/SharesFeature';
 import { SettingsPage } from './features/settings/SettingsPage';
 import { UploadQueueToast } from './features/upload/UploadQueue';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 
 const TYPE_CHIPS: Array<[FileTypeFilter, string]> = [
   ['all', 'All'],
@@ -119,6 +120,7 @@ function AuthenticatedApp() {
   const [renameFile, setRenameFile] = useState<FileRecord | null>(null);
   const [moveFiles, setMoveFiles] = useState<FileRecord[]>([]);
   const [compressFiles, setCompressFiles] = useState<FileRecord[]>([]);
+  const [trashConfirmFiles, setTrashConfirmFiles] = useState<FileRecord[]>([]);
   const [deleteConfirmFiles, setDeleteConfirmFiles] = useState<FileRecord[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [shareFile, setShareFile] = useState<FileRecord | null>(null);
@@ -236,7 +238,7 @@ function AuthenticatedApp() {
       setActiveAccountId(connectedId);
       localStorage.setItem('lvn-accountId', String(connectedId));
       window.history.replaceState({}, '', '/');
-      showToast('Google Drive connected! Indexing your files...');
+      showToast('Google Drive connected');
       return;
     }
     if (!activeAccountId || !accounts.some((a) => a.id === activeAccountId)) {
@@ -488,7 +490,7 @@ function AuthenticatedApp() {
         clearSelection();
       };
       if (s === 'trash' && !vaultUnlocked) {
-        requireVault('Trash is Locked', 'Authenticate with Face ID or Recovery Phrase', go);
+        requireVault('Trash is locked', 'Unlock to view', go);
         return;
       }
       go();
@@ -552,16 +554,18 @@ function AuthenticatedApp() {
     [accId, refreshData]
   );
 
+  const requestTrashFiles = useCallback((targets: FileRecord[]) => {
+    const trashable = targets.filter((f) => f.canTrash !== false);
+    if (trashable.length === 0) return;
+    setMobileSheetOpen(false);
+    setTrashConfirmFiles(trashable);
+  }, []);
+
   const handleTrashFile = useCallback(
-    async (f: FileRecord) => {
-      if (!accId) return;
-      await api.updateFile(accId, f.id, { trashed: true });
-      clearSelection();
-      setMobileSheetOpen(false);
-      refreshData();
-      showToast(`Moved "${f.name}" to Trash`);
+    (f: FileRecord) => {
+      requestTrashFiles([f]);
     },
-    [accId, clearSelection, refreshData, showToast]
+    [requestTrashFiles]
   );
 
   const handleRestoreFile = useCallback(
@@ -671,6 +675,25 @@ function AuthenticatedApp() {
     [accId, bulkBusy, clearSelection, refreshData, showToast]
   );
 
+  const executeTrashFiles = useCallback(
+    async (targets: FileRecord[]) => {
+      if (!accId || targets.length === 0) return;
+      if (targets.length === 1) {
+        await api.updateFile(accId, targets[0].id, { trashed: true });
+        clearSelection();
+        refreshData();
+        showToast('Moved to Trash');
+        return;
+      }
+      await runBatchAction(
+        targets,
+        (f) => api.updateFile(accId, f.id, { trashed: true }),
+        `Moved ${targets.length} items to Trash`
+      );
+    },
+    [accId, clearSelection, refreshData, runBatchAction, showToast]
+  );
+
   const openFolder = useCallback(
     (id: string) => {
       const normalizedId = !id || id === activeAccount?.rootFolderId ? 'root' : id;
@@ -739,16 +762,14 @@ function AuthenticatedApp() {
   );
 
   const handleDropToTrash = useCallback(
-    async (ids: string[]) => {
+    (ids: string[]) => {
       if (!accId || ids.length === 0) return;
-      const targets = ids.map((id) => files.find((f) => f.id === id) || ({ id } as FileRecord));
-      await runBatchAction(
-        targets,
-        (f) => api.updateFile(accId, f.id, { trashed: true }),
-        targets.length === 1 ? 'Moved to Trash' : `Moved ${targets.length} items to Trash`
-      );
+      const targets = ids
+        .map((id) => files.find((f) => f.id === id))
+        .filter((f): f is FileRecord => Boolean(f && f.canTrash));
+      if (targets.length > 0) requestTrashFiles(targets);
     },
-    [accId, files, runBatchAction]
+    [accId, files, requestTrashFiles]
   );
 
   // Modular chunked resumable upload manager (IndexedDB auto-resume + recursive folder drop)
@@ -780,24 +801,16 @@ function AuthenticatedApp() {
       setClipboard({ mode: 'copy', files: targets, createdAt });
       if (targets.length === 1 && !targets[0].isFolder) {
         const target = targets[0];
-        void copyFileToOSClipboard(accId, target).then(({ kind, osBlobSize }) => {
+        void copyFileToOSClipboard(accId, target).then(({ osBlobSize }) => {
           if (osBlobSize) {
             setClipboard((prev) =>
               prev && prev.createdAt === createdAt ? { ...prev, osBlobSize } : prev
             );
           }
-          showToast(
-            kind === 'internal'
-              ? `Copied "${target.name}" — press ⌘V to paste`
-              : `Copied "${target.name}" — paste here or in Mac apps (⌘V)`
-          );
+          showToast(`Copied "${target.name}"`);
         });
       } else {
-        showToast(
-          targets.length === 1
-            ? `Copied "${targets[0].name}" — press ⌘V in destination folder`
-            : `Copied ${targets.length} items — press ⌘V in destination folder`
-        );
+        showToast(targets.length === 1 ? `Copied "${targets[0].name}"` : `Copied ${targets.length} items`);
       }
     },
     [accId, showToast]
@@ -807,15 +820,11 @@ function AuthenticatedApp() {
     (targets: FileRecord[]) => {
       const movable = targets.filter((f) => f.canMove);
       if (movable.length === 0) {
-        showToast('Selected items cannot be moved');
+        showToast('Cannot move selection');
         return;
       }
       setClipboard({ mode: 'cut', files: movable, createdAt: Date.now() });
-      showToast(
-        movable.length === 1
-          ? `Cut "${movable[0].name}" — press ⌘V in destination folder`
-          : `Cut ${movable.length} items — press ⌘V in destination folder`
-      );
+      showToast(movable.length === 1 ? `Cut "${movable[0].name}"` : `Cut ${movable.length} items`);
     },
     [showToast]
   );
@@ -906,14 +915,7 @@ function AuthenticatedApp() {
         if (deletable.length > 0) setDeleteConfirmFiles(deletable);
       } else {
         const trashable = targets.filter((f) => f.canTrash);
-        if (trashable.length === 1) void handleTrashFile(trashable[0]);
-        else if (trashable.length > 1) {
-          void runBatchAction(
-            trashable,
-            (f) => api.updateFile(accId, f.id, { trashed: true }),
-            `Moved ${trashable.length} items to Trash`
-          );
-        }
+        if (trashable.length > 0) requestTrashFiles(trashable);
       }
     },
   });
@@ -1055,10 +1057,10 @@ function AuthenticatedApp() {
             className="px-8 py-6 rounded-2xl text-center space-y-1.5 shadow-xl"
           >
             <div className="text-sm font-semibold" style={{ color: 'var(--primary)' }}>
-              Drop files or folders to upload
+              Drop to upload
             </div>
             <div className="text-xs" style={{ color: 'var(--ink-2)' }}>
-              Folder structure preserved automatically · 4MB chunked resumable upload
+              Files and folders supported
             </div>
           </div>
         </div>
@@ -1124,7 +1126,6 @@ function AuthenticatedApp() {
                 localStorage.setItem('lvn-view', v);
               }}
               onOpenSidebar={() => setSidebarOpen(true)}
-              onOpenSettings={openSettings}
             />
 
             <main
@@ -1149,7 +1150,7 @@ function AuthenticatedApp() {
                   <div className="space-y-1">
                     <div className="text-sm font-semibold">Connect Google Drive</div>
                     <div className="text-xs leading-relaxed" style={{ color: 'var(--ink-2)' }}>
-                      Link your personal Google Drive account to start browsing with instant MySQL indexing.
+                      Link your Google Drive to get started.
                     </div>
                   </div>
                   <a
@@ -1393,25 +1394,25 @@ function AuthenticatedApp() {
                       </div>
                       <div className="space-y-1">
                         <div className="text-sm font-semibold">
-                          {lockedReason === 'trash' ? 'Trash is Locked' : 'Protected Folder'}
+                          {lockedReason === 'trash' ? 'Trash is locked' : 'Protected folder'}
                         </div>
                         <div className="text-xs leading-relaxed" style={{ color: 'var(--ink-2)' }}>
-                          Verify with Face ID / Touch ID or your recovery phrase to view these items.
+                          Unlock to view.
                         </div>
                       </div>
                       <button
                         type="button"
                         onClick={() =>
                           setVaultModal({
-                            title: lockedReason === 'trash' ? 'Trash is Locked' : 'Protected Folder',
-                            subtitle: 'Authenticate to unlock for 15 minutes',
+                            title: lockedReason === 'trash' ? 'Trash is locked' : 'Protected folder',
+                            subtitle: 'Unlock to continue',
                             onSuccess: () => refreshData(),
                           })
                         }
                         style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
                         className="w-full py-2.5 px-4 rounded-xl text-xs font-medium hover:brightness-95 cursor-pointer"
                       >
-                        Unlock Vault
+                        Unlock
                       </button>
                     </div>
                   ) : (
@@ -1499,13 +1500,7 @@ function AuthenticatedApp() {
                   onBulkCopy={(targets) => handleCopyFiles(targets)}
                   onBulkCompress={(targets) => setCompressFiles(targets)}
                   onBulkMove={(targets) => setMoveFiles(targets)}
-                  onBulkTrash={(targets) =>
-                    void runBatchAction(
-                      targets,
-                      (f) => api.updateFile(accId, f.id, { trashed: true }),
-                      `Moved ${targets.length} items to Trash`
-                    )
-                  }
+                  onBulkTrash={(targets) => requestTrashFiles(targets)}
                   onBulkRestore={(targets) =>
                     void runBatchAction(
                       targets,
@@ -1640,11 +1635,7 @@ function AuthenticatedApp() {
               const targets = selectedIds.has(f.id) && selectedFiles.length > 1
                 ? selectedFiles.filter((x) => x.canTrash)
                 : [f];
-              if (targets.length > 1) {
-                void runBatchAction(targets, (x) => api.updateFile(accId, x.id, { trashed: true }), `Moved ${targets.length} items to Trash`);
-              } else {
-                void handleTrashFile(f);
-              }
+              requestTrashFiles(targets);
             }}
             onRestore={(f) => {
               const targets = selectedIds.has(f.id) && selectedFiles.length > 1
@@ -1738,6 +1729,22 @@ function AuthenticatedApp() {
               }
             }}
           />
+          <ConfirmDialog
+            open={trashConfirmFiles.length > 0}
+            title={
+              trashConfirmFiles.length === 1
+                ? 'Move to Trash?'
+                : `Move ${trashConfirmFiles.length} items to Trash?`
+            }
+            message={
+              trashConfirmFiles.length === 1
+                ? `"${trashConfirmFiles[0]?.name}" will be moved to Trash.`
+                : 'You can restore them from Trash later.'
+            }
+            confirmLabel="Move to Trash"
+            onClose={() => setTrashConfirmFiles([])}
+            onConfirm={() => executeTrashFiles(trashConfirmFiles)}
+          />
           <ConfirmDeleteModal
             filesToDelete={deleteConfirmFiles}
             onClose={() => setDeleteConfirmFiles([])}
@@ -1828,9 +1835,9 @@ function AuthenticatedApp() {
           </div>
         )}
 
-      {/* Floating Multi-Select Bulk Action Bar */}
+      {/* Floating Multi-Select Bulk Action Bar (mobile/tablet only — desktop uses right inspector, zero duplicate bars!) */}
       {activeAccount && selectedFiles.length > 1 && (
-        <div className="fixed bottom-32 md:bottom-12 left-1/2 -translate-x-1/2 z-30">
+        <div className="lg:hidden fixed bottom-24 md:bottom-12 left-1/2 -translate-x-1/2 z-30">
           <div className="ios-glass px-3 py-2 rounded-full flex items-center gap-2 text-xs whitespace-nowrap">
             <span className="font-semibold px-1.5 mono">{selectedFiles.length} selected</span>
             <div className="h-4 w-px" style={{ background: 'var(--border)' }} />
@@ -1927,14 +1934,7 @@ function AuthenticatedApp() {
                   <button
                     type="button"
                     disabled={bulkBusy}
-                    onClick={() => {
-                      const targets = selectedFiles.filter((f) => f.canTrash);
-                      void runBatchAction(
-                        targets,
-                        (f) => api.updateFile(accId, f.id, { trashed: true }),
-                        `Moved ${targets.length} items to Trash`
-                      );
-                    }}
+                    onClick={() => requestTrashFiles(selectedFiles.filter((f) => f.canTrash))}
                     style={{ color: 'var(--error)' }}
                     className="px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 hover:bg-red-500/10 disabled:opacity-50 cursor-pointer"
                   >

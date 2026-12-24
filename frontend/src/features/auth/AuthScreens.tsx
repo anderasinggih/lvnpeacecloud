@@ -104,11 +104,11 @@ export function SetupScreen({ onComplete }: SetupScreenProps) {
             >
               <ShieldCheck size={22} />
             </div>
-            <h1 className="text-base font-semibold m-0">Save Your Recovery Phrase</h1>
+            <h1 className="text-base font-semibold m-0">Recovery Phrase</h1>
             <p className="text-xs m-0 leading-relaxed" style={{ color: 'var(--ink-2)' }}>
               {passkeyAdded
-                ? 'Face ID / Touch ID is enabled. Save these 12 auto-generated words as your backup key — shown only once.'
-                : 'Save these 12 auto-generated words as your backup key — shown only once.'}
+                ? 'Face ID is enabled. Save these 12 words as a backup — shown once.'
+                : 'Save these 12 words as your backup — shown once.'}
             </p>
           </div>
 
@@ -164,7 +164,7 @@ export function SetupScreen({ onComplete }: SetupScreenProps) {
             style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
             className="w-full h-10 rounded-xl text-xs font-medium hover:brightness-95 cursor-pointer"
           >
-            I&apos;ve Saved It — Enter LVN Drive
+            Continue
           </button>
         </div>
       </div>
@@ -181,9 +181,9 @@ export function SetupScreen({ onComplete }: SetupScreenProps) {
           >
             <Cloud size={24} />
           </div>
-          <h1 className="text-base font-semibold m-0">Welcome to LVN Drive</h1>
+          <h1 className="text-base font-semibold m-0">LVN Drive</h1>
           <p className="text-xs m-0 leading-relaxed" style={{ color: 'var(--ink-2)' }}>
-            No password to invent — unlock daily with Face ID / Touch ID, with an auto-generated 12-word recovery phrase.
+            Sign in with Face ID or Touch ID.
           </p>
         </div>
 
@@ -274,7 +274,7 @@ export function UnlockScreen({ status, onUnlocked }: UnlockScreenProps) {
           </div>
           <h1 className="text-base font-semibold m-0">LVN Drive</h1>
           <p className="text-xs m-0" style={{ color: 'var(--ink-2)' }}>
-            Unlock your personal cloud
+            Sign in to continue
           </p>
         </div>
 

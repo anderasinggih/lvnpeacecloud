@@ -238,7 +238,7 @@ export function DashboardView({
           >
             {monthlyActivity.length === 0 ? (
               <div className="w-full text-center text-xs" style={{ color: 'var(--ink-3)' }}>
-                No activity recorded yet.
+                No activity yet.
               </div>
             ) : (
               <div className="w-full grid grid-cols-6 gap-2.5">
@@ -288,7 +288,7 @@ export function DashboardView({
           <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">
             {largestFiles.length === 0 ? (
               <div className="px-4 py-8 text-center text-xs" style={{ color: 'var(--ink-3)' }}>
-                No files indexed yet.
+                No files yet.
               </div>
             ) : (
               largestFiles.map((f) => (
@@ -397,10 +397,7 @@ export function DashboardView({
               {duplicates.length === 0 ? (
                 <div className="px-4 py-3.5 flex items-center gap-2.5 text-xs">
                   <CheckCircle2 size={15} style={{ color: 'var(--success)' }} className="shrink-0" />
-                  <span className="font-medium">No duplicate files</span>
-                  <span className="truncate" style={{ color: 'var(--ink-3)' }}>
-                    · All checksums unique
-                  </span>
+                  <span className="font-medium">No duplicates</span>
                 </div>
               ) : (
                 duplicates.map((grp) => (
@@ -479,7 +476,7 @@ export function DashboardView({
                   style={{ color: 'var(--primary)' }}
                   className="text-[11px] font-medium hover:underline cursor-pointer"
                 >
-                  Manage all
+                  Manage
                 </button>
               </div>
               <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">

@@ -123,7 +123,7 @@ export function FileDetailContent({
                   className="w-full h-11 sm:h-9 px-3 rounded-xl b-all text-[13px] sm:text-xs font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 hover:bg-red-500/10 cursor-pointer"
                 >
                   <Trash2 size={13} />
-                  <span>Delete {canDeleteTargets.length} Permanently</span>
+                  <span>Delete ({canDeleteTargets.length})</span>
                 </button>
               )}
             </>
@@ -159,7 +159,7 @@ export function FileDetailContent({
                   className="w-full h-11 sm:h-9 px-3 rounded-xl b-all text-[13px] sm:text-xs font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Archive size={13} />
-                  <span>Compress {count} Items (.zip)</span>
+                  <span>Compress ({count})</span>
                 </button>
               )}
               <div className="flex gap-2 sm:gap-1.5">
@@ -201,9 +201,9 @@ export function FileDetailContent({
       >
         <Info size={24} className="opacity-50" />
         <div className="text-xs font-medium" style={{ color: 'var(--ink-2)' }}>
-          Select a file or folder
+          No selection
         </div>
-        <div className="text-xs leading-relaxed">Double-click to preview media or open a folder.</div>
+        <div className="text-xs leading-relaxed">Select an item to view details.</div>
       </div>
     );
   }
@@ -333,7 +333,7 @@ export function FileDetailContent({
                 style={{ color: 'var(--error)', background: 'var(--card)' }}
                 className="w-full h-11 sm:h-9 px-3 rounded-xl b-all text-[13px] sm:text-xs font-medium whitespace-nowrap cursor-pointer"
               >
-                Delete Permanently
+                Delete
               </button>
             )}
           </>
@@ -356,7 +356,7 @@ export function FileDetailContent({
                     style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
                     className="h-11 sm:h-9 px-3 rounded-xl text-[13px] sm:text-xs font-medium whitespace-nowrap cursor-pointer hover:opacity-85"
                   >
-                    Share Link
+                    Share
                   </button>
                 </div>
                 <div className="grid grid-cols-2 gap-2 sm:gap-1.5">
@@ -396,13 +396,13 @@ export function FileDetailContent({
                   </button>
                   <button
                     type="button"
-                    title="Send actual file via AirDrop, WhatsApp, or Apps"
+                    title="Send via AirDrop or apps"
                     onClick={() => onNativeShare(file)}
                     style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
                     className="h-11 sm:h-9 px-3 rounded-xl text-[13px] sm:text-xs font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-85"
                   >
                     <Share size={13} />
-                    <span>Send File</span>
+                    <span>Send</span>
                   </button>
                 </div>
                 <div className="grid grid-cols-3 gap-2 sm:gap-1.5">

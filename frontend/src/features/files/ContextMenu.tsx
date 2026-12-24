@@ -203,7 +203,7 @@ export function ContextMenu({
               onClick={() => run(() => onDeletePermanent(f))}
             >
               <Trash2 size={14} />
-              <span>{isBulk ? `Delete ${selectedCount} items permanently` : 'Delete Permanently'}</span>
+              <span>{isBulk ? `Delete ${selectedCount} items` : 'Delete'}</span>
             </button>
           )}
           {!f.canTrash && !f.canDelete && (
@@ -218,15 +218,15 @@ export function ContextMenu({
             <>
               <button type="button" className={itemCls} onClick={() => run(() => onOpenFolder(f.id))}>
                 <FolderOpen size={14} />
-                <span>Open Folder</span>
+                <span>Open</span>
               </button>
               <button type="button" className={itemCls} onClick={() => run(() => onShare(f))}>
                 <Link2 size={14} />
-                <span>Share Folder Link</span>
+                <span>Share Link</span>
               </button>
               <button type="button" className={itemCls} onClick={() => run(() => onToggleProtect(f))}>
                 {f.protected ? <LockOpen size={14} /> : <Lock size={14} />}
-                <span>{f.protected ? 'Remove Protection' : 'Protect Folder'}</span>
+                <span>{f.protected ? 'Unprotect' : 'Protect'}</span>
               </button>
             </>
           ) : (
@@ -237,7 +237,7 @@ export function ContextMenu({
               </button>
               <button type="button" className={itemCls} onClick={() => run(() => onNativeShare(f))}>
                 <Share size={14} />
-                <span>Send File (AirDrop / Apps…)</span>
+                <span>Send…</span>
               </button>
               <a
                 href={api.downloadUrl(accountId, f.id)}
@@ -249,7 +249,7 @@ export function ContextMenu({
               </a>
               <button type="button" className={itemCls} onClick={() => run(() => onShare(f))}>
                 <Link2 size={14} />
-                <span>Create Share Link</span>
+                <span>Share Link</span>
               </button>
             </>
           )}
@@ -271,20 +271,20 @@ export function ContextMenu({
 
           <button type="button" className={itemCls} onClick={() => run(() => onToggleStar(f))}>
             <Star size={14} fill={f.starred ? 'currentColor' : 'none'} />
-            <span>{f.starred ? 'Remove Star' : 'Add to Starred'}</span>
+            <span>{f.starred ? 'Unstar' : 'Star'}</span>
           </button>
           <button type="button" className={itemCls} onClick={() => run(() => onEditTags(f))}>
             <Tag size={14} />
-            <span>Edit Tags</span>
+            <span>Tags</span>
           </button>
           <button type="button" className={itemCls} onClick={() => run(() => onCompress(f))}>
             <Archive size={14} />
-            <span>{isBulk ? `Compress ${selectedCount} items to .zip` : 'Compress to .zip'}</span>
+            <span>{isBulk ? `Compress ${selectedCount} items` : 'Compress'}</span>
           </button>
           {!f.isFolder && isExtractableArchive(f.name) && (
             <button type="button" className={itemCls} onClick={() => run(() => onExtract(f))}>
               <PackageOpen size={14} />
-              <span>Extract Archive</span>
+              <span>Extract</span>
             </button>
           )}
 

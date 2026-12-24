@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { LayoutGrid, List, Menu, Search, Settings, X } from 'lucide-react';
+import { LayoutGrid, List, Menu, Search, X } from 'lucide-react';
 import type { ViewMode } from '../../lib/types';
 
 interface FloatingHeaderProps {
@@ -8,7 +8,6 @@ interface FloatingHeaderProps {
   view: ViewMode;
   onViewChange: (v: ViewMode) => void;
   onOpenSidebar: () => void;
-  onOpenSettings: () => void;
 }
 
 export function FloatingHeader({
@@ -17,7 +16,6 @@ export function FloatingHeader({
   view,
   onViewChange,
   onOpenSidebar,
-  onOpenSettings,
 }: FloatingHeaderProps) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -58,7 +56,7 @@ export function FloatingHeader({
               type="text"
               value={search}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Search Drive..."
+              placeholder="Search..."
               style={{ background: 'transparent', color: 'var(--ink)' }}
               className="w-full h-9 pr-7 text-[13px] border-0 bg-transparent focus:outline-none"
             />
@@ -76,7 +74,7 @@ export function FloatingHeader({
           </div>
         </div>
 
-        {/* Right: Clean View Switch + Settings (no nested pill borders) */}
+        {/* Right: Clean View Switch (Settings lives in Sidebar — zero duplicates) */}
         <div className="flex items-center gap-0.5 shrink-0">
           <div className="h-4 w-px mx-1" style={{ background: 'var(--border)' }} />
           <button
@@ -104,16 +102,6 @@ export function FloatingHeader({
             className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-[var(--hover)] cursor-pointer transition-colors"
           >
             <LayoutGrid size={15} />
-          </button>
-          <button
-            type="button"
-            title="Settings"
-            aria-label="Settings"
-            onClick={onOpenSettings}
-            style={{ color: 'var(--ink-2)' }}
-            className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-[var(--hover)] cursor-pointer transition-colors"
-          >
-            <Settings size={15} />
           </button>
         </div>
       </header>

@@ -468,12 +468,12 @@ export function ConfirmDeleteModal({
           </div>
           <div className="min-w-0 space-y-1">
             <div className="text-sm font-semibold">
-              {count === 1 ? 'Delete permanently?' : `Delete ${count} items permanently?`}
+              {count === 1 ? 'Delete permanently?' : `Delete ${count} items?`}
             </div>
             <p className="text-xs leading-relaxed break-words" style={{ color: 'var(--ink-2)' }}>
               {count === 1
-                ? `"${filesToDelete[0]?.name}" will be permanently erased from Google Drive. This cannot be undone.`
-                : `${count} selected items will be permanently erased from Google Drive. This cannot be undone.`}
+                ? `"${filesToDelete[0]?.name}" can't be recovered.`
+                : `${count} items will be deleted permanently.`}
             </p>
           </div>
         </div>
@@ -524,7 +524,7 @@ export function ConfirmDeleteModal({
             style={{ background: 'var(--error)', color: '#ffffff' }}
             className="px-4 py-2 rounded-lg font-medium whitespace-nowrap disabled:opacity-60 cursor-pointer hover:brightness-95"
           >
-            {busy ? `Deleting (${progress.done}/${progress.total})...` : 'Delete Permanently'}
+            {busy ? `Deleting (${progress.done}/${progress.total})...` : 'Delete'}
           </button>
         </div>
       </div>

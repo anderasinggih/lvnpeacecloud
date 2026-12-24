@@ -107,7 +107,7 @@ export function VaultUnlockModal({
             className="w-full py-2.5 px-4 rounded-xl text-xs font-medium flex items-center justify-center gap-2 hover:brightness-95 active:scale-[0.98] disabled:opacity-60 transition-all cursor-pointer"
           >
             <Fingerprint size={16} />
-            <span>{busy && !showPhrase ? 'Waiting for Face ID / Touch ID...' : 'Unlock with Face ID / Touch ID'}</span>
+            <span>{busy && !showPhrase ? 'Verifying...' : 'Unlock with Face ID'}</span>
           </button>
         )}
 
@@ -160,7 +160,7 @@ export function VaultUnlockModal({
         )}
 
         <p className="text-[11px] text-center" style={{ color: 'var(--ink-3)' }}>
-          Stays unlocked for 15 minutes or until you lock it manually.
+          Unlocks for 15 minutes.
         </p>
       </div>
     </Modal>
