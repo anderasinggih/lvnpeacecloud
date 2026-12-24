@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, Cloud, FolderInput, Lock, RefreshCw, RotateCcw, Star, Trash2, X } from 'lucide-react';
 import { ApiError, api } from './lib/api';
+import { buildRouteUrl, parseRoute, type AppRoute } from './lib/route';
 import type { Breadcrumb, FileRecord, FileTypeFilter, Section, ThemeMode, ViewMode } from './lib/types';
 import { SetupScreen, UnlockScreen } from './features/auth/AuthScreens';
 import { VaultUnlockModal } from './features/auth/VaultUnlockModal';
@@ -53,19 +54,20 @@ function AuthenticatedApp() {
   const [sortBy, setSortBy] = useState(() => localStorage.getItem('lvn-sortBy') || 'name');
   const [sortDir, setSortDir] = useState(() => localStorage.getItem('lvn-sortDir') || 'asc');
 
-  // Navigation state
+  // Navigation state (URL-driven single source of truth so reload & browser Back/Forward always preserve location)
   const [activeAccountId, setActiveAccountId] = useState<number | null>(() => {
     const raw = localStorage.getItem('lvn-accountId');
     return raw ? Number(raw) : null;
   });
-  const [section, setSection] = useState<Section>('drive');
-  const [folderId, setFolderId] = useState('root');
-  const [activeTagId, setActiveTagId] = useState<number | null>(null);
-  const [fileType, setFileType] = useState<FileTypeFilter>('all');
-  const [search, setSearch] = useState('');
+  const [route, setRoute] = useState<AppRoute>(() =>
+    parseRoute(window.location.pathname, window.location.search)
+  );
+  const [search, setSearch] = useState(() => parseRoute(window.location.pathname, window.location.search).search);
+  const lastNonSettingsUrl = useRef<string>('/');
 
-  // UI overlays & URL-synced Settings route (/settings)
-  const [pathname, setPathname] = useState(() => window.location.pathname);
+  const { isSettings: isSettingsRoute, section, folderId, activeTagId, fileType } = route;
+
+  // UI overlays
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [lastSelectedId, setLastSelectedId] = useState<string | null>(null);
@@ -98,20 +100,55 @@ function AuthenticatedApp() {
     toastTimer.current = window.setTimeout(() => setToastMsg(''), 2600);
   }, []);
 
-  const navigate = useCallback((to: string) => {
-    if (window.location.pathname !== to) {
-      window.history.pushState({}, '', to);
+  const navigateRoute = useCallback((next: AppRoute, options?: { replace?: boolean }) => {
+    const nextUrl = buildRouteUrl(next);
+    if (!next.isSettings) {
+      lastNonSettingsUrl.current = nextUrl;
     }
-    setPathname(to);
+    const currentUrl = window.location.pathname + window.location.search;
+    if (currentUrl !== nextUrl) {
+      if (options?.replace) {
+        window.history.replaceState({}, '', nextUrl);
+      } else {
+        window.history.pushState({}, '', nextUrl);
+      }
+    }
+    setRoute(next);
+    setSearch(next.search);
   }, []);
 
+  const openSettings = useCallback(() => {
+    lastNonSettingsUrl.current = buildRouteUrl(route);
+    navigateRoute({
+      isSettings: true,
+      section: 'drive',
+      folderId: 'root',
+      activeTagId: null,
+      fileType: 'all',
+      search: '',
+    });
+  }, [route, navigateRoute]);
+
+  const closeSettings = useCallback(() => {
+    const parsed = parseRoute(
+      new URL(lastNonSettingsUrl.current, window.location.origin).pathname,
+      new URL(lastNonSettingsUrl.current, window.location.origin).search
+    );
+    navigateRoute({ ...parsed, isSettings: false });
+  }, [navigateRoute]);
+
   useEffect(() => {
-    const onPop = () => setPathname(window.location.pathname);
+    const onPop = () => {
+      const parsed = parseRoute(window.location.pathname, window.location.search);
+      setRoute(parsed);
+      setSearch(parsed.search);
+      setSelectedIds(new Set());
+      setLastSelectedId(null);
+      setMobileSheetOpen(false);
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
-
-  const isSettingsRoute = pathname === '/settings' || pathname.startsWith('/settings/');
 
   // Theme application
   useEffect(() => {
@@ -344,24 +381,32 @@ function AuthenticatedApp() {
   const handleLockVault = useCallback(async () => {
     await api.lockVault();
     await qc.invalidateQueries({ queryKey: ['auth-status'] });
-    if (section === 'trash') {
-      setSection('drive');
-      setFolderId('root');
-    } else if (section === 'drive' && folderId !== 'root') {
-      setFolderId('root');
+    if (section === 'trash' || (section === 'drive' && folderId !== 'root')) {
+      navigateRoute({
+        isSettings: false,
+        section: 'drive',
+        folderId: 'root',
+        activeTagId: null,
+        fileType: 'all',
+        search: '',
+      });
     }
     clearSelection();
     refreshData();
     showToast('Vault locked');
-  }, [qc, section, folderId, clearSelection, refreshData, showToast]);
+  }, [qc, section, folderId, navigateRoute, clearSelection, refreshData, showToast]);
 
   const handleSelectSection = useCallback(
     (s: Section) => {
       const go = () => {
-        setSection(s);
-        setActiveTagId(null);
-        setSearch('');
-        if (s === 'drive') setFolderId('root');
+        navigateRoute({
+          isSettings: false,
+          section: s,
+          folderId: 'root',
+          activeTagId: null,
+          fileType: 'all',
+          search: '',
+        });
         clearSelection();
       };
       if (s === 'trash' && !vaultUnlocked) {
@@ -370,7 +415,7 @@ function AuthenticatedApp() {
       }
       go();
     },
-    [vaultUnlocked, requireVault, clearSelection]
+    [vaultUnlocked, requireVault, navigateRoute, clearSelection]
   );
 
   const handleToggleProtect = useCallback(
@@ -456,13 +501,17 @@ function AuthenticatedApp() {
 
   const openFolder = useCallback(
     (id: string) => {
+      const normalizedId = !id || id === activeAccount?.rootFolderId ? 'root' : id;
       const target = files.find((f) => f.id === id);
       const enter = () => {
-        setSection('drive');
-        setActiveTagId(null);
-        setFileType('all');
-        setSearch('');
-        setFolderId(id);
+        navigateRoute({
+          isSettings: false,
+          section: 'drive',
+          folderId: normalizedId,
+          activeTagId: null,
+          fileType: 'all',
+          search: '',
+        });
         clearSelection();
         setMobileSheetOpen(false);
       };
@@ -472,7 +521,7 @@ function AuthenticatedApp() {
       }
       enter();
     },
-    [files, vaultUnlocked, requireVault, clearSelection]
+    [files, activeAccount?.rootFolderId, vaultUnlocked, requireVault, navigateRoute, clearSelection]
   );
 
   // Hover folder prefetch for instant navigation
@@ -640,7 +689,7 @@ function AuthenticatedApp() {
           onSelectAccount={(id) => {
             setActiveAccountId(id);
             localStorage.setItem('lvn-accountId', String(id));
-            setFolderId('root');
+            lastNonSettingsUrl.current = '/';
             clearSelection();
           }}
           onAccountsChanged={refreshData}
@@ -652,10 +701,13 @@ function AuthenticatedApp() {
           }}
           onLogout={async () => {
             await api.logout();
-            navigate('/');
+            navigateRoute(
+              { isSettings: false, section: 'drive', folderId: 'root', activeTagId: null, fileType: 'all', search: '' },
+              { replace: true }
+            );
             void qc.invalidateQueries({ queryKey: ['auth-status'] });
           }}
-          onBack={() => navigate('/')}
+          onBack={closeSettings}
           onToast={showToast}
         />
         {toastMsg && (
@@ -713,16 +765,28 @@ function AuthenticatedApp() {
           onSelectAccount={(id) => {
             setActiveAccountId(id);
             localStorage.setItem('lvn-accountId', String(id));
-            setFolderId('root');
+            navigateRoute({
+              isSettings: false,
+              section: 'drive',
+              folderId: 'root',
+              activeTagId: null,
+              fileType: 'all',
+              search: '',
+            });
             clearSelection();
           }}
           section={section}
           activeTagId={activeTagId}
           onSelectSection={handleSelectSection}
           onSelectTag={(id) => {
-            setActiveTagId(id);
-            setSection('drive');
-            setSearch('');
+            navigateRoute({
+              isSettings: false,
+              section: 'drive',
+              folderId: 'root',
+              activeTagId: id,
+              fileType: 'all',
+              search: '',
+            });
             clearSelection();
           }}
           counts={countsQuery.data}
@@ -731,7 +795,7 @@ function AuthenticatedApp() {
           onUploadClick={() => fileInputRef.current?.click()}
           onNewFolderClick={() => setNewFolderOpen(true)}
           onNewTagClick={() => setNewTagOpen(true)}
-          onOpenSettings={() => navigate('/settings')}
+          onOpenSettings={openSettings}
         />
 
         {/* Workspace Area: Center Column (Floating Header scoped ONLY here!) + Right Detail Inspector */}
@@ -741,6 +805,7 @@ function AuthenticatedApp() {
               search={search}
               onSearchChange={(val) => {
                 setSearch(val);
+                navigateRoute({ ...route, search: val }, { replace: true });
                 clearSelection();
               }}
               view={view}
@@ -749,7 +814,7 @@ function AuthenticatedApp() {
                 localStorage.setItem('lvn-view', v);
               }}
               onOpenSidebar={() => setSidebarOpen(true)}
-              onOpenSettings={() => navigate('/settings')}
+              onOpenSettings={openSettings}
             />
 
             <main
@@ -823,7 +888,7 @@ function AuthenticatedApp() {
                               key={key}
                               type="button"
                               onClick={() => {
-                                setFileType(key);
+                                navigateRoute({ ...route, fileType: key });
                                 if (key === 'image') setView('grid');
                                 clearSelection();
                               }}
