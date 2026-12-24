@@ -77,7 +77,7 @@ function directUploadChunkXHR(
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', uploadUrl, true);
     xhr.withCredentials = false;
-    xhr.timeout = 180_000;
+    xhr.timeout = 300_000;
     xhr.setRequestHeader('Content-Type', mimeType || 'application/octet-stream');
     if (contentRange) {
       xhr.setRequestHeader('Content-Range', contentRange);
@@ -87,9 +87,14 @@ function directUploadChunkXHR(
     signal?.addEventListener('abort', onAbort, { once: true });
     const cleanup = () => signal?.removeEventListener('abort', onAbort);
 
+    let lastProgressAt = 0;
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && onUploadProgress) {
-        onUploadProgress(e.loaded);
+        const now = Date.now();
+        if (now - lastProgressAt >= 100 || e.loaded >= e.total) {
+          lastProgressAt = now;
+          onUploadProgress(e.loaded);
+        }
       }
     };
 
@@ -387,7 +392,15 @@ export const api = {
       return finalized.file || null;
     }
 
-    const CHUNK = 8 * 1024 * 1024; // 8 MiB (multiple of 256 KiB required by Google Drive)
+    // Adaptive chunk size (always a multiple of 256 KiB as required by Google Drive):
+    // <= 32 MiB: single-shot direct PUT (zero round-trip overhead)
+    // <= 256 MiB: 16 MiB chunks, > 256 MiB: 32 MiB chunks to saturate full WiFi/fiber upload speed
+    const CHUNK =
+      total <= 32 * 1024 * 1024
+        ? total
+        : total <= 256 * 1024 * 1024
+          ? 16 * 1024 * 1024
+          : 32 * 1024 * 1024;
     let uploaded: FileRecord | null = null;
 
     while (offset < total) {

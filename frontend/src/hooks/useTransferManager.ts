@@ -33,6 +33,7 @@ interface PendingUploadEntry {
 }
 
 const MAX_STREAM_DOWNLOAD_BYTES = 250 * 1024 * 1024; // 250 MiB in-memory blob cap
+const UPLOAD_CONCURRENCY = 3; // 3 parallel direct-to-Drive uploads for ~3x faster multi-file/folder batches
 
 function triggerBrowserSave(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -68,20 +69,40 @@ export function useTransferManager({
   const resumingRecordRef = useRef<PersistedUpload | null>(null);
   const pausedUploadsRef = useRef<Map<string, PersistedUpload>>(new Map());
   const uploadQueueRef = useRef<PendingUploadEntry[]>([]);
-  const queueRunningRef = useRef(false);
+  const activeWorkersRef = useRef(0);
+  const folderCacheRef = useRef<Map<string, Promise<string>>>(new Map());
+  const batchStatsRef = useRef({ uploaded: 0, lastName: '' });
+  const refreshTimerRef = useRef<number | undefined>(undefined);
   const cancelledIdsRef = useRef<Set<string>>(new Set());
   const controllersRef = useRef<Map<string, AbortController>>(new Map());
   const resumedAccountRef = useRef<number>(0);
   const dragCounter = useRef(0);
+
+  const scheduleRefresh = useCallback(
+    (immediate = false) => {
+      window.clearTimeout(refreshTimerRef.current);
+      if (immediate) {
+        onRefresh();
+        return;
+      }
+      refreshTimerRef.current = window.setTimeout(() => onRefresh(), 450);
+    },
+    [onRefresh]
+  );
 
   const patchTransfer = useCallback((id: string, patch: Partial<TransferItem>) => {
     setTransfers((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
   }, []);
 
   const runResumableJob = useCallback(
-    async (rec: PersistedUpload, blob: Blob, initialStatus: 'active' | 'resuming') => {
+    async (
+      rec: PersistedUpload,
+      blob: Blob,
+      initialStatus: 'active' | 'resuming',
+      savePromise?: Promise<void>
+    ) => {
       if (cancelledIdsRef.current.has(rec.id)) {
-        await deletePendingUpload(rec.id);
+        await (savePromise || Promise.resolve()).then(() => deletePendingUpload(rec.id));
         return false;
       }
 
@@ -120,15 +141,17 @@ export function useTransferManager({
           signal: ac.signal,
           onSessionReady: (uploadId) => {
             rec.uploadId = uploadId;
-            void updatePendingUpload(rec.id, { uploadId });
+            void (savePromise || Promise.resolve()).then(() => updatePendingUpload(rec.id, { uploadId }));
             patchTransfer(rec.id, { uploadId });
           },
           onProgress: (pct, uploadedBytes) => {
             rec.offset = uploadedBytes;
             const now = Date.now();
-            if (now - lastPersistAt > 1000 || pct >= 100) {
+            if (now - lastPersistAt > 1200 || pct >= 100) {
               lastPersistAt = now;
-              void updatePendingUpload(rec.id, { offset: uploadedBytes });
+              void (savePromise || Promise.resolve()).then(() =>
+                updatePendingUpload(rec.id, { offset: uploadedBytes })
+              );
             }
             const elapsedSec = Math.max(0.2, (now - startedAt) / 1000);
             const deltaBytes = Math.max(0, uploadedBytes - startOffset);
@@ -144,7 +167,8 @@ export function useTransferManager({
         });
 
         controllersRef.current.delete(rec.id);
-        await deletePendingUpload(rec.id);
+        // Clean up IndexedDB after any non-blocking initial save finishes (zero race, zero zombie entries)
+        void (savePromise || Promise.resolve()).then(() => deletePendingUpload(rec.id));
         pausedUploadsRef.current.delete(rec.id);
         patchTransfer(rec.id, {
           progress: 100,
@@ -154,13 +178,13 @@ export function useTransferManager({
           status: 'done',
           error: undefined,
         });
-        onRefresh();
+        scheduleRefresh(false);
         return true;
       } catch (err) {
         controllersRef.current.delete(rec.id);
         if (ac.signal.aborted || cancelledIdsRef.current.has(rec.id)) {
           if (rec.uploadId) await api.cancelUpload(rec.uploadId).catch(() => {});
-          await deletePendingUpload(rec.id);
+          await (savePromise || Promise.resolve()).then(() => deletePendingUpload(rec.id));
           setTransfers((prev) => prev.filter((t) => t.id !== rec.id));
           return false;
         }
@@ -169,64 +193,71 @@ export function useTransferManager({
         return false;
       }
     },
-    [onRefresh, patchTransfer]
+    [scheduleRefresh, patchTransfer]
   );
 
-  // Process the waiting upload queue sequentially so every queued file is visible upfront
-  const drainUploadQueue = useCallback(async () => {
-    if (queueRunningRef.current) return;
-    queueRunningRef.current = true;
-    const folderCache = new Map<string, string>();
-    let uploadedCount = 0;
-    let lastName = '';
-
-    try {
-      while (uploadQueueRef.current.length > 0) {
-        const next = uploadQueueRef.current.shift()!;
-        if (cancelledIdsRef.current.has(next.id)) {
-          setTransfers((prev) => prev.filter((t) => t.id !== next.id));
-          continue;
-        }
-        try {
-          const targetParent = await ensureFolderPath(
-            next.accountId,
-            next.baseParent,
-            next.item.relativeDir,
-            folderCache
-          );
-          const persisted: PersistedUpload = {
-            id: next.id,
-            accountId: next.accountId,
-            parentId: targetParent,
-            name: next.item.file.name,
-            displayName: next.displayName,
-            mimeType: next.item.file.type || 'application/octet-stream',
-            size: next.item.file.size,
-            lastModified: next.item.file.lastModified,
-            uploadId: '',
-            offset: 0,
-            file: next.item.file,
-            createdAt: Date.now(),
-          };
-          await savePendingUpload(persisted);
-          const ok = await runResumableJob(persisted, next.item.file, 'active');
-          if (ok) {
-            uploadedCount++;
-            lastName = next.item.file.name;
+  // Process the waiting upload queue with up to 3 concurrent direct-to-Drive workers
+  const drainUploadQueue = useCallback(() => {
+    const worker = async () => {
+      try {
+        while (uploadQueueRef.current.length > 0) {
+          const next = uploadQueueRef.current.shift()!;
+          if (cancelledIdsRef.current.has(next.id)) {
+            setTransfers((prev) => prev.filter((t) => t.id !== next.id));
+            continue;
           }
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : 'Upload failed';
-          patchTransfer(next.id, { status: 'error', speedBps: undefined, error: msg });
+          try {
+            const targetParent = await ensureFolderPath(
+              next.accountId,
+              next.baseParent,
+              next.item.relativeDir,
+              folderCacheRef.current
+            );
+            const persisted: PersistedUpload = {
+              id: next.id,
+              accountId: next.accountId,
+              parentId: targetParent,
+              name: next.item.file.name,
+              displayName: next.displayName,
+              mimeType: next.item.file.type || 'application/octet-stream',
+              size: next.item.file.size,
+              lastModified: next.item.file.lastModified,
+              uploadId: '',
+              offset: 0,
+              file: next.item.file,
+              createdAt: Date.now(),
+            };
+            // Start IndexedDB snapshot in background (0 ms upload startup latency)
+            const savePromise = savePendingUpload(persisted);
+            const ok = await runResumableJob(persisted, next.item.file, 'active', savePromise);
+            if (ok) {
+              batchStatsRef.current.uploaded++;
+              batchStatsRef.current.lastName = next.item.file.name;
+            }
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : 'Upload failed';
+            patchTransfer(next.id, { status: 'error', speedBps: undefined, error: msg });
+          }
+        }
+      } finally {
+        activeWorkersRef.current--;
+        if (activeWorkersRef.current === 0 && uploadQueueRef.current.length === 0) {
+          folderCacheRef.current.clear();
+          const { uploaded, lastName } = batchStatsRef.current;
+          batchStatsRef.current = { uploaded: 0, lastName: '' };
+          if (uploaded > 0) {
+            scheduleRefresh(true);
+            onToast(uploaded === 1 ? `Uploaded ${lastName}` : `Uploaded ${uploaded} files`);
+          }
         }
       }
-      if (uploadedCount > 0) {
-        onRefresh();
-        onToast(uploadedCount === 1 ? `Uploaded ${lastName}` : `Uploaded ${uploadedCount} files`);
-      }
-    } finally {
-      queueRunningRef.current = false;
+    };
+
+    while (activeWorkersRef.current < UPLOAD_CONCURRENCY && uploadQueueRef.current.length > 0) {
+      activeWorkersRef.current++;
+      void worker();
     }
-  }, [runResumableJob, patchTransfer, onRefresh, onToast]);
+  }, [runResumableJob, patchTransfer, scheduleRefresh, onToast]);
 
   // Silent Auto-Resume after reload (reads IndexedDB queue + Google Drive byte offset)
   useEffect(() => {

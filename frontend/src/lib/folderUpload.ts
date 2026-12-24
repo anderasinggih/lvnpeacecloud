@@ -128,27 +128,32 @@ export function extractInputFiles(fileList: FileList | null): QueuedUploadItem[]
 }
 
 /**
- * Creates nested destination folders on Google Drive on demand, caching created IDs across files in a batch.
+ * Creates nested destination folders on Google Drive on demand using a single-flight Promise cache
+ * so concurrent upload workers never create duplicate subfolders.
  */
 export async function ensureFolderPath(
   accountId: number,
   baseParentId: string,
   relativeDir: string,
-  cache: Map<string, string>
+  cache: Map<string, Promise<string>>
 ): Promise<string> {
   if (!relativeDir) return baseParentId;
   const parts = relativeDir.split('/').filter(Boolean);
   let currParent = baseParentId;
   for (const seg of parts) {
     const key = `${currParent}/${seg}`;
-    const existing = cache.get(key);
-    if (existing) {
-      currParent = existing;
-      continue;
+    let pending = cache.get(key);
+    if (!pending) {
+      pending = api
+        .createFolder(accountId, currParent, seg)
+        .then((created) => created.id)
+        .catch((err) => {
+          cache.delete(key);
+          throw err;
+        });
+      cache.set(key, pending);
     }
-    const created = await api.createFolder(accountId, currParent, seg);
-    cache.set(key, created.id);
-    currParent = created.id;
+    currParent = await pending;
   }
   return currParent;
 }
