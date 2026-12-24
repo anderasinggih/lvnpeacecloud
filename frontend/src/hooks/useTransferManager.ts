@@ -59,6 +59,11 @@ export interface BatchProgress {
   etaSeconds: number | null;
 }
 
+export interface PreparingStatus {
+  phase: 'scanning' | 'checking';
+  count: number;
+}
+
 interface PendingUploadEntry {
   id: string;
   accountId: number;
@@ -133,6 +138,7 @@ export function useTransferManager({
 }: UseTransferManagerArgs) {
   const [transfers, setTransfers] = useState<TransferItem[]>([]);
   const [batchProgress, setBatchProgress] = useState<BatchProgress | null>(null);
+  const [preparing, setPreparing] = useState<PreparingStatus | null>(null);
   const [draggingExternal, setDraggingExternal] = useState(false);
   const [pendingConflict, setPendingConflict] = useState<PendingUploadConflict | null>(null);
 
@@ -140,7 +146,10 @@ export function useTransferManager({
   accountIdRef.current = accountId;
   const transfersRef = useRef<TransferItem[]>(transfers);
   transfersRef.current = transfers;
+  const pendingConflictRef = useRef<PendingUploadConflict | null>(pendingConflict);
+  pendingConflictRef.current = pendingConflict;
   const batchCompletedBytesRef = useRef(0);
+  const intakeChainRef = useRef<Promise<void>>(Promise.resolve());
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
@@ -725,16 +734,26 @@ export function useTransferManager({
     replaceFileId,
   });
 
-  // Check for existing files before queuing uploads; deduplicates against live queue & prompts Skip / Replace / Keep Both for Drive collisions
+  // Check for existing files before queuing uploads; deduplicates against live queue + pending conflict modals
   const uploadItems = useCallback(
     async (items: QueuedUploadItem[]) => {
       if (items.length === 0 || !accountId) return;
       const baseParent = section === 'drive' ? folderId : 'root';
 
-      // 1. Deduplicate against files ALREADY active or waiting in the current queue (prevents 7,000 -> 14,000!)
+      // 1. Deduplicate against active, waiting, AND currently-open conflict modals (prevents double-drop duplicates!)
       const liveKeys = new Set<string>(inFlightKeysRef.current.values());
       for (const q of uploadQueueRef.current) {
         liveKeys.add(`${q.accountId}|${q.baseParent}|${q.displayName}`);
+      }
+      const pendingBatches = [
+        ...(pendingConflictRef.current ? [pendingConflictRef.current] : []),
+        ...conflictQueueRef.current,
+      ];
+      for (const b of pendingBatches) {
+        for (const bi of b.items) {
+          const dn = bi.relativeDir ? `${bi.relativeDir}/${bi.file.name}` : bi.file.name;
+          liveKeys.add(`${b.accountId}|${b.baseParent}|${dn}`);
+        }
       }
 
       // If re-dropping items that are sitting in Paused, cleanly replace the stale Paused entries
@@ -788,6 +807,7 @@ export function useTransferManager({
         );
       }
 
+      setPreparing({ phase: 'checking', count: filteredItems.length });
       let conflicts: UploadConflict[] = [];
       try {
         const check = await api.checkUploadConflicts(
@@ -803,6 +823,8 @@ export function useTransferManager({
       } catch {
         // Fail open if index check fails so uploads are never blocked
         conflicts = [];
+      } finally {
+        setPreparing(null);
       }
 
       if (conflicts.length > 0) {
@@ -812,6 +834,7 @@ export function useTransferManager({
             conflictQueueRef.current.push(batch);
             return curr;
           }
+          pendingConflictRef.current = batch;
           return batch;
         });
         return;
@@ -1113,10 +1136,23 @@ export function useTransferManager({
       dragCounter.current = 0;
       setDraggingExternal(false);
       if (e.dataTransfer) {
-        void extractDroppedEntries(e.dataTransfer).then((queued) => {
-          if (queued.length > 0) {
-            playDrop();
-            void uploadItems(queued);
+        // Immediately show scanning feedback so user never thinks a 7,000-file drop didn't register
+        setPreparing({ phase: 'scanning', count: 0 });
+        playDrop();
+        const scanPromise = extractDroppedEntries(e.dataTransfer, (count) => {
+          setPreparing({ phase: 'scanning', count });
+        });
+        // Serialize intake so back-to-back drops always deduplicate cleanly against the first drop
+        intakeChainRef.current = intakeChainRef.current.then(async () => {
+          try {
+            const queued = await scanPromise;
+            if (queued.length > 0) {
+              await uploadItems(queued);
+            } else {
+              setPreparing(null);
+            }
+          } catch {
+            setPreparing(null);
           }
         });
       }
@@ -1279,13 +1315,18 @@ export function useTransferManager({
   }, [drainUploadQueue, onToast, uploadItems]);
 
   const openFolderPicker = useCallback(async () => {
-    const picked = await pickFolderWithHandles();
+    const picked = await pickFolderWithHandles((count) => {
+      setPreparing({ phase: 'scanning', count });
+    });
     if (picked === null) {
+      setPreparing(null);
       folderInputRef.current?.click();
       return;
     }
     if (picked.length > 0) {
-      void uploadItems(picked);
+      await uploadItems(picked);
+    } else {
+      setPreparing(null);
     }
   }, [uploadItems]);
 
@@ -1579,6 +1620,7 @@ export function useTransferManager({
   return {
     transfers,
     batchProgress,
+    preparing,
     activeCount,
     waitingCount,
     pausedCount,

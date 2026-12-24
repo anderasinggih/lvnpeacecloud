@@ -820,6 +820,7 @@ function AuthenticatedApp() {
   const {
     transfers,
     batchProgress,
+    preparing,
     pendingBadgeCount,
     draggingExternal,
     pendingConflict,
@@ -2160,6 +2161,7 @@ function AuthenticatedApp() {
       <TransferMiniPill
         transfers={transfers}
         batchProgress={batchProgress}
+        preparing={preparing}
         hidden={section === 'transfers'}
         onOpenTransfers={() => handleSelectSection('transfers')}
         onCancel={(id) => void cancelTransfer(id)}

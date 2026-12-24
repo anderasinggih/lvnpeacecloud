@@ -6,17 +6,19 @@ import {
   ChevronUp,
   Clock,
   ExternalLink,
+  Loader2,
   PauseCircle,
   RotateCw,
   X,
 } from 'lucide-react';
-import type { BatchProgress } from '../../hooks/useTransferManager';
+import type { BatchProgress, PreparingStatus } from '../../hooks/useTransferManager';
 import { formatBytes, formatEta, formatEtaSeconds } from '../../lib/format';
 import type { TransferItem } from '../../lib/types';
 
 interface TransferMiniPillProps {
   transfers: TransferItem[];
   batchProgress: BatchProgress | null;
+  preparing: PreparingStatus | null;
   hidden: boolean;
   onOpenTransfers: () => void;
   onCancel: (id: string) => void;
@@ -31,6 +33,7 @@ interface TransferMiniPillProps {
 export function TransferMiniPill({
   transfers,
   batchProgress,
+  preparing,
   hidden,
   onOpenTransfers,
   onCancel,
@@ -57,6 +60,21 @@ export function TransferMiniPill({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [expanded]);
+
+  if (preparing && !expanded) {
+    const label =
+      preparing.phase === 'checking'
+        ? `Checking ${preparing.count.toLocaleString()} files…`
+        : preparing.count > 0
+          ? `Scanning ${preparing.count.toLocaleString()} files…`
+          : 'Scanning files…';
+    return (
+      <div className="ios-glass fixed bottom-24 md:bottom-11 right-3 sm:right-4 z-40 h-9 px-3 rounded-full flex items-center gap-2 text-xs max-w-[calc(100vw-24px)]">
+        <Loader2 size={14} className="animate-spin shrink-0" style={{ color: 'var(--primary)' }} />
+        <span className="mono text-[11px] font-medium truncate">{label}</span>
+      </div>
+    );
+  }
 
   if (hidden || !hasLive) return null;
 

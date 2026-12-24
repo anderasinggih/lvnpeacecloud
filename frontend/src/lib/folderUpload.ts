@@ -82,7 +82,12 @@ function readAllDirectoryEntries(entry: FSEntry): Promise<FSEntry[]> {
   });
 }
 
-async function walkEntry(entry: FSEntry, dirPrefix: string, out: QueuedUploadItem[]): Promise<void> {
+async function walkEntry(
+  entry: FSEntry,
+  dirPrefix: string,
+  out: QueuedUploadItem[],
+  onScanCount?: (count: number) => void
+): Promise<void> {
   if (shouldSkipName(entry.name)) return;
 
   if (entry.isFile && entry.file) {
@@ -94,6 +99,9 @@ async function walkEntry(entry: FSEntry, dirPrefix: string, out: QueuedUploadIte
     });
     if (file) {
       out.push({ file, relativeDir: dirPrefix });
+      if (onScanCount && (out.length === 1 || out.length % 100 === 0)) {
+        onScanCount(out.length);
+      }
     }
     return;
   }
@@ -102,7 +110,7 @@ async function walkEntry(entry: FSEntry, dirPrefix: string, out: QueuedUploadIte
     const nextPrefix = dirPrefix ? `${dirPrefix}/${entry.name}` : entry.name;
     const children = await readAllDirectoryEntries(entry);
     for (const child of children) {
-      await walkEntry(child, nextPrefix, out);
+      await walkEntry(child, nextPrefix, out, onScanCount);
     }
   }
 }
@@ -111,7 +119,8 @@ async function walkFSHandle(
   handle: FSFileHandleLike | FSDirHandleLike,
   dirPrefix: string,
   rootDirHandle: FSDirHandleLike | undefined,
-  out: QueuedUploadItem[]
+  out: QueuedUploadItem[],
+  onScanCount?: (count: number) => void
 ): Promise<void> {
   if (shouldSkipName(handle.name)) return;
 
@@ -124,6 +133,9 @@ async function walkFSHandle(
         fileHandle: handle,
         rootDirHandle,
       });
+      if (onScanCount && (out.length === 1 || out.length % 100 === 0)) {
+        onScanCount(out.length);
+      }
     } catch {
       // skip unreadable OS file
     }
@@ -135,7 +147,7 @@ async function walkFSHandle(
     const root = rootDirHandle || handle;
     try {
       for await (const child of handle.values()) {
-        await walkFSHandle(child, nextPrefix, root, out);
+        await walkFSHandle(child, nextPrefix, root, out, onScanCount);
       }
     } catch {
       // skip unreadable directory
@@ -148,7 +160,10 @@ async function walkFSHandle(
  * Prefers FileSystemHandle (Chrome/Arc/Edge) so 8,000+ queued files persist cleanly across refreshes
  * without copying gigabytes into IndexedDB; gracefully falls back to webkitGetAsEntry on Safari/Firefox.
  */
-export async function extractDroppedEntries(dt: DataTransfer): Promise<QueuedUploadItem[]> {
+export async function extractDroppedEntries(
+  dt: DataTransfer,
+  onScanCount?: (count: number) => void
+): Promise<QueuedUploadItem[]> {
   const items = dt.items ? Array.from(dt.items) : [];
 
   // Snapshot handle promises OR legacy entries synchronously before any await (never call both on the same item in Chrome!)
@@ -191,7 +206,7 @@ export async function extractDroppedEntries(dt: DataTransfer): Promise<QueuedUpl
     if (handles.length > 0) {
       const out: QueuedUploadItem[] = [];
       for (const h of handles) {
-        await walkFSHandle(h, '', undefined, out);
+        await walkFSHandle(h, '', undefined, out, onScanCount);
       }
       if (out.length > 0) return out;
     }
@@ -200,7 +215,7 @@ export async function extractDroppedEntries(dt: DataTransfer): Promise<QueuedUpl
   if (legacyEntries.length > 0) {
     const out: QueuedUploadItem[] = [];
     for (const entry of legacyEntries) {
-      await walkEntry(entry, '', out);
+      await walkEntry(entry, '', out, onScanCount);
     }
     return out;
   }
@@ -217,13 +232,18 @@ export async function extractDroppedEntries(dt: DataTransfer): Promise<QueuedUpl
  * Walks a FileSystemDirectoryHandle returned by showDirectoryPicker() so folder uploads
  * retain persistent OS handles (enabling 1-click Resume All after page reloads).
  */
-export async function walkDirectoryHandle(dirHandle: FSDirHandleLike): Promise<QueuedUploadItem[]> {
+export async function walkDirectoryHandle(
+  dirHandle: FSDirHandleLike,
+  onScanCount?: (count: number) => void
+): Promise<QueuedUploadItem[]> {
   const out: QueuedUploadItem[] = [];
-  await walkFSHandle(dirHandle, '', undefined, out);
+  await walkFSHandle(dirHandle, '', undefined, out, onScanCount);
   return out;
 }
 
-export async function pickFolderWithHandles(): Promise<QueuedUploadItem[] | null> {
+export async function pickFolderWithHandles(
+  onScanCount?: (count: number) => void
+): Promise<QueuedUploadItem[] | null> {
   const picker = (
     window as unknown as {
       showDirectoryPicker?: (opts?: { mode?: 'read' | 'readwrite' }) => Promise<FSDirHandleLike>;
@@ -232,7 +252,7 @@ export async function pickFolderWithHandles(): Promise<QueuedUploadItem[] | null
   if (typeof picker !== 'function') return null;
   try {
     const dirHandle = await picker({ mode: 'read' });
-    return await walkDirectoryHandle(dirHandle);
+    return await walkDirectoryHandle(dirHandle, onScanCount);
   } catch (err) {
     // AbortError means user cancelled picker -> return [] so caller does NOT fall back to <input>
     if (err instanceof DOMException && err.name === 'AbortError') return [];
