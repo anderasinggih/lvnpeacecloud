@@ -261,6 +261,27 @@ func (p *Provider) StartScheduler(ctx context.Context) {
 	interval := time.Duration(p.cfg.SyncIntervalSeconds) * time.Second
 	log.Printf("[sync] mode=poll (interval: %s)", interval)
 	go func() {
+		runPass := func() {
+			accounts, err := p.db.ListAccounts(ctx)
+			if err != nil {
+				return
+			}
+			for _, acc := range accounts {
+				if acc.Provider != "gdrive" {
+					continue
+				}
+				if acc.StartPageToken == "" {
+					if err := p.FullSync(ctx, acc.ID); err != nil {
+						log.Printf("[sync] full sync error (account %d): %v", acc.ID, err)
+					}
+					continue
+				}
+				if err := p.DeltaSync(ctx, acc.ID); err != nil {
+					log.Printf("[sync] poll delta error (account %d): %v", acc.ID, err)
+				}
+			}
+		}
+		runPass()
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -268,17 +289,7 @@ func (p *Provider) StartScheduler(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				accounts, err := p.db.ListAccounts(ctx)
-				if err != nil {
-					continue
-				}
-				for _, acc := range accounts {
-					if acc.Provider == "gdrive" && acc.StartPageToken != "" {
-						if err := p.DeltaSync(ctx, acc.ID); err != nil {
-							log.Printf("[sync] poll delta error (account %d): %v", acc.ID, err)
-						}
-					}
-				}
+				runPass()
 			}
 		}
 	}()
