@@ -131,6 +131,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/public/shares/{slug}/unlock", s.withRateLimit(s.authLimiter, s.handlePublicShareUnlock))
 	mux.HandleFunc("GET /s/{slug}/stream", s.handlePublicShareStream)
 	mux.HandleFunc("GET /s/{slug}/download", s.handlePublicShareDownload)
+	mux.HandleFunc("GET /s/{slug}/thumbnail", s.handlePublicShareThumbnail)
 
 	// Realtime Sync, SSE & Webhook
 	mux.HandleFunc("POST /api/sync", s.requireAuth(s.handleManualSync))
@@ -170,13 +171,23 @@ func (s *Server) spaHandler() http.Handler {
 			fileServer.ServeHTTP(w, r)
 			return
 		}
-		// SPA fallback to index.html for client routes (e.g. /s/{slug})
+		// SPA fallback to index.html for client routes (e.g. /s/{slug}, /folder/{id}, /dashboard)
 		indexBytes, err := fs.ReadFile(staticFS, "index.html")
 		if err != nil {
 			http.NotFound(w, r)
 			return
 		}
+		htmlBody := string(indexBytes)
+		// Inject Open Graph preview meta tags for WhatsApp / Telegram / iMessage on /s/{slug}
+		if strings.HasPrefix(cleanPath, "s/") {
+			slug := strings.TrimPrefix(cleanPath, "s/")
+			if slug != "" && !strings.Contains(slug, "/") {
+				if ogTags := s.buildShareOGTags(r.Context(), slug); ogTags != "" {
+					htmlBody = strings.Replace(htmlBody, "</head>", ogTags+"\n  </head>", 1)
+				}
+			}
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write(indexBytes)
+		_, _ = w.Write([]byte(htmlBody))
 	})
 }

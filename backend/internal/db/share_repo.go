@@ -38,19 +38,20 @@ func (d *DB) CreateShareLink(ctx context.Context, accountID int64, slug, fileID,
 
 func (d *DB) GetShareBySlug(ctx context.Context, slug string) (*model.ShareLink, error) {
 	var (
-		sl  model.ShareLink
-		exp sql.NullTime
+		sl       model.ShareLink
+		isFolder int
+		exp      sql.NullTime
 	)
 	err := d.sql.QueryRowContext(ctx, `
 		SELECT sl.id, sl.account_id, sl.slug, sl.file_id,
-		       COALESCE(f.name, ''), COALESCE(f.mime_type, ''), COALESCE(f.size, 0),
+		       COALESCE(f.name, ''), COALESCE(f.mime_type, ''), COALESCE(f.size, 0), COALESCE(f.is_folder, 0),
 		       sl.password_hash, sl.expires_at, sl.download_count, sl.created_at
 		FROM share_links sl
 		LEFT JOIN files f ON f.account_id = sl.account_id AND f.id = sl.file_id
 		WHERE sl.slug = ?
 	`, slug).Scan(
 		&sl.ID, &sl.AccountID, &sl.Slug, &sl.FileID,
-		&sl.FileName, &sl.FileMimeType, &sl.FileSize,
+		&sl.FileName, &sl.FileMimeType, &sl.FileSize, &isFolder,
 		&sl.PasswordHash, &exp, &sl.DownloadCount, &sl.CreatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -59,6 +60,7 @@ func (d *DB) GetShareBySlug(ctx context.Context, slug string) (*model.ShareLink,
 	if err != nil {
 		return nil, err
 	}
+	sl.IsFolder = isFolder == 1
 	sl.HasPassword = sl.PasswordHash != ""
 	if exp.Valid {
 		t := exp.Time.UTC()
@@ -70,7 +72,7 @@ func (d *DB) GetShareBySlug(ctx context.Context, slug string) (*model.ShareLink,
 func (d *DB) ListShares(ctx context.Context, accountID int64, fileID string) ([]model.ShareLink, error) {
 	query := `
 		SELECT sl.id, sl.account_id, sl.slug, sl.file_id,
-		       COALESCE(f.name, ''), COALESCE(f.mime_type, ''), COALESCE(f.size, 0),
+		       COALESCE(f.name, ''), COALESCE(f.mime_type, ''), COALESCE(f.size, 0), COALESCE(f.is_folder, 0),
 		       sl.password_hash, sl.expires_at, sl.download_count, sl.created_at
 		FROM share_links sl
 		LEFT JOIN files f ON f.account_id = sl.account_id AND f.id = sl.file_id
@@ -91,15 +93,19 @@ func (d *DB) ListShares(ctx context.Context, accountID int64, fileID string) ([]
 
 	list := make([]model.ShareLink, 0)
 	for rows.Next() {
-		var sl model.ShareLink
-		var exp sql.NullTime
+		var (
+			sl       model.ShareLink
+			isFolder int
+			exp      sql.NullTime
+		)
 		if err := rows.Scan(
 			&sl.ID, &sl.AccountID, &sl.Slug, &sl.FileID,
-			&sl.FileName, &sl.FileMimeType, &sl.FileSize,
+			&sl.FileName, &sl.FileMimeType, &sl.FileSize, &isFolder,
 			&sl.PasswordHash, &exp, &sl.DownloadCount, &sl.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
+		sl.IsFolder = isFolder == 1
 		sl.HasPassword = sl.PasswordHash != ""
 		if exp.Valid {
 			t := exp.Time.UTC()

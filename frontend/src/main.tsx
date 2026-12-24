@@ -31,7 +31,26 @@ window.addEventListener('keydown', (e) => {
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker
+      .register('/sw.js')
+      .then((reg) => {
+        const notifyUpdate = () => {
+          window.dispatchEvent(new CustomEvent('lvn-sw-update', { detail: reg }));
+        };
+        if (reg.waiting) {
+          notifyUpdate();
+        }
+        reg.addEventListener('updatefound', () => {
+          const worker = reg.installing;
+          if (!worker) return;
+          worker.addEventListener('statechange', () => {
+            if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+              notifyUpdate();
+            }
+          });
+        });
+      })
+      .catch(() => {});
   });
 }
 

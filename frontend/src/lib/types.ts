@@ -99,6 +99,7 @@ export interface ShareLink {
   fileName?: string;
   fileMimeType?: string;
   fileSize?: number;
+  isFolder?: boolean;
   hasPassword: boolean;
   expiresAt?: string | null;
   downloadCount: number;
@@ -110,10 +111,14 @@ export interface PublicShareMeta {
   fileName: string;
   fileMimeType: string;
   fileSize: number;
+  isFolder: boolean;
   requiresPassword: boolean;
   unlocked: boolean;
   expiresAt?: string | null;
   downloadCount: number;
+  currentFolderId?: string;
+  items?: FileRecord[];
+  breadcrumbs?: Breadcrumb[];
 }
 
 export interface DocBlock {

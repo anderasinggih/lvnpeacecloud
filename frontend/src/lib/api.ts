@@ -318,7 +318,10 @@ export const api = {
     }),
 
   // Public Share
-  publicShareMeta: (slug: string) => request<PublicShareMeta>(`/api/public/shares/${encodeURIComponent(slug)}`),
+  publicShareMeta: (slug: string, folderId?: string) =>
+    request<PublicShareMeta>(
+      `/api/public/shares/${encodeURIComponent(slug)}${folderId ? `?folderId=${encodeURIComponent(folderId)}` : ''}`
+    ),
   unlockPublicShare: (slug: string, pin: string) =>
     request<{ unlocked: boolean }>(`/api/public/shares/${encodeURIComponent(slug)}/unlock`, {
       method: 'POST',

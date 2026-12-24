@@ -423,6 +423,90 @@ func (d *DB) IsPathProtected(ctx context.Context, accountID int64, itemID string
 	return hit == 1, nil
 }
 
+// IsDescendantOf verifies that itemID equals ancestorID or lives strictly beneath ancestorID
+// (and is non-trashed and owned by accountID), preventing unauthorized traversal on public folder shares.
+func (d *DB) IsDescendantOf(ctx context.Context, accountID int64, itemID, ancestorID string) (bool, error) {
+	if itemID == "" || ancestorID == "" {
+		return false, nil
+	}
+	if itemID == ancestorID {
+		return true, nil
+	}
+	var hit int
+	err := d.sql.QueryRowContext(ctx, `
+		WITH RECURSIVE trail AS (
+			SELECT id, parent_id, 0 AS depth
+			FROM files
+			WHERE account_id = ? AND id = ? AND owned_by_me = 1 AND trashed = 0
+			UNION ALL
+			SELECT f.id, f.parent_id, t.depth + 1
+			FROM files f
+			INNER JOIN trail t ON f.id = t.parent_id AND f.account_id = ?
+			WHERE t.depth < 32 AND t.parent_id <> '' AND f.owned_by_me = 1 AND f.trashed = 0
+		)
+		SELECT EXISTS(SELECT 1 FROM trail WHERE id = ?)
+	`, accountID, itemID, accountID, ancestorID).Scan(&hit)
+	if err != nil {
+		return false, err
+	}
+	return hit == 1, nil
+}
+
+// ListPublicFolderChildren lists non-trashed, non-protected children of a publicly shared folder.
+func (d *DB) ListPublicFolderChildren(ctx context.Context, accountID int64, folderID string) ([]model.FileRecord, error) {
+	rows, err := d.sql.QueryContext(ctx, fmt.Sprintf(`
+		SELECT %s
+		FROM files f
+		LEFT JOIN files p ON p.account_id = f.account_id AND p.id = f.parent_id
+		LEFT JOIN protected_folders pf ON pf.account_id = f.account_id AND pf.folder_id = f.id
+		WHERE f.account_id = ? AND f.owned_by_me = 1 AND f.trashed = 0 AND f.parent_id = ? AND pf.folder_id IS NULL
+		ORDER BY f.is_folder DESC, f.name ASC
+		LIMIT 1000
+	`, fileSelectCols), accountID, folderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanFiles(rows)
+}
+
+// GetScopedBreadcrumbs builds a breadcrumb trail starting strictly at rootFolderID (never leaking parent folders above a public share).
+func (d *DB) GetScopedBreadcrumbs(ctx context.Context, accountID int64, rootFolderID, rootName, targetID string) ([]model.Breadcrumb, error) {
+	result := []model.Breadcrumb{{ID: rootFolderID, Name: rootName, IsFolder: true, FileType: "folder"}}
+	if targetID == "" || targetID == rootFolderID {
+		return result, nil
+	}
+	rows, err := d.sql.QueryContext(ctx, `
+		WITH RECURSIVE trail AS (
+			SELECT id, name, parent_id, is_folder, file_type, 0 AS depth
+			FROM files
+			WHERE account_id = ? AND id = ? AND owned_by_me = 1 AND trashed = 0
+			UNION ALL
+			SELECT f.id, f.name, f.parent_id, f.is_folder, f.file_type, t.depth + 1
+			FROM files f
+			INNER JOIN trail t ON f.id = t.parent_id AND f.account_id = ?
+			WHERE t.depth < 32 AND t.parent_id <> '' AND t.id <> ?
+		)
+		SELECT id, name, is_folder, file_type FROM trail WHERE id <> ? ORDER BY depth DESC
+	`, accountID, targetID, accountID, rootFolderID, rootFolderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			b        model.Breadcrumb
+			isFolder int
+		)
+		if err := rows.Scan(&b.ID, &b.Name, &isFolder, &b.FileType); err != nil {
+			return nil, err
+		}
+		b.IsFolder = isFolder == 1
+		result = append(result, b)
+	}
+	return result, rows.Err()
+}
+
 func (d *DB) GetFolderCounts(ctx context.Context, accountID int64) (model.FolderCounts, error) {
 	var c model.FolderCounts
 	err := d.sql.QueryRowContext(ctx, `

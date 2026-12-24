@@ -32,6 +32,8 @@ interface SettingsPageProps {
   sortBy: string;
   sortDir: string;
   onSortChange: (by: string, dir: string) => void;
+  autoLockMins: number;
+  onAutoLockChange: (mins: number) => void;
   accounts: Account[];
   activeAccountId: number | null;
   onSelectAccount: (id: number) => void;
@@ -68,6 +70,8 @@ export function SettingsPage({
   sortBy,
   sortDir,
   onSortChange,
+  autoLockMins,
+  onAutoLockChange,
   accounts,
   activeAccountId,
   onSelectAccount,
@@ -486,17 +490,41 @@ export function SettingsPage({
         </div>
       </div>
 
-      {/* Separate Destructive Action Deck (Instagram / iOS Style) */}
-      <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden">
-        <button
-          type="button"
-          onClick={onLogout}
-          style={{ color: 'var(--error)' }}
-          className="w-full p-4 flex items-center gap-2.5 text-[13px] font-medium hover:bg-red-500/5 transition-colors cursor-pointer"
-        >
-          <LogOut size={16} />
-          <span>Lock &amp; Sign Out</span>
-        </button>
+      {/* Session & Auto-Lock Deck (Instagram / iOS Style) */}
+      <div className="space-y-2">
+        <div className="px-1 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+          Session
+        </div>
+        <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden divide-y divide-[var(--border)]">
+          <div className="p-4 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-[13px] font-medium">Idle Auto-Lock</div>
+              <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
+                Require Face ID / Touch ID after inactivity
+              </div>
+            </div>
+            <select
+              value={autoLockMins}
+              onChange={(e) => onAutoLockChange(Number(e.target.value))}
+              style={{ background: 'var(--bg)', color: 'var(--ink)' }}
+              className="h-9 px-3 rounded-xl b-all text-xs focus:outline-none cursor-pointer"
+            >
+              <option value={0}>Off</option>
+              <option value={15}>15 minutes</option>
+              <option value={30}>30 minutes</option>
+              <option value={60}>1 hour</option>
+            </select>
+          </div>
+          <button
+            type="button"
+            onClick={onLogout}
+            style={{ color: 'var(--error)' }}
+            className="w-full p-4 flex items-center gap-2.5 text-[13px] font-medium hover:bg-red-500/5 transition-colors cursor-pointer"
+          >
+            <LogOut size={16} />
+            <span>Lock &amp; Sign Out</span>
+          </button>
+        </div>
       </div>
     </div>
   );

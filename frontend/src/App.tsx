@@ -74,6 +74,11 @@ function AuthenticatedApp() {
   });
   const [sortBy, setSortBy] = useState(() => localStorage.getItem('lvn-sortBy') || 'name');
   const [sortDir, setSortDir] = useState(() => localStorage.getItem('lvn-sortDir') || 'asc');
+  const [autoLockMins, setAutoLockMins] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('lvn-autoLockMins'));
+    return saved === 15 || saved === 30 || saved === 60 ? saved : 0;
+  });
+  const [swUpdateReg, setSwUpdateReg] = useState<ServiceWorkerRegistration | null>(null);
 
   // Navigation state (URL-driven single source of truth so reload & browser Back/Forward always preserve location)
   const [activeAccountId, setActiveAccountId] = useState<number | null>(() => {
@@ -245,6 +250,37 @@ function AuthenticatedApp() {
     };
     return () => es.close();
   }, [authenticated, qc]);
+
+  // PWA Service Worker update notification
+  useEffect(() => {
+    const onSwUpdate = (e: Event) => {
+      const reg = (e as CustomEvent<ServiceWorkerRegistration>).detail;
+      if (reg) setSwUpdateReg(reg);
+    };
+    window.addEventListener('lvn-sw-update', onSwUpdate);
+    return () => window.removeEventListener('lvn-sw-update', onSwUpdate);
+  }, []);
+
+  // Optional Idle Auto-Lock timer (locks session back to Face ID / Touch ID after inactivity)
+  useEffect(() => {
+    if (!authenticated || autoLockMins <= 0) return;
+    let timer = window.setTimeout(() => {
+      void api.logout().then(() => qc.invalidateQueries({ queryKey: ['auth-status'] }));
+    }, autoLockMins * 60_000);
+
+    const reset = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        void api.logout().then(() => qc.invalidateQueries({ queryKey: ['auth-status'] }));
+      }, autoLockMins * 60_000);
+    };
+    const events: Array<keyof WindowEventMap> = ['pointerdown', 'keydown', 'touchstart', 'scroll'];
+    events.forEach((ev) => window.addEventListener(ev, reset, { passive: true }));
+    return () => {
+      window.clearTimeout(timer);
+      events.forEach((ev) => window.removeEventListener(ev, reset));
+    };
+  }, [authenticated, autoLockMins, qc]);
 
   // Data queries for active account
   const accId = activeAccount?.id || 0;
@@ -957,11 +993,12 @@ function AuthenticatedApp() {
           }}
           sortBy={sortBy}
           sortDir={sortDir}
-          onSortChange={(by, dir) => {
-            setSortBy(by);
-            setSortDir(dir);
-            localStorage.setItem('lvn-sortBy', by);
-            localStorage.setItem('lvn-sortDir', dir);
+          onSortChange={handleSortChange}
+          autoLockMins={autoLockMins}
+          onAutoLockChange={(mins) => {
+            setAutoLockMins(mins);
+            localStorage.setItem('lvn-autoLockMins', String(mins));
+            showToast(mins === 0 ? 'Idle Auto-Lock disabled' : `Auto-Lock set to ${mins} minutes`);
           }}
           accounts={accounts}
           activeAccountId={activeAccountId}
@@ -1802,6 +1839,27 @@ function AuthenticatedApp() {
       )}
 
       <UploadQueueToast jobs={uploadJobs} onClear={() => setUploadJobs([])} />
+
+      {swUpdateReg && (
+        <div
+          style={{ background: 'var(--card)', color: 'var(--ink)' }}
+          className="fixed bottom-24 md:bottom-12 right-4 z-50 px-3.5 py-2 rounded-full b-all shadow-lg text-xs flex items-center gap-2.5"
+        >
+          <span className="w-2 h-2 rounded-full shrink-0" style={{ background: 'var(--primary)' }} />
+          <span>Update available</span>
+          <button
+            type="button"
+            onClick={() => {
+              swUpdateReg.waiting?.postMessage({ type: 'SKIP_WAITING' });
+              window.location.reload();
+            }}
+            style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+            className="px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer"
+          >
+            Reload
+          </button>
+        </div>
+      )}
 
       {toastMsg && (
         <div

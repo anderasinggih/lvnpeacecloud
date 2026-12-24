@@ -191,6 +191,10 @@ export function ContextMenu({
                 <FolderOpen size={14} />
                 <span>Open Folder</span>
               </button>
+              <button type="button" className={itemCls} onClick={() => run(() => onShare(f))}>
+                <Link2 size={14} />
+                <span>Share Folder Link</span>
+              </button>
               <button type="button" className={itemCls} onClick={() => run(() => onToggleProtect(f))}>
                 {f.protected ? <LockOpen size={14} /> : <Lock size={14} />}
                 <span>{f.protected ? 'Remove Protection' : 'Protect Folder'}</span>

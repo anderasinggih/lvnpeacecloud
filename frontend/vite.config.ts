@@ -10,7 +10,7 @@ export default defineConfig({
       '/api': { target: 'http://localhost:8080', changeOrigin: true },
       '/auth': { target: 'http://localhost:8080', changeOrigin: true },
       '/health': { target: 'http://localhost:8080', changeOrigin: true },
-      '^/s/[^/]+/(download|stream)$': { target: 'http://localhost:8080', changeOrigin: true },
+      '^/s/[^/]+/(download|stream|thumbnail)$': { target: 'http://localhost:8080', changeOrigin: true },
     },
   },
 });

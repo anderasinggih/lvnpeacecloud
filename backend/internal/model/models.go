@@ -102,6 +102,7 @@ type ShareLink struct {
 	FileName      string     `json:"fileName,omitempty"`
 	FileMimeType  string     `json:"fileMimeType,omitempty"`
 	FileSize      int64      `json:"fileSize,omitempty"`
+	IsFolder      bool       `json:"isFolder"`
 	HasPassword   bool       `json:"hasPassword"`
 	PasswordHash  string     `json:"-"`
 	ExpiresAt     *time.Time `json:"expiresAt"`

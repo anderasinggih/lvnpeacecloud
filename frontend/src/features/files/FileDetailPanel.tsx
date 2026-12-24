@@ -337,26 +337,36 @@ export function FileDetailContent({
                   </button>
                   <button
                     type="button"
+                    onClick={() => onShare(file)}
+                    style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
+                    className="h-11 sm:h-9 px-3 rounded-xl text-[13px] sm:text-xs font-medium whitespace-nowrap cursor-pointer hover:opacity-85"
+                  >
+                    Share Link
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:gap-1.5">
+                  <button
+                    type="button"
                     onClick={() => onCompress(file)}
                     style={{ background: 'var(--card)', color: 'var(--ink)' }}
-                    className="h-11 sm:h-9 px-3 rounded-xl b-all text-[13px] sm:text-xs font-medium whitespace-nowrap cursor-pointer"
+                    className="h-10 sm:h-8 px-3 rounded-xl sm:rounded-lg b-all text-xs sm:text-[11px] font-medium whitespace-nowrap cursor-pointer"
                   >
                     Compress
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => onToggleProtect(file)}
+                    style={
+                      file.protected
+                        ? { background: 'var(--primary-soft)', color: 'var(--primary)' }
+                        : { background: 'var(--surface)', color: 'var(--ink)' }
+                    }
+                    className="h-10 sm:h-8 px-3 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-85"
+                  >
+                    {file.protected ? <LockOpen size={12} /> : <Lock size={12} />}
+                    <span>{file.protected ? 'Unprotect' : 'Protect'}</span>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onToggleProtect(file)}
-                  style={
-                    file.protected
-                      ? { background: 'var(--primary-soft)', color: 'var(--primary)' }
-                      : { background: 'var(--surface)', color: 'var(--ink)' }
-                  }
-                  className="w-full h-11 sm:h-9 px-3 rounded-xl text-[13px] sm:text-xs font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-85"
-                >
-                  {file.protected ? <LockOpen size={13} /> : <Lock size={13} />}
-                  <span>{file.protected ? 'Remove Protection' : 'Protect Folder'}</span>
-                </button>
               </>
             ) : (
               <>
