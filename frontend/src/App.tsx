@@ -1076,6 +1076,7 @@ function AuthenticatedApp() {
                   {/* Main View */}
                   {section === 'dashboard' && !trimmedSearch ? (
                     <DashboardView
+                      accountId={accId}
                       report={analyticsQuery.data}
                       loading={analyticsQuery.isLoading}
                       onOpenFolder={openFolder}

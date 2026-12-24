@@ -119,13 +119,20 @@ export function FileBrowser({
               >
                 <td className="py-2.5 px-3.5 min-w-0">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    {f.fileType === 'image' && f.thumbnailLink ? (
-                      <img
-                        src={api.thumbnailUrl(accountId, f.id)}
-                        alt=""
-                        loading="lazy"
-                        className="w-8 h-8 rounded-md object-cover shrink-0"
-                      />
+                    {!f.isFolder && (f.thumbnailLink || f.fileType === 'image') ? (
+                      <div className="relative w-8 h-8 rounded-md overflow-hidden shrink-0 bg-zinc-900">
+                        <img
+                          src={f.thumbnailLink ? api.thumbnailUrl(accountId, f.id) : api.streamUrl(accountId, f.id)}
+                          alt=""
+                          loading="lazy"
+                          className="w-full h-full object-cover"
+                        />
+                        {f.fileType === 'video' && (
+                          <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white">
+                            <Play size={10} fill="currentColor" />
+                          </span>
+                        )}
+                      </div>
                     ) : (
                       <FileIcon fileType={f.fileType} size={18} locked={f.isFolder && f.protected} />
                     )}
@@ -367,12 +374,23 @@ export function FileBrowser({
               >
                 <div
                   style={{ background: 'var(--bg)' }}
-                  className={`${scale.docPreviewH} b-b flex flex-col items-center justify-center gap-1 relative`}
+                  className={`${scale.docPreviewH} b-b flex flex-col items-center justify-center gap-1 relative overflow-hidden`}
                 >
-                  <FileIcon fileType={f.fileType} size={28} />
-                  <span className="mono text-[10px] font-medium" style={{ color: 'var(--ink-3)' }}>
-                    {getExt(f.name)}
-                  </span>
+                  {f.thumbnailLink ? (
+                    <img
+                      src={api.thumbnailUrl(accountId, f.id)}
+                      alt={f.name}
+                      loading="lazy"
+                      className="w-full h-full object-cover object-top"
+                    />
+                  ) : (
+                    <>
+                      <FileIcon fileType={f.fileType} size={28} />
+                      <span className="mono text-[10px] font-medium" style={{ color: 'var(--ink-3)' }}>
+                        {getExt(f.name)}
+                      </span>
+                    </>
+                  )}
                   {f.starred && (
                     <span className="absolute top-2 right-2.5 text-xs" style={{ color: 'var(--warning)' }}>
                       ★
