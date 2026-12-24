@@ -1,4 +1,4 @@
-import { Clock, Folder, Link2, Plus, Star } from 'lucide-react';
+import { BarChart3, Clock, Folder, Plus, Star } from 'lucide-react';
 import type { Section } from '../../lib/types';
 
 interface FloatingDockProps {
@@ -68,12 +68,12 @@ export function FloatingDock({ section, activeTagId, onSelectSection, onUploadCl
 
         <button
           type="button"
-          onClick={() => onSelectSection('shares')}
-          style={tabStyle(!activeTagId && section === 'shares')}
+          onClick={() => onSelectSection('dashboard')}
+          style={tabStyle(!activeTagId && section === 'dashboard')}
           className="flex flex-col items-center justify-center gap-0.5 h-[42px] rounded-full active:scale-95 transition-all cursor-pointer"
         >
-          <Link2 size={17} />
-          <span className="text-[10px] leading-none">Links</span>
+          <BarChart3 size={17} />
+          <span className="text-[10px] leading-none">Analytics</span>
         </button>
       </nav>
     </div>
