@@ -5,6 +5,9 @@ import {
   ensureFolderPath,
   extractDroppedEntries,
   isInternalDrag,
+  type FSDirHandleLike,
+  type FSFileHandleLike,
+  type FSHandleLike,
   type QueuedUploadItem,
 } from '../lib/folderUpload';
 import {
@@ -16,6 +19,7 @@ import {
 } from '../lib/transferLog';
 import {
   deletePendingUpload,
+  deletePendingUploadsBatch,
   getPendingUpload,
   listPendingUploads,
   savePendingUpload,
@@ -58,7 +62,14 @@ interface PendingUploadEntry {
   id: string;
   accountId: number;
   baseParent: string;
-  item: QueuedUploadItem;
+  relativeDir: string;
+  file?: File;
+  fileHandle?: FSFileHandleLike;
+  rootDirHandle?: FSDirHandleLike;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  lastModified: number;
   displayName: string;
   replaceFileId?: string;
   existingUploadId?: string;
@@ -308,12 +319,19 @@ export function useTransferManager({
         if (existingFailed) {
           existingFailed.existingUploadId = rec.uploadId || existingFailed.existingUploadId;
           existingFailed.existingOffset = rec.offset;
-        } else if (blob instanceof File) {
+        } else if (blob instanceof File || rec.fileHandle) {
           failedUploadsRef.current.set(rec.id, {
             id: rec.id,
             accountId: rec.accountId,
             baseParent: rec.parentId,
-            item: { file: blob, relativeDir: '' },
+            relativeDir: rec.relativeDir || '',
+            file: blob instanceof File ? blob : undefined,
+            fileHandle: rec.fileHandle,
+            rootDirHandle: rec.rootDirHandle,
+            fileName: rec.name,
+            mimeType: rec.mimeType,
+            fileSize: rec.size,
+            lastModified: rec.lastModified,
             displayName: rec.displayName,
             existingUploadId: rec.uploadId || undefined,
             existingOffset: rec.offset,
@@ -342,7 +360,7 @@ export function useTransferManager({
         while (uploadQueueRef.current.length > 0) {
           let pickIdx = 0;
           if (heavyWorkersRef.current >= MAX_HEAVY_CONCURRENCY) {
-            pickIdx = uploadQueueRef.current.findIndex((e) => e.item.file.size < HEAVY_FILE_BYTES);
+            pickIdx = uploadQueueRef.current.findIndex((e) => e.fileSize < HEAVY_FILE_BYTES);
             if (pickIdx === -1) break;
           }
           const [next] = uploadQueueRef.current.splice(pickIdx, 1);
@@ -350,16 +368,25 @@ export function useTransferManager({
             setTransfers((prev) => prev.filter((t) => t.id !== next.id));
             continue;
           }
-          const isHeavy = next.item.file.size >= HEAVY_FILE_BYTES;
+          const isHeavy = next.fileSize >= HEAVY_FILE_BYTES;
           if (isHeavy) heavyWorkersRef.current++;
           try {
-            // Keep reference in memory so 1-click Retry works even for huge files (>300 MiB)
+            // Keep reference in memory so 1-click Retry works even for huge files
             failedUploadsRef.current.set(next.id, next);
+
+            let resolvedFile = next.file;
+            if (!resolvedFile && next.fileHandle) {
+              resolvedFile = await next.fileHandle.getFile();
+              next.file = resolvedFile;
+            }
+            if (!resolvedFile) {
+              throw new Error('File handle expired — drop file again to upload');
+            }
 
             const targetParent = await ensureFolderPath(
               next.accountId,
               next.baseParent,
-              next.item.relativeDir,
+              next.relativeDir,
               folderCacheRef.current
             );
 
@@ -374,14 +401,16 @@ export function useTransferManager({
               accountId: next.accountId,
               parentId: targetParent,
               relativeDir: '',
-              name: next.item.file.name,
+              name: resolvedFile.name || next.fileName,
               displayName: next.displayName,
-              mimeType: next.item.file.type || 'application/octet-stream',
-              size: next.item.file.size,
-              lastModified: next.item.file.lastModified,
+              mimeType: resolvedFile.type || next.mimeType || 'application/octet-stream',
+              size: resolvedFile.size,
+              lastModified: resolvedFile.lastModified || next.lastModified,
               uploadId: next.existingUploadId || '',
               offset: next.existingOffset || 0,
-              file: next.item.file,
+              file: resolvedFile,
+              fileHandle: next.fileHandle,
+              rootDirHandle: next.rootDirHandle,
               failed: false,
               createdAt: Date.now(),
             };
@@ -399,13 +428,13 @@ export function useTransferManager({
               : savePendingUpload(persisted);
             const ok = await runResumableJob(
               persisted,
-              next.item.file,
+              resolvedFile,
               next.existingUploadId ? 'resuming' : 'active',
               savePromise
             );
             if (ok) {
               batchStatsRef.current.uploaded++;
-              batchStatsRef.current.lastName = next.item.file.name;
+              batchStatsRef.current.lastName = resolvedFile.name;
             } else if (!cancelledIdsRef.current.has(next.id)) {
               batchStatsRef.current.failed++;
             }
@@ -465,6 +494,24 @@ export function useTransferManager({
 
       const autoEntries: PendingUploadEntry[] = [];
       const restoredTransfers: TransferItem[] = [];
+      const permCache = new Map<FSHandleLike, boolean>();
+
+      const hasGrantedRead = async (rec: PersistedUpload): Promise<boolean> => {
+        const permTarget: FSHandleLike | undefined = rec.rootDirHandle || rec.fileHandle;
+        if (!permTarget) return false;
+        const cached = permCache.get(permTarget);
+        if (cached !== undefined) return cached;
+        let granted = false;
+        try {
+          if (typeof permTarget.queryPermission === 'function') {
+            granted = (await permTarget.queryPermission({ mode: 'read' })) === 'granted';
+          }
+        } catch {
+          granted = false;
+        }
+        permCache.set(permTarget, granted);
+        return granted;
+      };
 
       for (const rec of pending) {
         if (rec.file) {
@@ -479,7 +526,45 @@ export function useTransferManager({
             id: rec.id,
             accountId: rec.accountId,
             baseParent: rec.parentId,
-            item: { file: fileObj, relativeDir: rec.relativeDir || '' },
+            relativeDir: rec.relativeDir || '',
+            file: fileObj,
+            fileHandle: rec.fileHandle,
+            rootDirHandle: rec.rootDirHandle,
+            fileName: rec.name,
+            mimeType: rec.mimeType || 'application/octet-stream',
+            fileSize: rec.size,
+            lastModified: rec.lastModified || rec.createdAt,
+            displayName: rec.displayName,
+            replaceFileId: rec.replaceFileId,
+            existingUploadId: rec.uploadId || undefined,
+            existingOffset: rec.offset || 0,
+          };
+          autoEntries.push(entry);
+          savePromisesRef.current.set(rec.id, Promise.resolve());
+          const pct = rec.size > 0 ? Math.round((rec.offset / rec.size) * 100) : 0;
+          restoredTransfers.push({
+            id: rec.id,
+            direction: 'upload',
+            name: rec.displayName,
+            progress: pct,
+            transferredBytes: rec.offset || 0,
+            totalBytes: rec.size,
+            status: 'waiting',
+            uploadId: rec.uploadId || undefined,
+            createdAt: rec.createdAt,
+          });
+        } else if (rec.fileHandle && (await hasGrantedRead(rec))) {
+          const entry: PendingUploadEntry = {
+            id: rec.id,
+            accountId: rec.accountId,
+            baseParent: rec.parentId,
+            relativeDir: rec.relativeDir || '',
+            fileHandle: rec.fileHandle,
+            rootDirHandle: rec.rootDirHandle,
+            fileName: rec.name,
+            mimeType: rec.mimeType || 'application/octet-stream',
+            fileSize: rec.size,
+            lastModified: rec.lastModified || rec.createdAt,
             displayName: rec.displayName,
             replaceFileId: rec.replaceFileId,
             existingUploadId: rec.uploadId || undefined,
@@ -547,28 +632,30 @@ export function useTransferManager({
           name: e.displayName,
           progress: 0,
           transferredBytes: 0,
-          totalBytes: e.item.file.size,
+          totalBytes: e.fileSize,
           status: 'waiting',
           createdAt: now,
         })),
         ...prev,
       ]);
 
-      // Persist EVERY waiting item to IndexedDB immediately so refreshing never drops the waiting list
+      // Persist EVERY waiting item (even 8,000+ files) in ONE fast IndexedDB transaction
       const batchRecords: PersistedUpload[] = entries.map((e, idx) => ({
         id: e.id,
         accountId: e.accountId,
         parentId: e.baseParent,
-        relativeDir: e.item.relativeDir,
+        relativeDir: e.relativeDir,
         replaceFileId: e.replaceFileId,
-        name: e.item.file.name,
+        name: e.fileName,
         displayName: e.displayName,
-        mimeType: e.item.file.type || 'application/octet-stream',
-        size: e.item.file.size,
-        lastModified: e.item.file.lastModified,
+        mimeType: e.mimeType || 'application/octet-stream',
+        size: e.fileSize,
+        lastModified: e.lastModified,
         uploadId: e.existingUploadId || '',
         offset: e.existingOffset || 0,
-        file: e.item.file,
+        file: e.file,
+        fileHandle: e.fileHandle,
+        rootDirHandle: e.rootDirHandle,
         failed: false,
         createdAt: now + idx,
       }));
@@ -582,6 +669,28 @@ export function useTransferManager({
     },
     [drainUploadQueue]
   );
+
+  const toPendingEntry = (
+    id: string,
+    targetAccountId: number,
+    baseParent: string,
+    item: QueuedUploadItem,
+    replaceFileId?: string
+  ): PendingUploadEntry => ({
+    id,
+    accountId: targetAccountId,
+    baseParent,
+    relativeDir: item.relativeDir,
+    file: item.file,
+    fileHandle: item.fileHandle,
+    rootDirHandle: item.rootDirHandle,
+    fileName: item.file.name,
+    mimeType: item.file.type || 'application/octet-stream',
+    fileSize: item.file.size,
+    lastModified: item.file.lastModified,
+    displayName: item.relativeDir ? `${item.relativeDir}/${item.file.name}` : item.file.name,
+    replaceFileId,
+  });
 
   // Check for existing files before queuing uploads; prompt Skip / Replace / Keep Both if any collide
   const uploadItems = useCallback(
@@ -619,13 +728,14 @@ export function useTransferManager({
       }
 
       const now = Date.now();
-      const entries: PendingUploadEntry[] = items.map((item, idx) => ({
-        id: `up-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-        accountId,
-        baseParent,
-        item,
-        displayName: item.relativeDir ? `${item.relativeDir}/${item.file.name}` : item.file.name,
-      }));
+      const entries: PendingUploadEntry[] = items.map((item, idx) =>
+        toPendingEntry(
+          `up-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+          accountId,
+          baseParent,
+          item
+        )
+      );
       enqueueUploadEntries(entries);
     },
     [accountId, folderId, section, enqueueUploadEntries]
@@ -665,13 +775,14 @@ export function useTransferManager({
             skippedLogs.push(logItem);
             upsertTransferLog(targetAccountId, logItem);
           } else {
-            entries.push({
-              id: `up-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-              accountId: targetAccountId,
-              baseParent,
-              item,
-              displayName,
-            });
+            entries.push(
+              toPendingEntry(
+                `up-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+                targetAccountId,
+                baseParent,
+                item
+              )
+            );
           }
         });
 
@@ -691,15 +802,15 @@ export function useTransferManager({
       } else if (mode === 'replace') {
         items.forEach((item, idx) => {
           const c = conflictByIdx.get(idx);
-          const displayName = item.relativeDir ? `${item.relativeDir}/${item.file.name}` : item.file.name;
-          entries.push({
-            id: `up-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-            accountId: targetAccountId,
-            baseParent,
-            item,
-            displayName,
-            replaceFileId: c?.existingFileId,
-          });
+          entries.push(
+            toPendingEntry(
+              `up-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+              targetAccountId,
+              baseParent,
+              item,
+              c?.existingFileId
+            )
+          );
         });
         enqueueUploadEntries(entries);
       } else {
@@ -715,18 +826,16 @@ export function useTransferManager({
               type: item.file.type,
               lastModified: item.file.lastModified,
             });
-            finalItem = { file: renamed, relativeDir: item.relativeDir };
+            finalItem = { ...item, file: renamed };
           }
-          const displayName = finalItem.relativeDir
-            ? `${finalItem.relativeDir}/${finalItem.file.name}`
-            : finalItem.file.name;
-          entries.push({
-            id: `up-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-            accountId: targetAccountId,
-            baseParent,
-            item: finalItem,
-            displayName,
-          });
+          entries.push(
+            toPendingEntry(
+              `up-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+              targetAccountId,
+              baseParent,
+              finalItem
+            )
+          );
         });
         enqueueUploadEntries(entries);
       }
@@ -934,12 +1043,143 @@ export function useTransferManager({
     };
   }, [authenticated, accountId, uploadItems]);
 
-  const resumePausedJob = useCallback((jobId: string) => {
-    const rec = pausedUploadsRef.current.get(jobId);
-    if (!rec) return;
-    resumingRecordRef.current = rec;
-    resumeInputRef.current?.click();
-  }, []);
+  const resumePausedJob = useCallback(
+    async (jobId: string) => {
+      const rec = pausedUploadsRef.current.get(jobId);
+      if (!rec) return;
+
+      // 1-click handle resume (no file picker needed!) when FileSystemHandle was saved
+      if (rec.fileHandle) {
+        const permTarget: FSHandleLike = rec.rootDirHandle || rec.fileHandle;
+        try {
+          if (typeof permTarget.requestPermission === 'function') {
+            const res = await permTarget.requestPermission({ mode: 'read' });
+            if (res !== 'granted') {
+              onToast('Permission required to resume upload');
+              return;
+            }
+          }
+          pausedUploadsRef.current.delete(jobId);
+          const entry: PendingUploadEntry = {
+            id: rec.id,
+            accountId: rec.accountId,
+            baseParent: rec.parentId,
+            relativeDir: rec.relativeDir || '',
+            fileHandle: rec.fileHandle,
+            rootDirHandle: rec.rootDirHandle,
+            fileName: rec.name,
+            mimeType: rec.mimeType || 'application/octet-stream',
+            fileSize: rec.size,
+            lastModified: rec.lastModified || rec.createdAt,
+            displayName: rec.displayName,
+            replaceFileId: rec.replaceFileId,
+            existingUploadId: rec.uploadId || undefined,
+            existingOffset: rec.offset || 0,
+          };
+          savePromisesRef.current.set(rec.id, Promise.resolve());
+          setTransfers((prev) =>
+            prev.map((t) => (t.id === jobId ? { ...t, status: 'waiting', error: undefined } : t))
+          );
+          uploadQueueRef.current.push(entry);
+          drainUploadQueue();
+          return;
+        } catch {
+          // Fall through to manual file picker if handle was revoked/moved
+        }
+      }
+
+      resumingRecordRef.current = rec;
+      resumeInputRef.current?.click();
+    },
+    [drainUploadQueue, onToast]
+  );
+
+  // 1-click resume for ALL paused queued files (requests permission once per root folder handle!)
+  const resumeAllPaused = useCallback(async () => {
+    const allPaused = Array.from(pausedUploadsRef.current.values());
+    if (allPaused.length === 0) return;
+
+    const handleItems = allPaused.filter((r) => Boolean(r.fileHandle));
+    if (handleItems.length === 0) {
+      onToast('Drop the folder again to continue — existing files will be skipped automatically');
+      return;
+    }
+
+    const grantedMap = new Map<FSHandleLike, boolean>();
+    for (const rec of handleItems) {
+      const target: FSHandleLike = rec.rootDirHandle || rec.fileHandle!;
+      if (grantedMap.has(target)) continue;
+      let ok = true;
+      try {
+        if (typeof target.requestPermission === 'function') {
+          ok = (await target.requestPermission({ mode: 'read' })) === 'granted';
+        }
+      } catch {
+        ok = false;
+      }
+      grantedMap.set(target, ok);
+    }
+
+    const resumedIds = new Set<string>();
+    const entries: PendingUploadEntry[] = [];
+    for (const rec of handleItems) {
+      const target: FSHandleLike = rec.rootDirHandle || rec.fileHandle!;
+      if (!grantedMap.get(target)) continue;
+      pausedUploadsRef.current.delete(rec.id);
+      resumedIds.add(rec.id);
+      savePromisesRef.current.set(rec.id, Promise.resolve());
+      entries.push({
+        id: rec.id,
+        accountId: rec.accountId,
+        baseParent: rec.parentId,
+        relativeDir: rec.relativeDir || '',
+        fileHandle: rec.fileHandle,
+        rootDirHandle: rec.rootDirHandle,
+        fileName: rec.name,
+        mimeType: rec.mimeType || 'application/octet-stream',
+        fileSize: rec.size,
+        lastModified: rec.lastModified || rec.createdAt,
+        displayName: rec.displayName,
+        replaceFileId: rec.replaceFileId,
+        existingUploadId: rec.uploadId || undefined,
+        existingOffset: rec.offset || 0,
+      });
+    }
+
+    if (entries.length === 0) {
+      onToast('Permission denied — drop the folder again to continue');
+      return;
+    }
+
+    setTransfers((prev) =>
+      prev.map((t) => (resumedIds.has(t.id) ? { ...t, status: 'waiting', error: undefined } : t))
+    );
+    uploadQueueRef.current.push(...entries);
+    drainUploadQueue();
+    onToast(`Resuming ${entries.length.toLocaleString()} queued uploads`);
+  }, [drainUploadQueue, onToast]);
+
+  const cancelAllQueued = useCallback(async () => {
+    const liveIds: string[] = [];
+    for (const t of transfersRef.current) {
+      if (!isTerminalTransferStatus(t.status)) {
+        liveIds.push(t.id);
+        cancelledIdsRef.current.add(t.id);
+      }
+    }
+    uploadQueueRef.current = [];
+    for (const ac of controllersRef.current.values()) {
+      ac.abort();
+    }
+    controllersRef.current.clear();
+    pausedUploadsRef.current.clear();
+    for (const id of liveIds) {
+      savePromisesRef.current.delete(id);
+    }
+    await deletePendingUploadsBatch(liveIds);
+    setTransfers((prev) => prev.filter((t) => isTerminalTransferStatus(t.status)));
+    onToast('Upload queue cleared');
+  }, [onToast]);
 
   const handleResumePickedFile = useCallback(
     (picked: File | undefined) => {
@@ -991,24 +1231,43 @@ export function useTransferManager({
         return true;
       }
 
-      // 2. Post-reload IndexedDB cached blob (up to 300 MiB) or metadata
+      // 2. Post-reload IndexedDB cached blob or OS file handle
       const persisted = await getPendingUpload(id);
       if (persisted && persisted.accountId === currAccountId) {
-        if (persisted.file) {
+        if (persisted.file || persisted.fileHandle) {
+          if (!persisted.file && persisted.fileHandle) {
+            const permTarget: FSHandleLike = persisted.rootDirHandle || persisted.fileHandle;
+            try {
+              if (typeof permTarget.requestPermission === 'function') {
+                const res = await permTarget.requestPermission({ mode: 'read' });
+                if (res !== 'granted') return false;
+              }
+            } catch {
+              return false;
+            }
+          }
           deleteTransferLogEntry(persisted.accountId, id);
           await updatePendingUpload(id, { failed: false });
-          const fileObj =
-            persisted.file instanceof File
+          const fileObj = persisted.file
+            ? persisted.file instanceof File
               ? persisted.file
               : new File([persisted.file], persisted.name, {
                   type: persisted.mimeType,
                   lastModified: persisted.lastModified,
-                });
+                })
+            : undefined;
           const entry: PendingUploadEntry = {
             id: persisted.id,
             accountId: persisted.accountId,
             baseParent: persisted.parentId,
-            item: { file: fileObj, relativeDir: '' },
+            relativeDir: persisted.relativeDir || '',
+            file: fileObj,
+            fileHandle: persisted.fileHandle,
+            rootDirHandle: persisted.rootDirHandle,
+            fileName: persisted.name,
+            mimeType: persisted.mimeType || 'application/octet-stream',
+            fileSize: persisted.size,
+            lastModified: persisted.lastModified || persisted.createdAt,
             displayName: persisted.displayName,
             existingUploadId: persisted.uploadId || undefined,
             existingOffset: persisted.offset || 0,
@@ -1205,10 +1464,12 @@ export function useTransferManager({
     cancelConflict,
     startDownload,
     resumePausedJob,
+    resumeAllPaused,
     handleResumePickedFile,
     retryUpload,
     retryAllFailed,
     cancelTransfer,
+    cancelAllQueued,
     clearLogs,
   };
 }

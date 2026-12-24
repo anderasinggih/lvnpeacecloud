@@ -183,16 +183,32 @@ func (s *Server) handleCheckUploadConflicts(w http.ResponseWriter, r *http.Reque
 	}
 
 	childrenCache := make(map[string][]model.FileRecord)
-	loadChildren := func(folderID string) []model.FileRecord {
-		if list, ok := childrenCache[folderID]; ok {
-			return list
+	folderMapCache := make(map[string]map[string]string)
+	fileMapCache := make(map[string]map[string]model.FileRecord)
+	loadChildren := func(folderID string) {
+		if _, ok := childrenCache[folderID]; ok {
+			return
 		}
 		list, err := s.db.ListDirectChildrenFast(r.Context(), accountID, folderID)
 		if err != nil {
 			list = nil
 		}
 		childrenCache[folderID] = list
-		return list
+		fMap := make(map[string]string)
+		fileMap := make(map[string]model.FileRecord, len(list))
+		for _, child := range list {
+			if child.IsFolder {
+				if _, exists := fMap[child.Name]; !exists {
+					fMap[child.Name] = child.ID
+				}
+			} else {
+				if _, exists := fileMap[child.Name]; !exists {
+					fileMap[child.Name] = child
+				}
+			}
+		}
+		folderMapCache[folderID] = fMap
+		fileMapCache[folderID] = fileMap
 	}
 
 	// Walk relativeDir through existing MySQL folders; empty string means folder doesn't exist yet (zero conflicts).
@@ -221,13 +237,8 @@ func (s *Server) handleCheckUploadConflicts(w http.ResponseWriter, r *http.Reque
 				}
 				continue
 			}
-			foundID := ""
-			for _, child := range loadChildren(curr) {
-				if child.IsFolder && child.Name == seg {
-					foundID = child.ID
-					break
-				}
-			}
+			loadChildren(curr)
+			foundID := folderMapCache[curr][seg]
 			dirIDCache[built] = foundID
 			curr = foundID
 			if curr == "" {
@@ -243,18 +254,16 @@ func (s *Server) handleCheckUploadConflicts(w http.ResponseWriter, r *http.Reque
 		if targetFolderID == "" {
 			continue
 		}
-		for _, child := range loadChildren(targetFolderID) {
-			if !child.IsFolder && child.Name == it.Name {
-				conflicts = append(conflicts, conflictItem{
-					Index:          idx,
-					RelativeDir:    it.RelativeDir,
-					Name:           it.Name,
-					ExistingFileID: child.ID,
-					ExistingSize:   child.Size,
-					SameSize:       child.Size == it.Size,
-				})
-				break
-			}
+		loadChildren(targetFolderID)
+		if child, ok := fileMapCache[targetFolderID][it.Name]; ok {
+			conflicts = append(conflicts, conflictItem{
+				Index:          idx,
+				RelativeDir:    it.RelativeDir,
+				Name:           it.Name,
+				ExistingFileID: child.ID,
+				ExistingSize:   child.Size,
+				SameSize:       child.Size == it.Size,
+			})
 		}
 	}
 

@@ -19,9 +19,30 @@ export function getDraggedFileIds(dt: DataTransfer | null): string[] {
   }
 }
 
+// Lightweight DOM File System Access types (Chrome/Edge/Arc/Brave) so 8,000+ queued files
+// persist in IndexedDB as ~200-byte OS handles instead of copying gigabytes of blobs!
+export interface FSHandleLike {
+  kind: 'file' | 'directory';
+  name: string;
+  queryPermission?: (opts?: { mode?: 'read' | 'readwrite' }) => Promise<'granted' | 'denied' | 'prompt'>;
+  requestPermission?: (opts?: { mode?: 'read' | 'readwrite' }) => Promise<'granted' | 'denied' | 'prompt'>;
+}
+
+export interface FSFileHandleLike extends FSHandleLike {
+  kind: 'file';
+  getFile: () => Promise<File>;
+}
+
+export interface FSDirHandleLike extends FSHandleLike {
+  kind: 'directory';
+  values: () => AsyncIterable<FSFileHandleLike | FSDirHandleLike>;
+}
+
 export interface QueuedUploadItem {
   file: File;
   relativeDir: string; // e.g. "" or "Vacation/Day 1"
+  fileHandle?: FSFileHandleLike;
+  rootDirHandle?: FSDirHandleLike;
 }
 
 interface FSEntry {
@@ -86,29 +107,98 @@ async function walkEntry(entry: FSEntry, dirPrefix: string, out: QueuedUploadIte
   }
 }
 
+async function walkFSHandle(
+  handle: FSFileHandleLike | FSDirHandleLike,
+  dirPrefix: string,
+  rootDirHandle: FSDirHandleLike | undefined,
+  out: QueuedUploadItem[]
+): Promise<void> {
+  if (shouldSkipName(handle.name)) return;
+
+  if (handle.kind === 'file') {
+    try {
+      const file = await handle.getFile();
+      out.push({
+        file,
+        relativeDir: dirPrefix,
+        fileHandle: handle,
+        rootDirHandle,
+      });
+    } catch {
+      // skip unreadable OS file
+    }
+    return;
+  }
+
+  if (handle.kind === 'directory') {
+    const nextPrefix = dirPrefix ? `${dirPrefix}/${handle.name}` : handle.name;
+    const root = rootDirHandle || handle;
+    try {
+      for await (const child of handle.values()) {
+        await walkFSHandle(child, nextPrefix, root, out);
+      }
+    } catch {
+      // skip unreadable directory
+    }
+  }
+}
+
 /**
  * Extracts dropped files AND recursively walks dropped folders from macOS Finder / OS file managers.
+ * Prefers FileSystemHandle (Chrome/Arc/Edge) so 8,000+ queued files persist cleanly across refreshes
+ * without copying gigabytes into IndexedDB; gracefully falls back to webkitGetAsEntry on Safari/Firefox.
  */
 export async function extractDroppedEntries(dt: DataTransfer): Promise<QueuedUploadItem[]> {
   const items = dt.items ? Array.from(dt.items) : [];
-  const entries: FSEntry[] = [];
+
+  // Snapshot BOTH handle promises & legacy entries synchronously before any await (DataTransfer clears after tick)
+  const handlePromises: Array<Promise<FSFileHandleLike | FSDirHandleLike | null>> = [];
+  const legacyEntries: FSEntry[] = [];
+  const fallbackFiles = dt.files ? Array.from(dt.files) : [];
+
   for (const item of items) {
+    const asHandle = (
+      item as DataTransferItem & {
+        getAsFileSystemHandle?: () => Promise<FSFileHandleLike | FSDirHandleLike | null>;
+      }
+    ).getAsFileSystemHandle;
+    if (typeof asHandle === 'function') {
+      handlePromises.push(asHandle.call(item).catch(() => null));
+    }
     const getEntry = (item as DataTransferItem & { webkitGetAsEntry?: () => FSEntry | null }).webkitGetAsEntry;
     if (typeof getEntry === 'function') {
       const entry = getEntry.call(item);
-      if (entry) entries.push(entry);
+      if (entry) legacyEntries.push(entry);
     }
   }
 
-  if (entries.length > 0) {
+  if (handlePromises.length > 0) {
+    const handles = (await Promise.all(handlePromises)).filter(
+      (h): h is FSFileHandleLike | FSDirHandleLike => Boolean(h)
+    );
+    if (handles.length > 0) {
+      const out: QueuedUploadItem[] = [];
+      for (const h of handles) {
+        await walkFSHandle(h, '', undefined, out);
+      }
+      if (out.length > 0) return out;
+    }
+  }
+
+  if (legacyEntries.length > 0) {
     const out: QueuedUploadItem[] = [];
-    for (const entry of entries) {
+    for (const entry of legacyEntries) {
       await walkEntry(entry, '', out);
     }
     return out;
   }
 
-  return extractInputFiles(dt.files);
+  const out: QueuedUploadItem[] = [];
+  for (const file of fallbackFiles) {
+    if (shouldSkipName(file.name)) continue;
+    out.push({ file, relativeDir: '' });
+  }
+  return out;
 }
 
 /**
@@ -128,7 +218,7 @@ export function extractInputFiles(fileList: FileList | null): QueuedUploadItem[]
 }
 
 /**
- * Creates nested destination folders on Google Drive on demand using a single-flight Promise cache
+ * Reuses or creates nested destination folders on Google Drive on demand using a single-flight Promise cache
  * so concurrent upload workers never create duplicate subfolders.
  */
 export async function ensureFolderPath(

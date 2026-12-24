@@ -21,6 +21,7 @@ interface TransferMiniPillProps {
   onOpenTransfers: () => void;
   onCancel: (id: string) => void;
   onResumePaused: (id: string) => void;
+  onResumeAllPaused: () => void;
 }
 
 /**
@@ -34,6 +35,7 @@ export function TransferMiniPill({
   onOpenTransfers,
   onCancel,
   onResumePaused,
+  onResumeAllPaused,
 }: TransferMiniPillProps) {
   const [expanded, setExpanded] = useState(false);
 
@@ -174,6 +176,17 @@ export function TransferMiniPill({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          {pausedItems.length > 0 && activeItems.length === 0 && (
+            <button
+              type="button"
+              onClick={onResumeAllPaused}
+              style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+              className="h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 hover:brightness-95 cursor-pointer"
+            >
+              <RotateCw size={10.5} />
+              <span>Resume</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {

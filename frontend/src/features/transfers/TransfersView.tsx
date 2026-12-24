@@ -19,11 +19,15 @@ interface TransfersViewProps {
   transfers: TransferItem[];
   batchProgress: BatchProgress | null;
   onCancel: (id: string) => void;
+  onCancelAllQueued: () => void;
   onResumePaused: (id: string) => void;
+  onResumeAllPaused: () => void;
   onRetry: (id: string) => void;
   onRetryAllFailed: () => void;
   onClearLogs: (scope: 'all' | 'failed' | 'history') => void;
 }
+
+const INITIAL_SECTION_ROWS = 80;
 
 type ViewFilter = 'all' | 'upload' | 'download' | 'failed';
 
@@ -199,12 +203,17 @@ export function TransfersView({
   transfers,
   batchProgress,
   onCancel,
+  onCancelAllQueued,
   onResumePaused,
+  onResumeAllPaused,
   onRetry,
   onRetryAllFailed,
   onClearLogs,
 }: TransfersViewProps) {
   const [filter, setFilter] = useState<ViewFilter>('all');
+  const [waitingLimit, setWaitingLimit] = useState(INITIAL_SECTION_ROWS);
+  const [pausedLimit, setPausedLimit] = useState(INITIAL_SECTION_ROWS);
+  const [historyLimit, setHistoryLimit] = useState(INITIAL_SECTION_ROWS);
 
   const totalFailed = transfers.filter((t) => t.status === 'error').length;
   const totalHistory = transfers.filter((t) => t.status === 'done' || t.status === 'skipped').length;
@@ -238,8 +247,6 @@ export function TransfersView({
       0
     );
   const totalEta = formatEtaSeconds(batchProgress?.etaSeconds);
-
-  const sectionLabel = 'px-1 text-[11px] font-medium uppercase tracking-wider';
 
   return (
     <div className="w-full space-y-5 pb-6">
@@ -356,26 +363,77 @@ export function TransfersView({
 
               {waiting.length > 0 && (
                 <section className="space-y-2">
-                  <div className={sectionLabel} style={{ color: 'var(--ink-3)' }}>
-                    Waiting ({waiting.length})
+                  <div className="flex items-center justify-between px-1 gap-2">
+                    <div className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+                      Waiting ({waiting.length.toLocaleString()})
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onCancelAllQueued}
+                      style={{ color: 'var(--ink-3)' }}
+                      className="text-[11px] font-medium hover:opacity-80 cursor-pointer"
+                    >
+                      Cancel Queue
+                    </button>
                   </div>
                   <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">
-                    {waiting.map((item) => (
+                    {waiting.slice(0, waitingLimit).map((item) => (
                       <TransferRow key={item.id} item={item} onCancel={onCancel} onResumePaused={onResumePaused} />
                     ))}
+                    {waiting.length > waitingLimit && (
+                      <button
+                        type="button"
+                        onClick={() => setWaitingLimit((n) => n + 150)}
+                        style={{ color: 'var(--primary)' }}
+                        className="w-full py-2.5 text-xs font-medium text-center hover:bg-[var(--hover)] cursor-pointer"
+                      >
+                        Show more (+{(waiting.length - waitingLimit).toLocaleString()} remaining in queue)
+                      </button>
+                    )}
                   </div>
                 </section>
               )}
 
               {paused.length > 0 && (
                 <section className="space-y-2">
-                  <div className={sectionLabel} style={{ color: 'var(--ink-3)' }}>
-                    Paused ({paused.length})
+                  <div className="flex items-center justify-between px-1 gap-2">
+                    <div className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--warning)' }}>
+                      Paused ({paused.length.toLocaleString()})
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={onResumeAllPaused}
+                        style={{ color: 'var(--primary)' }}
+                        className="text-[11px] font-medium inline-flex items-center gap-1 hover:opacity-80 cursor-pointer"
+                      >
+                        <RotateCw size={11} />
+                        <span>Resume All</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onCancelAllQueued}
+                        style={{ color: 'var(--ink-3)' }}
+                        className="text-[11px] font-medium hover:opacity-80 cursor-pointer"
+                      >
+                        Cancel All
+                      </button>
+                    </div>
                   </div>
                   <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">
-                    {paused.map((item) => (
+                    {paused.slice(0, pausedLimit).map((item) => (
                       <TransferRow key={item.id} item={item} onCancel={onCancel} onResumePaused={onResumePaused} />
                     ))}
+                    {paused.length > pausedLimit && (
+                      <button
+                        type="button"
+                        onClick={() => setPausedLimit((n) => n + 150)}
+                        style={{ color: 'var(--primary)' }}
+                        className="w-full py-2.5 text-xs font-medium text-center hover:bg-[var(--hover)] cursor-pointer"
+                      >
+                        Show more (+{(paused.length - pausedLimit).toLocaleString()} remaining)
+                      </button>
+                    )}
                   </div>
                 </section>
               )}
@@ -442,9 +500,19 @@ export function TransfersView({
                     </button>
                   </div>
                   <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">
-                    {history.map((item) => (
+                    {history.slice(0, historyLimit).map((item) => (
                       <TransferRow key={item.id} item={item} onCancel={onCancel} onResumePaused={onResumePaused} />
                     ))}
+                    {history.length > historyLimit && (
+                      <button
+                        type="button"
+                        onClick={() => setHistoryLimit((n) => n + 150)}
+                        style={{ color: 'var(--primary)' }}
+                        className="w-full py-2.5 text-xs font-medium text-center hover:bg-[var(--hover)] cursor-pointer"
+                      >
+                        Show more (+{(history.length - historyLimit).toLocaleString()} older entries)
+                      </button>
+                    )}
                   </div>
                 </section>
               )}

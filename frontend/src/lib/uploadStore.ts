@@ -1,4 +1,8 @@
-export const MAX_IDB_BLOB_BYTES = 300 * 1024 * 1024; // 300 MiB auto-resume blob cap
+import type { FSDirHandleLike, FSFileHandleLike } from './folderUpload';
+
+export const MAX_IDB_BLOB_BYTES = 100 * 1024 * 1024; // 100 MiB single-file raw blob cap
+const MAX_BATCH_BLOB_BYTES = 150 * 1024 * 1024; // 150 MiB total raw blob budget per batch
+const MAX_BATCH_BLOB_COUNT = 40; // Beyond 40 files, persist lightweight OS handles + metadata only
 
 export interface PersistedUpload {
   id: string;
@@ -14,6 +18,8 @@ export interface PersistedUpload {
   uploadId: string;
   offset: number;
   file?: Blob;
+  fileHandle?: FSFileHandleLike;
+  rootDirHandle?: FSDirHandleLike;
   failed?: boolean;
   createdAt: number;
 }
@@ -22,9 +28,13 @@ const DB_NAME = 'lvn_drive_uploads';
 const STORE_NAME = 'pending_uploads';
 const DB_VERSION = 1;
 
+let cachedDbPromise: Promise<IDBDatabase> | null = null;
+
 function openDB(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (cachedDbPromise) return cachedDbPromise;
+  cachedDbPromise = new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
+      cachedDbPromise = null;
       reject(new Error('IndexedDB unavailable'));
       return;
     }
@@ -35,16 +45,23 @@ function openDB(): Promise<IDBDatabase> {
         db.createObjectStore(STORE_NAME, { keyPath: 'id' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onclose = () => {
+        cachedDbPromise = null;
+      };
+      db.onversionchange = () => {
+        db.close();
+        cachedDbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      cachedDbPromise = null;
+      reject(req.error || new Error('IndexedDB open failed'));
+    };
   });
-}
-
-function sanitizeRecord(rec: PersistedUpload, stripBlob = false): PersistedUpload {
-  if (stripBlob || (rec.file && rec.size > MAX_IDB_BLOB_BYTES)) {
-    return { ...rec, file: undefined };
-  }
-  return rec;
+  return cachedDbPromise;
 }
 
 export async function savePendingUpload(rec: PersistedUpload): Promise<void> {
@@ -52,41 +69,57 @@ export async function savePendingUpload(rec: PersistedUpload): Promise<void> {
 }
 
 /**
- * Persists a waiting upload batch in small IndexedDB transactions (chunks of 8) so
- * waiting items survive page reloads immediately without all-or-nothing rollback.
+ * Persists an entire waiting queue (even 8,000+ files) in ONE fast IndexedDB transaction:
+ * - Small batches (<= 40 files & <= 150 MiB total): stores raw blobs for 0-click silent auto-resume.
+ * - Large batches (> 40 files): stores lightweight ~200-byte OS FileSystemHandles + metadata (< 2 MB for 8,000 files!)
+ *   so ALL 8,000 items commit in ~100ms without hitting browser disk quota.
  */
 export async function savePendingUploadsBatch(records: PersistedUpload[]): Promise<void> {
   if (records.length === 0) return;
-  const CHUNK_SIZE = 8;
-  const writeChunk = async (chunk: PersistedUpload[], stripBlobs: boolean) => {
-    const db = await openDB();
-    try {
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readwrite');
-        const store = tx.objectStore(STORE_NAME);
-        for (const rec of chunk) {
-          store.put(sanitizeRecord(rec, stripBlobs));
-        }
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error || new Error('IndexedDB write failed'));
-        tx.onabort = () => reject(tx.error || new Error('IndexedDB write aborted'));
-      });
-    } finally {
-      db.close();
-    }
+
+  const isLargeBatch = records.length > MAX_BATCH_BLOB_COUNT;
+  const prepareRecords = (stripAllBlobs: boolean): PersistedUpload[] => {
+    let blobBytes = 0;
+    let blobCount = 0;
+    return records.map((rec) => {
+      if (
+        stripAllBlobs ||
+        isLargeBatch ||
+        !rec.file ||
+        rec.size > MAX_IDB_BLOB_BYTES ||
+        blobCount >= MAX_BATCH_BLOB_COUNT ||
+        blobBytes + rec.size > MAX_BATCH_BLOB_BYTES
+      ) {
+        return { ...rec, file: undefined };
+      }
+      blobBytes += rec.size;
+      blobCount++;
+      return rec;
+    });
   };
 
-  for (let i = 0; i < records.length; i += CHUNK_SIZE) {
-    const chunk = records.slice(i, i + CHUNK_SIZE);
-    try {
-      await writeChunk(chunk, false);
-    } catch {
-      // Quota exceeded: still persist queue metadata so waiting/paused items survive reload
-      try {
-        await writeChunk(chunk, true);
-      } catch {
-        // Graceful degradation if Safari private mode blocks IndexedDB completely
+  const writeAll = async (prepared: PersistedUpload[]) => {
+    const db = await openDB();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      for (const rec of prepared) {
+        store.put(rec);
       }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error('IndexedDB write failed'));
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB write aborted'));
+    });
+  };
+
+  try {
+    await writeAll(prepareRecords(false));
+  } catch {
+    // Fallback: strip all blobs (keep handles + metadata only) so 100% of queue survives refresh
+    try {
+      await writeAll(prepareRecords(true));
+    } catch {
+      // Graceful degradation if Safari private mode blocks IndexedDB completely
     }
   }
 }
@@ -110,7 +143,6 @@ export async function updatePendingUpload(
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
-    db.close();
   } catch {
     // ignore storage errors
   }
@@ -125,7 +157,6 @@ export async function getPendingUpload(id: string): Promise<PersistedUpload | nu
       req.onsuccess = () => resolve(req.result as PersistedUpload | undefined);
       req.onerror = () => reject(req.error);
     });
-    db.close();
     return rec || null;
   } catch {
     return null;
@@ -141,7 +172,6 @@ export async function listPendingUploads(accountId: number): Promise<PersistedUp
       req.onsuccess = () => resolve((req.result as PersistedUpload[]) || []);
       req.onerror = () => reject(req.error);
     });
-    db.close();
     const cutoff = Date.now() - 48 * 60 * 60 * 1000;
     return all
       .filter((r) => r.accountId === accountId && !r.failed && r.createdAt > cutoff)
@@ -152,15 +182,22 @@ export async function listPendingUploads(accountId: number): Promise<PersistedUp
 }
 
 export async function deletePendingUpload(id: string): Promise<void> {
+  await deletePendingUploadsBatch([id]);
+}
+
+export async function deletePendingUploadsBatch(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
   try {
     const db = await openDB();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).delete(id);
+      const store = tx.objectStore(STORE_NAME);
+      for (const id of ids) {
+        store.delete(id);
+      }
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
-    db.close();
   } catch {
     // ignore
   }

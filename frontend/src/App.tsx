@@ -823,10 +823,12 @@ function AuthenticatedApp() {
     cancelConflict,
     startDownload,
     resumePausedJob,
+    resumeAllPaused,
     handleResumePickedFile,
     retryUpload,
     retryAllFailed,
     cancelTransfer,
+    cancelAllQueued,
     clearLogs,
   } = useTransferManager({
     authenticated,
@@ -1488,7 +1490,9 @@ function AuthenticatedApp() {
                       transfers={transfers}
                       batchProgress={batchProgress}
                       onCancel={(id) => void cancelTransfer(id)}
-                      onResumePaused={resumePausedJob}
+                      onCancelAllQueued={() => void cancelAllQueued()}
+                      onResumePaused={(id) => void resumePausedJob(id)}
+                      onResumeAllPaused={() => void resumeAllPaused()}
                       onRetry={(id) => void retryUpload(id)}
                       onRetryAllFailed={() => void retryAllFailed()}
                       onClearLogs={clearLogs}
@@ -2141,7 +2145,8 @@ function AuthenticatedApp() {
         hidden={section === 'transfers'}
         onOpenTransfers={() => handleSelectSection('transfers')}
         onCancel={(id) => void cancelTransfer(id)}
-        onResumePaused={resumePausedJob}
+        onResumePaused={(id) => void resumePausedJob(id)}
+        onResumeAllPaused={() => void resumeAllPaused()}
       />
 
       {swUpdateReg && (
