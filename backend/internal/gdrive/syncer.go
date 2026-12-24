@@ -115,13 +115,19 @@ func (p *Provider) DeltaSync(ctx context.Context, accountID int64) error {
 	if !mu.TryLock() {
 		return nil
 	}
-	defer mu.Unlock()
+	locked := true
+	defer func() {
+		if locked {
+			mu.Unlock()
+		}
+	}()
 
 	acc, err := p.db.GetAccount(ctx, accountID)
 	if err != nil {
 		return err
 	}
 	if acc.StartPageToken == "" {
+		locked = false
 		mu.Unlock()
 		return p.FullSync(ctx, accountID)
 	}
