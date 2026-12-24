@@ -61,6 +61,12 @@ html, body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+@media (display-mode: standalone) {
+  html, body {
+    height: 100vh;
+  }
+}
+
 #root {
   position: fixed;
   inset: 0;
@@ -126,8 +132,14 @@ html.dark .ios-glass {
   .pt-safe-lightbox  { padding-top: calc(env(safe-area-inset-top, 0px) + 0.875rem); }
   .pb-safe           { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 20px); }
   .pb-safe-sheet     { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); }
-  .ios-floating-bottom { bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); }
+  .ios-floating-bottom { bottom: max(10px, env(safe-area-inset-bottom, 0px)); }
+  .toast-top-offset  { top: calc(env(safe-area-inset-top, 0px) + 64px); }
   .canvas-scroll-pad { padding-top: calc(env(safe-area-inset-top, 0px) + 68px); }
+}
+
+@media (max-width: 767px) {
+  .pb-safe-dock   { padding-bottom: calc(max(10px, env(safe-area-inset-bottom, 0px)) + 74px); }
+  .ios-above-dock { bottom: calc(max(10px, env(safe-area-inset-bottom, 0px)) + 64px); }
 }
 
 /* macOS Finder Zoom Range Slider */

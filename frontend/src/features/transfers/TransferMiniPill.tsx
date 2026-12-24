@@ -69,7 +69,7 @@ export function TransferMiniPill({
           ? `Scanning ${preparing.count.toLocaleString()} files…`
           : 'Scanning files…';
     return (
-      <div className="ios-glass fixed bottom-24 md:bottom-11 right-3 sm:right-4 z-40 h-9 px-3 rounded-full flex items-center gap-2 text-xs max-w-[calc(100vw-24px)]">
+      <div className="ios-glass fixed ios-above-dock md:bottom-11 right-3 sm:right-4 z-40 h-9 px-3 rounded-full flex items-center gap-2 text-xs max-w-[calc(100vw-24px)]">
         <Loader2 size={14} className="animate-spin shrink-0" style={{ color: 'var(--primary)' }} />
         <span className="mono text-[11px] font-medium truncate">{label}</span>
       </div>
@@ -116,7 +116,7 @@ export function TransferMiniPill({
       <button
         type="button"
         onClick={() => setExpanded(true)}
-        className="ios-glass fixed bottom-24 md:bottom-11 right-3 sm:right-4 z-40 h-9 pl-2.5 pr-2.5 rounded-full flex items-center gap-2 text-xs hover:brightness-95 active:scale-[0.98] transition-all cursor-pointer max-w-[calc(100vw-24px)]"
+        className="ios-glass fixed ios-above-dock md:bottom-11 right-3 sm:right-4 z-40 h-9 pl-2.5 pr-2.5 rounded-full flex items-center gap-2 text-xs hover:brightness-95 active:scale-[0.98] transition-all cursor-pointer max-w-[calc(100vw-24px)]"
       >
         <span
           className="w-5 h-5 rounded-full flex items-center justify-center shrink-0"
@@ -164,7 +164,7 @@ export function TransferMiniPill({
   return (
     <div
       style={{ background: 'var(--card)' }}
-      className="fixed bottom-24 md:bottom-11 right-3 sm:right-4 z-40 w-[calc(100vw-24px)] max-w-[348px] rounded-2xl b-all shadow-2xl overflow-hidden flex flex-col"
+      className="fixed ios-above-dock md:bottom-11 right-3 sm:right-4 z-40 w-[calc(100vw-24px)] max-w-[348px] rounded-2xl b-all shadow-2xl overflow-hidden flex flex-col"
     >
       {/* Header with soft overall batch fill */}
       <div className="relative overflow-hidden px-3.5 py-2.5 b-b flex items-center justify-between gap-2">

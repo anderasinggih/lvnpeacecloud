@@ -56,6 +56,7 @@ import { TransfersView } from './features/transfers/TransfersView';
 import { TransferMiniPill } from './features/transfers/TransferMiniPill';
 import { UploadConflictModal } from './features/transfers/UploadConflictModal';
 import { ConfirmDialog } from './ui/ConfirmDialog';
+import { ToastPill } from './ui/ToastPill';
 
 const TYPE_CHIPS: Array<[FileTypeFilter, string]> = [
   ['all', 'All'],
@@ -1071,15 +1072,7 @@ function AuthenticatedApp() {
           onBack={closeSettings}
           onToast={showToast}
         />
-        {toastMsg && (
-          <div
-            style={{ background: 'var(--card)', color: 'var(--ink)' }}
-            className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-full b-all shadow-md text-xs flex items-center gap-2 max-w-sm"
-          >
-            <span className="w-2 h-2 rounded-full shrink-0" style={{ background: 'var(--success)' }} />
-            <span>{toastMsg}</span>
-          </div>
-        )}
+        <ToastPill message={toastMsg} />
       </>
     );
   }
@@ -1225,7 +1218,7 @@ function AuthenticatedApp() {
 
             <main
               ref={mainScrollRef}
-              className="flex-1 min-w-0 overflow-y-auto mobile-no-scrollbar px-2.5 sm:px-5 canvas-scroll-pad pb-24 md:pb-6"
+              className="flex-1 min-w-0 overflow-y-auto mobile-no-scrollbar px-2.5 sm:px-5 canvas-scroll-pad pb-safe-dock md:pb-6"
               onClick={() => {
                 if (!selectMode && selectedIds.size > 0) clearSelection();
               }}
@@ -2010,7 +2003,7 @@ function AuthenticatedApp() {
         section !== 'shares' &&
         section !== 'dashboard' &&
         section !== 'transfers' && (
-          <div className="fixed bottom-24 md:bottom-12 left-1/2 -translate-x-1/2 z-30">
+          <div className="fixed ios-above-dock md:bottom-12 left-1/2 -translate-x-1/2 z-30">
             <div className="ios-glass pl-3 pr-1.5 py-1.5 rounded-full flex items-center gap-2 text-xs whitespace-nowrap">
               <button
                 type="button"
@@ -2040,7 +2033,7 @@ function AuthenticatedApp() {
 
       {/* Floating Multi-Select Bulk Action Bar (mobile/tablet only — desktop uses right inspector, zero duplicate bars!) */}
       {activeAccount && ((selectMode && selectedFiles.length >= 1) || selectedFiles.length > 1) && (
-        <div className="lg:hidden fixed bottom-24 md:bottom-12 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-20px)]">
+        <div className="lg:hidden fixed ios-above-dock md:bottom-12 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-20px)]">
           <div className="ios-glass px-2.5 py-2 rounded-full flex items-center gap-1.5 text-xs whitespace-nowrap overflow-x-auto no-scrollbar">
             <span className="font-semibold px-1.5 mono">{selectedFiles.length} selected</span>
             <div className="h-4 w-px" style={{ background: 'var(--border)' }} />
@@ -2175,7 +2168,7 @@ function AuthenticatedApp() {
       {swUpdateReg && (
         <div
           style={{ background: 'var(--card)', color: 'var(--ink)' }}
-          className="fixed bottom-24 md:bottom-12 right-4 z-50 px-3.5 py-2 rounded-full b-all shadow-lg text-xs flex items-center gap-2.5"
+          className="fixed ios-above-dock md:bottom-12 right-4 z-50 px-3.5 py-2 rounded-full b-all shadow-lg text-xs flex items-center gap-2.5"
         >
           <span className="w-2 h-2 rounded-full shrink-0" style={{ background: 'var(--primary)' }} />
           <span>Update available</span>
@@ -2193,15 +2186,7 @@ function AuthenticatedApp() {
         </div>
       )}
 
-      {toastMsg && (
-        <div
-          style={{ background: 'var(--card)', color: 'var(--ink)' }}
-          className="fixed bottom-24 md:bottom-5 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-full b-all shadow-md text-xs flex items-center gap-2 max-w-sm"
-        >
-          <span className="w-2 h-2 rounded-full shrink-0" style={{ background: 'var(--success)' }} />
-          <span>{toastMsg}</span>
-        </div>
-      )}
+      <ToastPill message={toastMsg} />
     </div>
   );
 }
