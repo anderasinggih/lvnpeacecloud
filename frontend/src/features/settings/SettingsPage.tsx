@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { formatBytes, formatRelative } from '../../lib/format';
+import { isSoundsEnabled, playDrop, setSoundsEnabled } from '../../lib/sounds';
 import { createPasskeyCredential, isWebAuthnSupported } from '../../lib/webauthn';
 import type { Account, AuthStatus, PasskeyRecord, ThemeMode, ViewMode } from '../../lib/types';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
@@ -83,6 +84,7 @@ export function SettingsPage({
   onToast,
 }: SettingsPageProps) {
   const [tab, setTab] = useState<SettingsTab>('preferences');
+  const [soundsOn, setSoundsOn] = useState<boolean>(() => isSoundsEnabled());
   const [passkeys, setPasskeys] = useState<PasskeyRecord[]>([]);
   const [pkName, setPkName] = useState('');
   const [newPhrase, setNewPhrase] = useState('');
@@ -294,6 +296,36 @@ export function SettingsPage({
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="p-4 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-[13px] font-medium">Sound Effects</div>
+              <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
+                Subtle feedback for drop, upload, and trash
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={soundsOn}
+              onClick={() => {
+                const next = !soundsOn;
+                setSoundsOn(next);
+                setSoundsEnabled(next);
+                if (next) playDrop();
+              }}
+              style={{
+                background: soundsOn ? 'var(--primary)' : 'var(--surface)',
+                borderColor: soundsOn ? 'var(--primary)' : 'var(--border)',
+              }}
+              className="w-11 h-6 rounded-full border p-0.5 transition-colors flex items-center cursor-pointer shrink-0"
+            >
+              <span
+                className="w-5 h-5 rounded-full bg-white shadow-sm transition-transform"
+                style={{ transform: soundsOn ? 'translateX(19px)' : 'translateX(0px)' }}
+              />
+            </button>
           </div>
         </div>
       </div>

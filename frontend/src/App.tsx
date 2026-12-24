@@ -24,6 +24,7 @@ import { ApiError, api } from './lib/api';
 import { copyFileToOSClipboard, type ClipboardBuffer } from './lib/clipboard';
 import { extractInputFiles } from './lib/folderUpload';
 import { shareNativeFiles } from './lib/nativeShare';
+import { playDrop, playTrash } from './lib/sounds';
 import { buildRouteUrl, parseRoute, type AppRoute } from './lib/route';
 import type { Breadcrumb, FileRecord, FileTypeFilter, Section, ThemeMode, ViewMode } from './lib/types';
 import { useFinderKeyboard } from './hooks/useFinderKeyboard';
@@ -625,6 +626,7 @@ function AuthenticatedApp() {
         onProgress(total, total);
         clearSelection();
         refreshData();
+        playTrash();
         showToast('Trash emptied permanently');
         return;
       }
@@ -634,6 +636,7 @@ function AuthenticatedApp() {
         onProgress(1, 1);
         clearSelection();
         refreshData();
+        playTrash();
         showToast('Deleted permanently');
         return;
       }
@@ -662,8 +665,10 @@ function AuthenticatedApp() {
       refreshData();
 
       if (failed === 0) {
+        playTrash();
         showToast(`Deleted ${succeeded} items permanently`);
       } else if (succeeded > 0) {
+        playTrash();
         showToast(`Deleted ${succeeded} items (${failed} failed)`);
       } else {
         throw new Error(lastError || 'Failed to delete selected items.');
@@ -710,9 +715,11 @@ function AuthenticatedApp() {
         await api.updateFile(accId, targets[0].id, { trashed: true });
         clearSelection();
         refreshData();
+        playTrash();
         showToast('Moved to Trash');
         return;
       }
+      playTrash();
       await runBatchAction(
         targets,
         (f) => api.updateFile(accId, f.id, { trashed: true }),
@@ -778,6 +785,7 @@ function AuthenticatedApp() {
         .filter((id) => id !== destId)
         .map((id) => files.find((f) => f.id === id) || ({ id } as FileRecord));
       if (targets.length === 0) return;
+      playDrop();
       await runBatchAction(
         targets,
         (f) => api.updateFile(accId, f.id, { parentId: destId }),

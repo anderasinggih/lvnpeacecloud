@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
+import { playDrop, playError, playSuccess } from '../lib/sounds';
 import {
   ensureFolderPath,
   extractDroppedEntries,
@@ -389,11 +390,14 @@ export function useTransferManager({
           batchStatsRef.current = { uploaded: 0, failed: 0, lastName: '' };
           if (uploaded > 0 && failed > 0) {
             scheduleRefresh(true);
+            playSuccess();
             onToast(`Uploaded ${uploaded} files · ${failed} failed`);
           } else if (uploaded > 0) {
             scheduleRefresh(true);
+            playSuccess();
             onToast(uploaded === 1 ? `Uploaded ${lastName}` : `Uploaded ${uploaded} files`);
           } else if (failed > 0) {
+            playError();
             onToast(failed === 1 ? 'Upload failed' : `${failed} uploads failed`);
           }
         }
@@ -440,6 +444,7 @@ export function useTransferManager({
         }
       }
       if (resumedCount > 0) {
+        playSuccess();
         onToast(resumedCount === 1 ? 'Resumed upload' : `Resumed ${resumedCount} uploads`);
       }
     })();
@@ -801,7 +806,10 @@ export function useTransferManager({
       setDraggingExternal(false);
       if (e.dataTransfer) {
         void extractDroppedEntries(e.dataTransfer).then((queued) => {
-          if (queued.length > 0) void uploadItems(queued);
+          if (queued.length > 0) {
+            playDrop();
+            void uploadItems(queued);
+          }
         });
       }
     };
@@ -836,7 +844,10 @@ export function useTransferManager({
       deleteTransferLogEntry(rec.accountId, rec.id);
       void updatePendingUpload(rec.id, { failed: false });
       void runResumableJob({ ...rec, failed: false }, picked, 'resuming').then((ok) => {
-        if (ok) onToast(`Uploaded ${rec.name}`);
+        if (ok) {
+          playSuccess();
+          onToast(`Uploaded ${rec.name}`);
+        }
       });
     },
     [runResumableJob, onToast]
