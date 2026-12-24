@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, Cloud, FolderInput, Lock, RefreshCw, RotateCcw, Share, Star, Trash2, X } from 'lucide-react';
+import { Archive, ArrowDown, ArrowUp, Cloud, FolderInput, Lock, RefreshCw, RotateCcw, Share, Star, Trash2, X } from 'lucide-react';
 import { ApiError, api } from './lib/api';
+import {
+  ensureFolderPath,
+  extractDroppedEntries,
+  extractInputFiles,
+  isInternalDrag,
+  type QueuedUploadItem,
+} from './lib/folderUpload';
 import { shareNativeFiles } from './lib/nativeShare';
 import { buildRouteUrl, parseRoute, type AppRoute } from './lib/route';
 import type { Breadcrumb, FileRecord, FileTypeFilter, Section, ThemeMode, ViewMode } from './lib/types';
 import { SetupScreen, UnlockScreen } from './features/auth/AuthScreens';
 import { VaultUnlockModal } from './features/auth/VaultUnlockModal';
+import { LegalPage } from './features/legal/LegalPage';
 import { Sidebar } from './features/layout/Sidebar';
 import { FloatingHeader } from './features/layout/FloatingHeader';
 import { FloatingDock } from './features/layout/FloatingDock';
@@ -40,6 +48,11 @@ const TYPE_CHIPS: Array<[FileTypeFilter, string]> = [
 ];
 
 export default function App() {
+  const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  // Public legal pages for Google OAuth App Publish verification
+  if (path === '/privacy') return <LegalPage kind="privacy" />;
+  if (path === '/terms') return <LegalPage kind="terms" />;
+
   // Public share route (/s/:slug) bypasses owner authentication
   const shareMatch = window.location.pathname.match(/^\/s\/([^/]+)\/?$/);
   if (shareMatch) {
@@ -101,6 +114,7 @@ function AuthenticatedApp() {
   const [toastMsg, setToastMsg] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
   const dragCounter = useRef(0);
   const toastTimer = useRef<number | undefined>(undefined);
 
@@ -650,23 +664,65 @@ function AuthenticatedApp() {
     [accId, files, vaultUnlocked, qc, sortBy, sortDir]
   );
 
-  // Chunked Upload handler
-  const handleUploadFiles = useCallback(
-    async (fileList: FileList | null) => {
-      if (!fileList || fileList.length === 0 || !accId) return;
-      const targetParent = section === 'drive' ? folderId : 'root';
-      const batch = Array.from(fileList);
+  const handleSortChange = useCallback((by: string, dir: string) => {
+    setSortBy(by);
+    setSortDir(dir);
+    localStorage.setItem('lvn-sortBy', by);
+    localStorage.setItem('lvn-sortDir', dir);
+  }, []);
 
-      for (const f of batch) {
+  const handleMoveFilesToFolder = useCallback(
+    async (ids: string[], targetFolderId: string, targetFolderName: string) => {
+      if (!accId || ids.length === 0) return;
+      const destId =
+        targetFolderId === 'root' ? activeAccount?.rootFolderId || 'root' : targetFolderId;
+      const targets = ids
+        .filter((id) => id !== destId)
+        .map((id) => files.find((f) => f.id === id) || ({ id } as FileRecord));
+      if (targets.length === 0) return;
+      await runBatchAction(
+        targets,
+        (f) => api.updateFile(accId, f.id, { parentId: destId }),
+        targets.length === 1
+          ? `Moved to "${targetFolderName}"`
+          : `Moved ${targets.length} items to "${targetFolderName}"`
+      );
+    },
+    [accId, activeAccount?.rootFolderId, files, runBatchAction]
+  );
+
+  const handleDropToTrash = useCallback(
+    async (ids: string[]) => {
+      if (!accId || ids.length === 0) return;
+      const targets = ids.map((id) => files.find((f) => f.id === id) || ({ id } as FileRecord));
+      await runBatchAction(
+        targets,
+        (f) => api.updateFile(accId, f.id, { trashed: true }),
+        targets.length === 1 ? 'Moved to Trash' : `Moved ${targets.length} items to Trash`
+      );
+    },
+    [accId, files, runBatchAction]
+  );
+
+  // Chunked Upload handler (supports both individual files and recursive nested folders!)
+  const handleUploadItems = useCallback(
+    async (items: QueuedUploadItem[]) => {
+      if (items.length === 0 || !accId) return;
+      const baseParent = section === 'drive' ? folderId : 'root';
+      const folderCache = new Map<string, string>();
+      let uploadedCount = 0;
+
+      for (const item of items) {
+        const displayName = item.relativeDir ? `${item.relativeDir}/${item.file.name}` : item.file.name;
         const jobId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-        setUploadJobs((prev) => [{ id: jobId, name: f.name, progress: 0, status: 'uploading' }, ...prev]);
+        setUploadJobs((prev) => [{ id: jobId, name: displayName, progress: 0, status: 'uploading' }, ...prev]);
         try {
-          await api.uploadFileChunked(accId, targetParent, f, (pct) => {
+          const targetParent = await ensureFolderPath(accId, baseParent, item.relativeDir, folderCache);
+          await api.uploadFileChunked(accId, targetParent, item.file, (pct) => {
             setUploadJobs((prev) => prev.map((j) => (j.id === jobId ? { ...j, progress: pct } : j)));
           });
           setUploadJobs((prev) => prev.map((j) => (j.id === jobId ? { ...j, progress: 100, status: 'done' } : j)));
-          refreshData();
-          showToast(`Uploaded ${f.name}`);
+          uploadedCount++;
         } catch (err) {
           const msg = err instanceof Error ? err.message : 'Upload failed';
           setUploadJobs((prev) =>
@@ -674,20 +730,32 @@ function AuthenticatedApp() {
           );
         }
       }
+      if (uploadedCount > 0) {
+        refreshData();
+        showToast(uploadedCount === 1 ? `Uploaded ${items[0].file.name}` : `Uploaded ${uploadedCount} files`);
+      }
     },
     [accId, folderId, section, refreshData, showToast]
   );
 
-  // Full-window drag & drop listeners
+  // Full-window OS file & folder drag & drop listeners (ignores internal Finder drag-to-move)
   useEffect(() => {
     if (!authenticated || !accId) return;
+    const isExternalFileDrag = (dt: DataTransfer | null) =>
+      Boolean(dt) && !isInternalDrag(dt) && Array.from(dt?.types || []).includes('Files');
+
     const onEnter = (e: DragEvent) => {
+      if (!isExternalFileDrag(e.dataTransfer)) return;
       e.preventDefault();
       dragCounter.current++;
       setDragging(true);
     };
-    const onOver = (e: DragEvent) => e.preventDefault();
-    const onLeave = () => {
+    const onOver = (e: DragEvent) => {
+      if (!isExternalFileDrag(e.dataTransfer)) return;
+      e.preventDefault();
+    };
+    const onLeave = (e: DragEvent) => {
+      if (!isExternalFileDrag(e.dataTransfer)) return;
       dragCounter.current--;
       if (dragCounter.current <= 0) {
         dragCounter.current = 0;
@@ -695,11 +763,14 @@ function AuthenticatedApp() {
       }
     };
     const onDrop = (e: DragEvent) => {
+      if (!isExternalFileDrag(e.dataTransfer)) return;
       e.preventDefault();
       dragCounter.current = 0;
       setDragging(false);
-      if (e.dataTransfer?.files?.length) {
-        void handleUploadFiles(e.dataTransfer.files);
+      if (e.dataTransfer) {
+        void extractDroppedEntries(e.dataTransfer).then((queued) => {
+          if (queued.length > 0) void handleUploadItems(queued);
+        });
       }
     };
     window.addEventListener('dragenter', onEnter);
@@ -712,15 +783,18 @@ function AuthenticatedApp() {
       window.removeEventListener('dragleave', onLeave);
       window.removeEventListener('drop', onDrop);
     };
-  }, [authenticated, accId, handleUploadFiles]);
+  }, [authenticated, accId, handleUploadItems]);
 
-  // Keyboard shortcuts: Cmd+A (Select All), Space (macOS Finder Quick Look), Cmd+1/2 (View), Esc, Backspace
+  // Full macOS Finder keyboard shortcuts:
+  // Cmd+A (Select All), Arrows (Navigate selection), Space (Quick Look), Cmd+O / Cmd+Down (Open),
+  // Cmd+Backspace (Trash / Permanent Delete), Cmd+1/2 (View), Esc, Backspace (Up Folder)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = document.activeElement?.tagName;
       const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      const inBrowser = section !== 'shares' && section !== 'dashboard';
 
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && !isTyping && !previewFile && section !== 'shares') {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && !isTyping && !previewFile && inBrowser) {
         e.preventDefault();
         if (files.length > 0) {
           setSelectedIds(new Set(files.map((f) => f.id)));
@@ -737,7 +811,66 @@ function AuthenticatedApp() {
         return;
       }
 
-      if (e.code === 'Space' && !isTyping && section !== 'shares') {
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        !isTyping &&
+        !previewFile &&
+        inBrowser &&
+        (e.key.toLowerCase() === 'o' || e.key === 'ArrowDown') &&
+        selectedFile
+      ) {
+        e.preventDefault();
+        if (selectedFile.isFolder && !selectedFile.trashed) openFolder(selectedFile.id);
+        else if (!selectedFile.isFolder) setPreviewFile(selectedFile);
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Backspace' && !isTyping && !previewFile && inBrowser && selectedFiles.length > 0) {
+        e.preventDefault();
+        if (section === 'trash') {
+          const deletable = selectedFiles.filter((f) => f.canDelete);
+          if (deletable.length > 0) setDeleteConfirmFiles(deletable);
+        } else {
+          const trashable = selectedFiles.filter((f) => f.canTrash);
+          if (trashable.length === 1) void handleTrashFile(trashable[0]);
+          else if (trashable.length > 1) {
+            void runBatchAction(
+              trashable,
+              (f) => api.updateFile(accId, f.id, { trashed: true }),
+              `Moved ${trashable.length} items to Trash`
+            );
+          }
+        }
+        return;
+      }
+
+      if (
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !isTyping &&
+        !previewFile &&
+        inBrowser &&
+        files.length > 0 &&
+        (e.key === 'ArrowDown' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowLeft')
+      ) {
+        e.preventDefault();
+        const currIdx = lastSelectedId ? files.findIndex((f) => f.id === lastSelectedId) : -1;
+        const delta = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1;
+        const nextIdx =
+          currIdx === -1
+            ? delta > 0
+              ? 0
+              : files.length - 1
+            : Math.max(0, Math.min(files.length - 1, currIdx + delta));
+        const nextFile = files[nextIdx];
+        if (nextFile) {
+          setSelectedIds(new Set([nextFile.id]));
+          setLastSelectedId(nextFile.id);
+        }
+        return;
+      }
+
+      if (e.code === 'Space' && !isTyping && inBrowser) {
         if (previewFile) {
           e.preventDefault();
           setPreviewFile(null);
@@ -755,13 +888,27 @@ function AuthenticatedApp() {
         return;
       }
 
-      if (e.key === 'Backspace' && !isTyping && !previewFile && crumbs.length > 1) {
+      if (e.key === 'Backspace' && !e.metaKey && !e.ctrlKey && !isTyping && !previewFile && crumbs.length > 1) {
         openFolder(crumbs[crumbs.length - 2].id);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [crumbs, openFolder, previewFile, selectedFile, files, section, selectedIds.size, clearSelection]);
+  }, [
+    accId,
+    crumbs,
+    openFolder,
+    previewFile,
+    selectedFile,
+    selectedFiles,
+    lastSelectedId,
+    files,
+    section,
+    selectedIds.size,
+    clearSelection,
+    handleTrashFile,
+    runBatchAction,
+  ]);
 
   // Lightbox next/prev stepping
   const handleStepPreview = useCallback(
@@ -863,7 +1010,18 @@ function AuthenticatedApp() {
         multiple
         className="hidden"
         onChange={(e) => {
-          void handleUploadFiles(e.target.files);
+          void handleUploadItems(extractInputFiles(e.target.files));
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={folderInputRef}
+        type="file"
+        multiple
+        {...({ webkitdirectory: '' } as Record<string, string>)}
+        className="hidden"
+        onChange={(e) => {
+          void handleUploadItems(extractInputFiles(e.target.files));
           e.target.value = '';
         }}
       />
@@ -872,17 +1030,17 @@ function AuthenticatedApp() {
       {dragging && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-6 pointer-events-none"
-          style={{ background: 'rgba(37,99,235,0.08)', backdropFilter: 'blur(3px)' }}
+          style={{ background: 'rgba(10,132,255,0.08)', backdropFilter: 'blur(3px)' }}
         >
           <div
             style={{ background: 'var(--card)', border: '2px dashed var(--primary)' }}
             className="px-8 py-6 rounded-2xl text-center space-y-1.5 shadow-xl"
           >
             <div className="text-sm font-semibold" style={{ color: 'var(--primary)' }}>
-              Drop files to upload
+              Drop files or folders to upload
             </div>
             <div className="text-xs" style={{ color: 'var(--ink-2)' }}>
-              4MB chunked resumable upload · Photos appear frameless
+              Folder structure preserved automatically · 4MB chunked resumable upload
             </div>
           </div>
         </div>
@@ -928,6 +1086,8 @@ function AuthenticatedApp() {
           onNewFolderClick={() => setNewFolderOpen(true)}
           onNewTagClick={() => setNewTagOpen(true)}
           onOpenSettings={openSettings}
+          onDropToDriveRoot={(ids) => void handleMoveFilesToFolder(ids, 'root', 'My Drive')}
+          onDropToTrash={(ids) => void handleDropToTrash(ids)}
         />
 
         {/* Workspace Area: Center Column (Floating Header scoped ONLY here!) + Right Detail Inspector */}
@@ -1069,6 +1229,29 @@ function AuthenticatedApp() {
                             </button>
                           );
                         })}
+
+                        {view === 'grid' && !(fileType === 'image' && !trimmedSearch) && (
+                          <button
+                            type="button"
+                            title="Cycle sort order (Name / Modified / Size)"
+                            onClick={() => {
+                              const order: Array<[string, string]> = [
+                                ['name', 'asc'],
+                                ['name', 'desc'],
+                                ['modified', 'desc'],
+                                ['size', 'desc'],
+                              ];
+                              const idx = order.findIndex(([b, d]) => b === sortBy && d === sortDir);
+                              const [nextBy, nextDir] = order[(idx + 1) % order.length];
+                              handleSortChange(nextBy, nextDir);
+                            }}
+                            style={{ background: 'var(--card)', color: 'var(--ink-2)', borderColor: 'var(--border)' }}
+                            className="px-2.5 py-1 rounded-full text-[11px] border font-medium inline-flex items-center gap-1 hover:opacity-85 cursor-pointer whitespace-nowrap"
+                          >
+                            <span className="capitalize">{sortBy}</span>
+                            {sortDir === 'asc' ? <ArrowUp size={10} /> : <ArrowDown size={10} />}
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1147,12 +1330,19 @@ function AuthenticatedApp() {
                       files={files}
                       view={view}
                       gridScale={gridScale}
+                      photoTimeline={fileType === 'image' && view === 'grid' && !trimmedSearch}
+                      sortBy={sortBy}
+                      sortDir={sortDir}
+                      onSortChange={handleSortChange}
                       loading={filesQuery.isLoading}
                       selectedIds={selectedIds}
                       onSelect={handleSelectFile}
                       onOpenFolder={openFolder}
                       onPreview={(f) => setPreviewFile(f)}
                       onToggleStar={handleToggleStar}
+                      onMoveFilesToFolder={(ids, targetId, targetName) =>
+                        void handleMoveFilesToFolder(ids, targetId, targetName)
+                      }
                       onHoverFolder={handleHoverFolder}
                       onContextMenu={(e, f) => {
                         e.preventDefault();
@@ -1183,6 +1373,9 @@ function AuthenticatedApp() {
                   localStorage.setItem('lvn-gridScale', String(scale));
                 }}
                 onNavigateFolder={openFolder}
+                onDropToFolder={(ids, targetId, targetName) =>
+                  void handleMoveFilesToFolder(ids, targetId, targetName)
+                }
                 onLockVault={() => void handleLockVault()}
               />
             )}
@@ -1358,6 +1551,7 @@ function AuthenticatedApp() {
             }}
             onNewFolder={() => setNewFolderOpen(true)}
             onUpload={() => fileInputRef.current?.click()}
+            onUploadFolder={() => folderInputRef.current?.click()}
             onSync={async () => {
               await api.triggerSync(accId, false);
               showToast('Syncing changes...');

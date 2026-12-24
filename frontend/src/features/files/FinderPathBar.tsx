@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, HardDrive, Lock, Minus, Plus } from 'lucide-react';
+import { getDraggedFileIds, isInternalDrag } from '../../lib/folderUpload';
 import type { Breadcrumb, ViewMode } from '../../lib/types';
 import { FileIcon, MacFolderIcon } from '../../ui/FileIcon';
 
@@ -12,6 +13,7 @@ interface FinderPathBarProps {
   vaultUnlocked: boolean;
   onGridScaleChange: (scale: number) => void;
   onNavigateFolder: (folderId: string) => void;
+  onDropToFolder?: (fileIds: string[], targetFolderId: string, targetFolderName: string) => void;
   onLockVault: () => void;
 }
 
@@ -27,9 +29,11 @@ export function FinderPathBar({
   vaultUnlocked,
   onGridScaleChange,
   onNavigateFolder,
+  onDropToFolder,
   onLockVault,
 }: FinderPathBarProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [dropId, setDropId] = useState<string | null>(null);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -62,7 +66,27 @@ export function FinderPathBar({
                 type="button"
                 disabled={!clickable}
                 onClick={() => clickable && onNavigateFolder(seg.id || 'root')}
-                style={{ color: isLast ? 'var(--ink)' : 'var(--ink-2)' }}
+                onDragOver={(e) => {
+                  if (!seg.isFolder || !onDropToFolder || !isInternalDrag(e.dataTransfer)) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  e.dataTransfer.dropEffect = 'move';
+                  setDropId(seg.id || 'root');
+                }}
+                onDragLeave={() => setDropId(null)}
+                onDrop={(e) => {
+                  if (!seg.isFolder || !onDropToFolder || !isInternalDrag(e.dataTransfer)) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDropId(null);
+                  const targetId = seg.id || 'root';
+                  const ids = getDraggedFileIds(e.dataTransfer).filter((id) => id !== targetId);
+                  if (ids.length > 0) onDropToFolder(ids, targetId, seg.name);
+                }}
+                style={{
+                  color: dropId === (seg.id || 'root') ? 'var(--primary)' : isLast ? 'var(--ink)' : 'var(--ink-2)',
+                  background: dropId === (seg.id || 'root') ? 'var(--primary-soft)' : undefined,
+                }}
                 className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded transition-colors ${
                   isLast ? 'font-medium' : ''
                 } ${clickable ? 'hover:bg-[var(--hover)] cursor-pointer' : 'cursor-default'}`}

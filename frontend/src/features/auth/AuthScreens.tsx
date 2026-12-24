@@ -340,6 +340,16 @@ export function UnlockScreen({ status, onUnlocked }: UnlockScreenProps) {
             </a>
           </div>
         )}
+
+        <div className="pt-1 flex items-center justify-center gap-3 text-[11px]" style={{ color: 'var(--ink-3)' }}>
+          <a href="/privacy" className="hover:underline">
+            Privacy Policy
+          </a>
+          <span>·</span>
+          <a href="/terms" className="hover:underline">
+            Terms
+          </a>
+        </div>
       </div>
     </div>
   );

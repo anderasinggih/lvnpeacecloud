@@ -26,5 +26,8 @@ build-local: build-frontend
 	cd backend && CGO_ENABLED=0 go build -tags embedweb -ldflags="-s -w" -o ../bin/lvn-drive ./cmd/server
 	@echo "Built local binary: bin/lvn-drive"
 
+check-prod-env:
+	./scripts/check-prod-env.sh .env
+
 clean:
 	rm -rf bin backend/internal/web/dist frontend/dist

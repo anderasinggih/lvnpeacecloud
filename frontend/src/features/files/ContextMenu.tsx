@@ -53,6 +53,7 @@ interface ContextMenuProps {
   onDeletePermanent: (f: FileRecord) => void;
   onNewFolder: () => void;
   onUpload: () => void;
+  onUploadFolder: () => void;
   onSync: () => void;
   onToggleView: () => void;
 }
@@ -79,6 +80,7 @@ export function ContextMenu({
   onDeletePermanent,
   onNewFolder,
   onUpload,
+  onUploadFolder,
   onSync,
   onToggleView,
 }: ContextMenuProps) {
@@ -141,6 +143,10 @@ export function ContextMenu({
           <button type="button" className={itemCls} onClick={() => run(onUpload)}>
             <Upload size={14} />
             <span>Upload Files</span>
+          </button>
+          <button type="button" className={itemCls} onClick={() => run(onUploadFolder)}>
+            <FolderOpen size={14} />
+            <span>Upload Folder…</span>
           </button>
           <button type="button" className={itemCls} onClick={() => run(onSync)}>
             <RefreshCw size={14} />

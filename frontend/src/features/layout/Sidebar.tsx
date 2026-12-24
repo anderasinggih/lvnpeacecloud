@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   BarChart3,
   Clock,
@@ -13,6 +14,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { getDraggedFileIds, isInternalDrag } from '../../lib/folderUpload';
 import { formatBytes } from '../../lib/format';
 import type { Account, FolderCounts, Section, Tag } from '../../lib/types';
 
@@ -33,6 +35,8 @@ interface SidebarProps {
   onNewFolderClick: () => void;
   onNewTagClick: () => void;
   onOpenSettings: () => void;
+  onDropToDriveRoot?: (fileIds: string[]) => void;
+  onDropToTrash?: (fileIds: string[]) => void;
 }
 
 export function Sidebar({
@@ -52,7 +56,10 @@ export function Sidebar({
   onNewFolderClick,
   onNewTagClick,
   onOpenSettings,
+  onDropToDriveRoot,
+  onDropToTrash,
 }: SidebarProps) {
+  const [dropNav, setDropNav] = useState<'drive' | 'trash' | null>(null);
   const usedPct =
     activeAccount && activeAccount.storageLimit > 0
       ? Math.min(100, (activeAccount.storageUsed / activeAccount.storageLimit) * 100)
@@ -159,6 +166,8 @@ export function Sidebar({
           <nav className="space-y-0.5 text-[13px]">
             {navItems.map(({ id, label, icon: Icon, count }) => {
               const active = !activeTagId && section === id;
+              const droppable = (id === 'drive' && Boolean(onDropToDriveRoot)) || (id === 'trash' && Boolean(onDropToTrash));
+              const isDrop = dropNav === id;
               return (
                 <button
                   key={id}
@@ -167,10 +176,30 @@ export function Sidebar({
                     onSelectSection(id);
                     onClose();
                   }}
+                  onDragOver={(e) => {
+                    if (!droppable || !isInternalDrag(e.dataTransfer)) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.dataTransfer.dropEffect = 'move';
+                    setDropNav(id === 'drive' ? 'drive' : 'trash');
+                  }}
+                  onDragLeave={() => setDropNav(null)}
+                  onDrop={(e) => {
+                    if (!droppable || !isInternalDrag(e.dataTransfer)) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDropNav(null);
+                    const ids = getDraggedFileIds(e.dataTransfer);
+                    if (ids.length === 0) return;
+                    if (id === 'drive') onDropToDriveRoot?.(ids);
+                    else if (id === 'trash') onDropToTrash?.(ids);
+                  }}
                   style={
-                    active
-                      ? { background: 'var(--primary-soft)', color: 'var(--primary)', fontWeight: 500 }
-                      : { color: 'var(--ink-2)' }
+                    isDrop
+                      ? { background: 'var(--primary-soft)', color: 'var(--primary)', outline: '1.5px solid var(--primary)', fontWeight: 600 }
+                      : active
+                        ? { background: 'var(--primary-soft)', color: 'var(--primary)', fontWeight: 500 }
+                        : { color: 'var(--ink-2)' }
                   }
                   className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-left hover:opacity-90 transition-colors cursor-pointer"
                 >

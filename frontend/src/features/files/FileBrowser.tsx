@@ -1,5 +1,7 @@
-import { MoreVertical, Play, Star } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ArrowDown, ArrowUp, MoreVertical, Play, Star } from 'lucide-react';
 import { api } from '../../lib/api';
+import { getDraggedFileIds, isInternalDrag, LVN_DRAG_MIME } from '../../lib/folderUpload';
 import { formatBytes, formatDate, getExt } from '../../lib/format';
 import type { FileRecord, ViewMode } from '../../lib/types';
 import { FileIcon, MacFolderIcon } from '../../ui/FileIcon';
@@ -9,17 +11,25 @@ interface FileBrowserProps {
   files: FileRecord[];
   view: ViewMode;
   gridScale: number;
+  photoTimeline?: boolean;
+  sortBy: string;
+  sortDir: string;
+  onSortChange: (by: string, dir: string) => void;
   loading: boolean;
   selectedIds: Set<string>;
   onSelect: (file: FileRecord, e: React.MouseEvent | null, openSheet: boolean) => void;
   onOpenFolder: (folderId: string) => void;
   onPreview: (file: FileRecord) => void;
   onToggleStar: (file: FileRecord) => void;
+  onMoveFilesToFolder: (fileIds: string[], targetFolderId: string, targetFolderName: string) => void;
   onHoverFolder?: (folderId: string) => void;
   onContextMenu: (e: React.MouseEvent, file: FileRecord) => void;
 }
 
-const SCALE_PRESETS: Record<number, { folderIcon: number; folderCol: number; mediaCol: number; docCol: number; docPreviewH: string }> = {
+const SCALE_PRESETS: Record<
+  number,
+  { folderIcon: number; folderCol: number; mediaCol: number; docCol: number; docPreviewH: string }
+> = {
   1: { folderIcon: 44, folderCol: 88, mediaCol: 112, docCol: 136, docPreviewH: 'h-16' },
   2: { folderIcon: 52, folderCol: 102, mediaCol: 148, docCol: 162, docPreviewH: 'h-20' },
   3: { folderIcon: 60, folderCol: 116, mediaCol: 186, docCol: 188, docPreviewH: 'h-24' },
@@ -27,29 +37,110 @@ const SCALE_PRESETS: Record<number, { folderIcon: number; folderCol: number; med
   5: { folderIcon: 86, folderCol: 158, mediaCol: 288, docCol: 256, docPreviewH: 'h-32' },
 };
 
+function monthGroupKey(f: FileRecord): { key: string; label: string; sortTs: number } {
+  const iso = f.modifiedTime || f.createdTime;
+  if (!iso) return { key: '0000-00', label: 'Undated', sortTs: 0 };
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return { key: '0000-00', label: 'Undated', sortTs: 0 };
+  const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  const label = d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  return { key, label, sortTs: d.getTime() };
+}
+
 export function FileBrowser({
   accountId,
   files,
   view,
   gridScale,
+  photoTimeline = false,
+  sortBy,
+  sortDir,
+  onSortChange,
   loading,
   selectedIds,
   onSelect,
   onOpenFolder,
   onPreview,
   onToggleStar,
+  onMoveFilesToFolder,
   onHoverFolder,
   onContextMenu,
 }: FileBrowserProps) {
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+
+  const toggleSortColumn = (col: 'name' | 'modified' | 'size') => {
+    if (sortBy === col) {
+      onSortChange(col, sortDir === 'asc' ? 'desc' : 'asc');
+    } else {
+      onSortChange(col, col === 'name' ? 'asc' : 'desc');
+    }
+  };
+
+  const handleDragStart = (e: React.DragEvent, f: FileRecord) => {
+    if (f.trashed || !f.canMove) {
+      e.preventDefault();
+      return;
+    }
+    const ids =
+      selectedIds.has(f.id) && selectedIds.size > 1
+        ? files.filter((x) => selectedIds.has(x.id) && x.canMove).map((x) => x.id)
+        : [f.id];
+    if (ids.length === 0) {
+      e.preventDefault();
+      return;
+    }
+    e.dataTransfer.setData(LVN_DRAG_MIME, JSON.stringify(ids));
+    e.dataTransfer.effectAllowed = 'move';
+  };
+
+  const folderDropProps = (folder: FileRecord) => {
+    if (!folder.isFolder || folder.trashed) return {};
+    return {
+      onDragOver: (e: React.DragEvent) => {
+        if (!isInternalDrag(e.dataTransfer)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'move';
+        if (dropTargetId !== folder.id) setDropTargetId(folder.id);
+      },
+      onDragLeave: (e: React.DragEvent) => {
+        if (dropTargetId === folder.id && !e.currentTarget.contains(e.relatedTarget as Node)) {
+          setDropTargetId(null);
+        }
+      },
+      onDrop: (e: React.DragEvent) => {
+        if (!isInternalDrag(e.dataTransfer)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setDropTargetId(null);
+        const ids = getDraggedFileIds(e.dataTransfer).filter((id) => id !== folder.id);
+        if (ids.length > 0) {
+          onMoveFilesToFolder(ids, folder.id, folder.name);
+        }
+      },
+    };
+  };
+
+  const timelineGroups = useMemo(() => {
+    if (!photoTimeline) return [];
+    const sorted = [...files]
+      .filter((f) => !f.isFolder && (f.fileType === 'image' || f.fileType === 'video'))
+      .sort((a, b) => monthGroupKey(b).sortTs - monthGroupKey(a).sortTs);
+    const map = new Map<string, { label: string; items: FileRecord[] }>();
+    for (const f of sorted) {
+      const g = monthGroupKey(f);
+      const bucket = map.get(g.key);
+      if (bucket) bucket.items.push(f);
+      else map.set(g.key, { label: g.label, items: [f] });
+    }
+    return Array.from(map.entries()).map(([key, val]) => ({ key, ...val }));
+  }, [photoTimeline, files]);
+
   if (loading && files.length === 0) {
     return (
       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
         {Array.from({ length: 8 }).map((_, i) => (
-          <div
-            key={i}
-            style={{ background: 'var(--card)' }}
-            className="h-32 rounded-xl b-all animate-pulse"
-          />
+          <div key={i} style={{ background: 'var(--card)' }} className="h-32 rounded-xl b-all animate-pulse" />
         ))}
       </div>
     );
@@ -64,7 +155,7 @@ export function FileBrowser({
         <div className="text-sm font-medium" style={{ color: 'var(--ink)' }}>
           Nothing here yet
         </div>
-        <div className="text-xs">Drag &amp; drop files anywhere to upload, or try another filter.</div>
+        <div className="text-xs">Drag &amp; drop files or folders anywhere to upload, or try another filter.</div>
       </div>
     );
   }
@@ -92,118 +183,247 @@ export function FileBrowser({
     else if (!f.isFolder) onPreview(f);
   };
 
+  const SortArrow = ({ col }: { col: string }) =>
+    sortBy === col ? (
+      sortDir === 'asc' ? (
+        <ArrowUp size={11} className="inline ml-1" />
+      ) : (
+        <ArrowDown size={11} className="inline ml-1" />
+      )
+    ) : null;
+
   if (view === 'list') {
     return (
       <div style={{ background: 'var(--card)' }} className="rounded-xl b-all overflow-hidden select-none">
         <table className="w-full text-left border-collapse text-[13px]">
           <thead className="hidden sm:table-header-group">
             <tr className="b-b text-xs" style={{ background: 'var(--bg)', color: 'var(--ink-3)' }}>
-              <th className="py-2.5 px-3.5 font-medium">Name</th>
-              <th className="py-2.5 px-3 font-medium w-36">Modified</th>
-              <th className="py-2.5 px-3 font-medium text-right w-24">Size</th>
+              <th className="py-2.5 px-3.5 font-medium">
+                <button
+                  type="button"
+                  onClick={() => toggleSortColumn('name')}
+                  style={{ color: sortBy === 'name' ? 'var(--ink)' : 'var(--ink-3)' }}
+                  className="inline-flex items-center hover:opacity-80 cursor-pointer"
+                >
+                  Name
+                  <SortArrow col="name" />
+                </button>
+              </th>
+              <th className="py-2.5 px-3 font-medium w-36">
+                <button
+                  type="button"
+                  onClick={() => toggleSortColumn('modified')}
+                  style={{ color: sortBy === 'modified' ? 'var(--ink)' : 'var(--ink-3)' }}
+                  className="inline-flex items-center hover:opacity-80 cursor-pointer"
+                >
+                  Modified
+                  <SortArrow col="modified" />
+                </button>
+              </th>
+              <th className="py-2.5 px-3 font-medium text-right w-24">
+                <button
+                  type="button"
+                  onClick={() => toggleSortColumn('size')}
+                  style={{ color: sortBy === 'size' ? 'var(--ink)' : 'var(--ink-3)' }}
+                  className="inline-flex items-center justify-end hover:opacity-80 cursor-pointer"
+                >
+                  Size
+                  <SortArrow col="size" />
+                </button>
+              </th>
               <th className="py-2.5 px-3 w-16 text-right" />
             </tr>
           </thead>
           <tbody>
-            {files.map((f, idx) => (
-              <tr
-                key={f.id}
-                onClick={(e) => handleClick(f, e)}
-                onDoubleClick={() => handleDoubleClick(f)}
-                onContextMenu={(e) => onContextMenu(e, f)}
-                onMouseEnter={() => f.isFolder && onHoverFolder?.(f.id)}
-                style={{
-                  background: selectedIds.has(f.id) ? 'var(--selected)' : undefined,
-                }}
-                className={`${idx < files.length - 1 ? 'b-b' : ''} hover:bg-[var(--hover)] transition-colors cursor-pointer group`}
-              >
-                <td className="py-2.5 px-3.5 min-w-0">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    {!f.isFolder && (f.thumbnailLink || f.fileType === 'image') ? (
-                      <div className="relative w-8 h-8 rounded-md overflow-hidden shrink-0 bg-zinc-900">
-                        <img
-                          src={f.thumbnailLink ? api.thumbnailUrl(accountId, f.id) : api.streamUrl(accountId, f.id)}
-                          alt=""
-                          loading="lazy"
-                          className="w-full h-full object-cover"
-                        />
-                        {f.fileType === 'video' && (
-                          <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white">
-                            <Play size={10} fill="currentColor" />
-                          </span>
-                        )}
-                      </div>
-                    ) : (
-                      <FileIcon fileType={f.fileType} size={18} locked={f.isFolder && f.protected} />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="truncate font-medium">{f.name}</span>
-                        {f.tags && f.tags.length > 0 && (
-                          <span className="inline-flex items-center gap-1 shrink-0">
-                            {f.tags.map((t) => (
-                              <span
-                                key={t.id}
-                                title={`#${t.name}`}
-                                className="w-2 h-2 rounded-full"
-                                style={{ background: t.color }}
-                              />
-                            ))}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-xs truncate sm:hidden mt-0.5 mono" style={{ color: 'var(--ink-3)' }}>
-                        {f.isFolder ? 'Folder' : formatBytes(f.size)} · {formatDate(f.modifiedTime)}
+            {files.map((f, idx) => {
+              const isDrop = dropTargetId === f.id;
+              return (
+                <tr
+                  key={f.id}
+                  draggable={!f.trashed && f.canMove}
+                  onDragStart={(e) => handleDragStart(e, f)}
+                  {...folderDropProps(f)}
+                  onClick={(e) => handleClick(f, e)}
+                  onDoubleClick={() => handleDoubleClick(f)}
+                  onContextMenu={(e) => onContextMenu(e, f)}
+                  onMouseEnter={() => f.isFolder && onHoverFolder?.(f.id)}
+                  style={{
+                    background: isDrop ? 'var(--primary-soft)' : selectedIds.has(f.id) ? 'var(--selected)' : undefined,
+                    outline: isDrop ? '2px solid var(--primary)' : undefined,
+                  }}
+                  className={`${idx < files.length - 1 ? 'b-b' : ''} hover:bg-[var(--hover)] transition-colors cursor-pointer group`}
+                >
+                  <td className="py-2.5 px-3.5 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {!f.isFolder && (f.thumbnailLink || f.fileType === 'image') ? (
+                        <div className="relative w-8 h-8 rounded-md overflow-hidden shrink-0 bg-zinc-900">
+                          <img
+                            src={f.thumbnailLink ? api.thumbnailUrl(accountId, f.id) : api.streamUrl(accountId, f.id)}
+                            alt=""
+                            loading="lazy"
+                            className="w-full h-full object-cover"
+                          />
+                          {f.fileType === 'video' && (
+                            <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white">
+                              <Play size={10} fill="currentColor" />
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <FileIcon fileType={f.fileType} size={18} locked={f.isFolder && f.protected} />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="truncate font-medium">{f.name}</span>
+                          {f.tags && f.tags.length > 0 && (
+                            <span className="inline-flex items-center gap-1 shrink-0">
+                              {f.tags.map((t) => (
+                                <span
+                                  key={t.id}
+                                  title={`#${t.name}`}
+                                  className="w-2 h-2 rounded-full"
+                                  style={{ background: t.color }}
+                                />
+                              ))}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs truncate sm:hidden mt-0.5 mono" style={{ color: 'var(--ink-3)' }}>
+                          {f.isFolder ? 'Folder' : formatBytes(f.size)} · {formatDate(f.modifiedTime)}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                </td>
-                <td className="py-2.5 px-3 mono text-xs hidden sm:table-cell whitespace-nowrap" style={{ color: 'var(--ink-2)' }}>
-                  {formatDate(f.modifiedTime)}
-                </td>
-                <td className="py-2.5 px-3 mono text-xs text-right hidden sm:table-cell whitespace-nowrap" style={{ color: 'var(--ink-2)' }}>
-                  {formatBytes(f.size)}
-                </td>
-                <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                  <div className="inline-flex items-center gap-1">
-                    <button
-                      type="button"
-                      title="Star"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onToggleStar(f);
-                      }}
-                      style={{ color: f.starred ? 'var(--warning)' : 'var(--ink-3)' }}
-                      className={`hidden sm:inline-flex p-1 rounded cursor-pointer ${
-                        f.starred ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-                      } transition-opacity`}
-                    >
-                      <Star size={14} fill={f.starred ? 'currentColor' : 'none'} />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Details"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelect(f, null, true);
-                      }}
-                      style={{ color: 'var(--ink-3)' }}
-                      className="p-1.5 rounded-md lg:hidden cursor-pointer"
-                    >
-                      <MoreVertical size={15} />
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
+                  </td>
+                  <td className="py-2.5 px-3 mono text-xs hidden sm:table-cell whitespace-nowrap" style={{ color: 'var(--ink-2)' }}>
+                    {formatDate(f.modifiedTime)}
+                  </td>
+                  <td className="py-2.5 px-3 mono text-xs text-right hidden sm:table-cell whitespace-nowrap" style={{ color: 'var(--ink-2)' }}>
+                    {formatBytes(f.size)}
+                  </td>
+                  <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        title="Star"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleStar(f);
+                        }}
+                        style={{ color: f.starred ? 'var(--warning)' : 'var(--ink-3)' }}
+                        className={`hidden sm:inline-flex p-1 rounded cursor-pointer ${
+                          f.starred ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                        } transition-opacity`}
+                      >
+                        <Star size={14} fill={f.starred ? 'currentColor' : 'none'} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Details"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelect(f, null, true);
+                        }}
+                        style={{ color: 'var(--ink-3)' }}
+                        className="p-1.5 rounded-md lg:hidden cursor-pointer"
+                      >
+                        <MoreVertical size={15} />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
     );
   }
 
-  // Grid View: Compact folders + FRAMELESS full-bleed Photos & Videos + Clean Document cards
   const scale = SCALE_PRESETS[gridScale] || SCALE_PRESETS[3];
+
+  const renderPhotoTile = (f: FileRecord) => {
+    const hasThumb = Boolean(f.thumbnailLink) || f.fileType === 'image';
+    const src = f.thumbnailLink ? api.thumbnailUrl(accountId, f.id) : api.streamUrl(accountId, f.id);
+    return (
+      <div
+        key={f.id}
+        draggable={!f.trashed && f.canMove}
+        onDragStart={(e) => handleDragStart(e, f)}
+        data-selected={selectedIds.has(f.id)}
+        onClick={(e) => handleClick(f, e)}
+        onDoubleClick={() => handleDoubleClick(f)}
+        onContextMenu={(e) => onContextMenu(e, f)}
+        className="photo-tile group bg-zinc-900"
+      >
+        {hasThumb ? (
+          <img src={src} alt={f.name} loading="lazy" className="photo-img" />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center">
+            <FileIcon fileType={f.fileType} size={32} />
+          </div>
+        )}
+
+        {f.fileType === 'video' && (
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+            <span className="w-10 h-10 rounded-full bg-black/50 text-white flex items-center justify-center pl-0.5">
+              <Play size={16} fill="currentColor" />
+            </span>
+          </div>
+        )}
+
+        <div className="absolute top-2 right-2 flex items-center gap-1">
+          {f.starred && (
+            <span className="w-6 h-6 rounded-full bg-black/45 text-amber-400 flex items-center justify-center text-xs">
+              ★
+            </span>
+          )}
+          <button
+            type="button"
+            aria-label="Details"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelect(f, null, true);
+            }}
+            className="lg:hidden w-7 h-7 rounded-full bg-black/50 text-white flex items-center justify-center cursor-pointer"
+          >
+            <MoreVertical size={14} />
+          </button>
+        </div>
+
+        {/* Frameless hover-only scrim */}
+        <div className="photo-scrim absolute inset-x-0 bottom-0 px-2.5 pt-8 pb-2 text-white opacity-0 group-hover:opacity-100 transition-opacity duration-150 pointer-events-none">
+          <div className="text-xs font-medium truncate">{f.name}</div>
+          <div className="mono text-[10px] text-white/75">{formatBytes(f.size)}</div>
+        </div>
+      </div>
+    );
+  };
+
+  // Apple Photos Monthly Timeline View when Photos filter is active in Grid View
+  if (photoTimeline && timelineGroups.length > 0) {
+    return (
+      <div className="space-y-6 select-none">
+        {timelineGroups.map((group) => (
+          <section key={group.key} className="space-y-2.5">
+            <div className="flex items-baseline justify-between gap-2">
+              <h2 className="text-sm font-semibold tracking-tight">{group.label}</h2>
+              <span className="mono text-[11px]" style={{ color: 'var(--ink-3)' }}>
+                {group.items.length} {group.items.length === 1 ? 'photo' : 'photos'}
+              </span>
+            </div>
+            <div
+              className="grid gap-2"
+              style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.mediaCol}px, 45vw), 1fr))` }}
+            >
+              {group.items.map(renderPhotoTile)}
+            </div>
+          </section>
+        ))}
+      </div>
+    );
+  }
+
+  // Standard Grid View: macOS Finder Folders + FRAMELESS Photos & Videos + Clean Document cards
   const folders = files.filter((f) => f.isFolder);
   const media = files.filter((f) => !f.isFolder && (f.fileType === 'image' || f.fileType === 'video'));
   const others = files.filter((f) => !f.isFolder && f.fileType !== 'image' && f.fileType !== 'video');
@@ -218,23 +438,29 @@ export function FileBrowser({
               Folders
             </div>
           )}
-          {/* macOS Finder Icon View for Folders (scales smoothly with Finder Zoom Slider) */}
           <div
             className="grid gap-1.5 sm:gap-2.5"
             style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.folderCol}px, 30vw), 1fr))` }}
           >
             {folders.map((f) => {
               const selected = selectedIds.has(f.id);
+              const isDrop = dropTargetId === f.id;
               return (
                 <div
                   key={f.id}
+                  draggable={!f.trashed && f.canMove}
+                  onDragStart={(e) => handleDragStart(e, f)}
+                  {...folderDropProps(f)}
                   onClick={(e) => handleClick(f, e)}
                   onDoubleClick={() => handleDoubleClick(f)}
                   onContextMenu={(e) => onContextMenu(e, f)}
                   onMouseEnter={() => onHoverFolder?.(f.id)}
+                  style={{
+                    background: isDrop ? 'var(--primary-soft)' : undefined,
+                    outline: isDrop ? '2px solid var(--primary)' : undefined,
+                  }}
                   className="group relative flex flex-col items-center gap-1 p-2 rounded-xl cursor-pointer transition-colors hover:bg-[var(--hover)]"
                 >
-                  {/* Subtle icon selection backdrop (Finder style) */}
                   <div
                     className="p-1.5 rounded-xl transition-transform duration-150 group-active:scale-95"
                     style={{
@@ -244,11 +470,10 @@ export function FileBrowser({
                     <MacFolderIcon size={scale.folderIcon} locked={f.protected} />
                   </div>
 
-                  {/* macOS Finder centered blue pill label when selected */}
                   <span
                     title={f.name}
                     style={
-                      selected
+                      selected || isDrop
                         ? { background: 'var(--primary)', color: 'var(--primary-ink)' }
                         : { color: 'var(--ink)' }
                     }
@@ -257,7 +482,6 @@ export function FileBrowser({
                     {f.name}
                   </span>
 
-                  {/* Mobile quick action dot */}
                   <button
                     type="button"
                     aria-label="Details"
@@ -277,7 +501,6 @@ export function FileBrowser({
         </section>
       )}
 
-      {/* FRAMELESS Photo & Video Grid */}
       {media.length > 0 && (
         <section className="space-y-2">
           {multiSection && (
@@ -289,66 +512,11 @@ export function FileBrowser({
             className="grid gap-2"
             style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.mediaCol}px, 45vw), 1fr))` }}
           >
-            {media.map((f) => {
-              const hasThumb = Boolean(f.thumbnailLink) || f.fileType === 'image';
-              const src = f.thumbnailLink ? api.thumbnailUrl(accountId, f.id) : api.streamUrl(accountId, f.id);
-              return (
-                <div
-                  key={f.id}
-                  data-selected={selectedIds.has(f.id)}
-                  onClick={(e) => handleClick(f, e)}
-                  onDoubleClick={() => handleDoubleClick(f)}
-                  onContextMenu={(e) => onContextMenu(e, f)}
-                  className="photo-tile group bg-zinc-900"
-                >
-                  {hasThumb ? (
-                    <img src={src} alt={f.name} loading="lazy" className="photo-img" />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center">
-                      <FileIcon fileType={f.fileType} size={32} />
-                    </div>
-                  )}
-
-                  {f.fileType === 'video' && (
-                    <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                      <span className="w-10 h-10 rounded-full bg-black/50 text-white flex items-center justify-center pl-0.5">
-                        <Play size={16} fill="currentColor" />
-                      </span>
-                    </div>
-                  )}
-
-                  <div className="absolute top-2 right-2 flex items-center gap-1">
-                    {f.starred && (
-                      <span className="w-6 h-6 rounded-full bg-black/45 text-amber-400 flex items-center justify-center text-xs">
-                        ★
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      aria-label="Details"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelect(f, null, true);
-                      }}
-                      className="lg:hidden w-7 h-7 rounded-full bg-black/50 text-white flex items-center justify-center cursor-pointer"
-                    >
-                      <MoreVertical size={14} />
-                    </button>
-                  </div>
-
-                  {/* Frameless hover-only scrim */}
-                  <div className="photo-scrim absolute inset-x-0 bottom-0 px-2.5 pt-8 pb-2 text-white opacity-0 group-hover:opacity-100 transition-opacity duration-150 pointer-events-none">
-                    <div className="text-xs font-medium truncate">{f.name}</div>
-                    <div className="mono text-[10px] text-white/75">{formatBytes(f.size)}</div>
-                  </div>
-                </div>
-              );
-            })}
+            {media.map(renderPhotoTile)}
           </div>
         </section>
       )}
 
-      {/* Documents, PDFs, Audio, Code, Archives */}
       {others.length > 0 && (
         <section className="space-y-2">
           {multiSection && (
@@ -363,6 +531,8 @@ export function FileBrowser({
             {others.map((f) => (
               <div
                 key={f.id}
+                draggable={!f.trashed && f.canMove}
+                onDragStart={(e) => handleDragStart(e, f)}
                 onClick={(e) => handleClick(f, e)}
                 onDoubleClick={() => handleDoubleClick(f)}
                 onContextMenu={(e) => onContextMenu(e, f)}
