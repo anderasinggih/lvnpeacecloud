@@ -421,6 +421,9 @@ func (p *Provider) InitUpload(ctx context.Context, accountID int64, req storage.
 		return "", err
 	}
 	httpReq.Header.Set("Content-Type", "application/json; charset=UTF-8")
+	if req.Origin != "" {
+		httpReq.Header.Set("Origin", req.Origin)
+	}
 	if req.MimeType != "" {
 		httpReq.Header.Set("X-Upload-Content-Type", req.MimeType)
 	}
@@ -521,6 +524,7 @@ func (p *Provider) QueryUploadStatus(ctx context.Context, uploadID string) (*sto
 		_ = p.db.UpdateUploadSessionOffset(ctx, uploadID, offset)
 		return &storage.UploadStatus{
 			UploadID:      uploadID,
+			UploadURL:     sess.UploadURL,
 			UploadedBytes: offset,
 			TotalSize:     sess.TotalSize,
 			Completed:     false,
@@ -558,9 +562,53 @@ func (p *Provider) QueryUploadStatus(ctx context.Context, uploadID string) (*sto
 
 	return &storage.UploadStatus{
 		UploadID:      uploadID,
+		UploadURL:     sess.UploadURL,
 		UploadedBytes: sess.UploadedBytes,
 		TotalSize:     sess.TotalSize,
 	}, nil
+}
+
+// FinalizeUpload verifies a completed direct-to-Drive upload, upserts authoritative metadata into MySQL, and broadcasts SSE.
+func (p *Provider) FinalizeUpload(ctx context.Context, uploadID, driveFileID string) (*model.FileRecord, error) {
+	sess, err := p.db.GetUploadSession(ctx, uploadID)
+	if errors.Is(err, db.ErrNotFound) {
+		return nil, errors.New("upload session not found or already finalized")
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	if strings.TrimSpace(driveFileID) == "" {
+		st, err := p.QueryUploadStatus(ctx, uploadID)
+		if err != nil {
+			return nil, err
+		}
+		if st.Completed && st.File != nil {
+			return st.File, nil
+		}
+		return nil, errors.New("upload not completed on Google Drive")
+	}
+
+	srv, err := p.oauth.DriveService(ctx, sess.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	df, err := srv.Files.Get(strings.TrimSpace(driveFileID)).Fields(fileFields).Context(ctx).Do()
+	if err != nil {
+		return nil, fmt.Errorf("fetch uploaded file metadata: %w", err)
+	}
+
+	_ = p.db.DeleteUploadSession(ctx, uploadID)
+
+	rec := mapDriveFile(sess.AccountID, df)
+	if rec.ParentID == "" {
+		rec.ParentID = sess.ParentID
+	}
+	if err := p.db.UpsertFile(ctx, rec); err != nil {
+		return nil, err
+	}
+	p.broker.Publish(realtime.Event{Type: "files_updated", AccountID: sess.AccountID, Detail: "upload"})
+	return &rec, nil
 }
 
 func (p *Provider) UploadChunk(ctx context.Context, uploadID, contentRange string, body io.Reader, contentLength int64) (*storage.ChunkResult, error) {

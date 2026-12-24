@@ -28,6 +28,7 @@ type UploadInitRequest struct {
 	MimeType string `json:"mimeType"`
 	Size     int64  `json:"size"`
 	ParentID string `json:"parentId"`
+	Origin   string `json:"-"`
 }
 
 type ChunkResult struct {
@@ -38,6 +39,7 @@ type ChunkResult struct {
 
 type UploadStatus struct {
 	UploadID      string            `json:"uploadId"`
+	UploadURL     string            `json:"uploadUrl,omitempty"`
 	UploadedBytes int64             `json:"uploadedBytes"`
 	TotalSize     int64             `json:"totalSize"`
 	Completed     bool              `json:"completed"`
@@ -66,5 +68,6 @@ type Provider interface {
 	InitUpload(ctx context.Context, accountID int64, req UploadInitRequest) (uploadID string, err error)
 	QueryUploadStatus(ctx context.Context, uploadID string) (*UploadStatus, error)
 	UploadChunk(ctx context.Context, uploadID, contentRange string, body io.Reader, contentLength int64) (*ChunkResult, error)
+	FinalizeUpload(ctx context.Context, uploadID, driveFileID string) (*model.FileRecord, error)
 	CancelUpload(uploadID string)
 }

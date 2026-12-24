@@ -7,6 +7,9 @@ import type {
   DocumentPreview,
   FileRecord,
   FolderCounts,
+  OrganizeApplyResult,
+  OrganizePlan,
+  OrganizerConfig,
   PasskeyRecord,
   PublicShareMeta,
   ShareLink,
@@ -47,23 +50,35 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-function uploadChunkXHR<T>(
-  url: string,
+function parseDriveRangeNext(rangeHdr: string | null): number | null {
+  if (!rangeHdr) return null;
+  const idx = rangeHdr.lastIndexOf('-');
+  if (idx < 0) return null;
+  const end = Number(rangeHdr.slice(idx + 1).trim());
+  return Number.isFinite(end) && end >= 0 ? end + 1 : null;
+}
+
+/**
+ * 100% Direct Browser -> Google Drive resumable chunk PUT (zero hosting bandwidth).
+ */
+function directUploadChunkXHR(
+  uploadUrl: string,
   body: ArrayBuffer,
   contentRange: string,
+  mimeType: string,
   onUploadProgress?: (loaded: number) => void,
   signal?: AbortSignal
-): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
+): Promise<{ completed: boolean; uploadedBytes?: number; driveFileId?: string }> {
+  return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(new Error('Upload cancelled'));
       return;
     }
     const xhr = new XMLHttpRequest();
-    xhr.open('PUT', url, true);
-    xhr.withCredentials = true;
+    xhr.open('PUT', uploadUrl, true);
+    xhr.withCredentials = false;
     xhr.timeout = 180_000;
-    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.setRequestHeader('Content-Type', mimeType || 'application/octet-stream');
     if (contentRange) {
       xhr.setRequestHeader('Content-Range', contentRange);
     }
@@ -80,24 +95,24 @@ function uploadChunkXHR<T>(
 
     xhr.onload = () => {
       cleanup();
-      if (xhr.status >= 200 && xhr.status < 300) {
-        try {
-          resolve(JSON.parse(xhr.responseText) as T);
-        } catch {
-          reject(new Error('Invalid upload response'));
-        }
+      // 308 Resume Incomplete -> intermediate chunk accepted by Google Drive
+      if (xhr.status === 308) {
+        const next = parseDriveRangeNext(xhr.getResponseHeader('Range'));
+        resolve({ completed: false, uploadedBytes: next ?? undefined });
         return;
       }
-      let msg = `Upload failed (${xhr.status})`;
-      let reason: string | undefined;
-      try {
-        const data = JSON.parse(xhr.responseText);
-        if (data?.error) msg = data.error;
-        if (data?.reason) reason = data.reason;
-      } catch {
-        // keep status message
+      if (xhr.status >= 200 && xhr.status < 300) {
+        let driveFileId = '';
+        try {
+          const parsed = JSON.parse(xhr.responseText);
+          if (parsed?.id) driveFileId = String(parsed.id);
+        } catch {
+          // Finalize endpoint will probe Drive status if JSON body wasn't readable
+        }
+        resolve({ completed: true, driveFileId });
+        return;
       }
-      reject(new ApiError(msg, xhr.status, reason));
+      reject(new ApiError(`Drive upload failed (${xhr.status})`, xhr.status));
     };
 
     xhr.onerror = () => {
@@ -284,16 +299,23 @@ export const api = {
       headers: withAccount(accountId),
     }),
 
-  // 4MB Chunked Resumable Upload (persistent across reloads + automatic network retry)
+  // 100% Direct-to-Drive Resumable Upload (0 hosting bandwidth + auto-resume across reloads)
   queryUploadStatus: (uploadId: string) =>
     request<{
       uploadId: string;
+      uploadUrl?: string;
       uploadedBytes: number;
       totalSize: number;
       completed: boolean;
       expired: boolean;
       file?: FileRecord;
     }>(`/api/uploads/${encodeURIComponent(uploadId)}/status`),
+
+  completeUpload: (uploadId: string, fileId?: string) =>
+    request<{ completed: boolean; file?: FileRecord }>(
+      `/api/uploads/${encodeURIComponent(uploadId)}/complete`,
+      { method: 'POST', body: JSON.stringify({ fileId: fileId || '' }) }
+    ),
 
   cancelUpload: (uploadId: string) =>
     request<{ ok: boolean }>(`/api/uploads/${encodeURIComponent(uploadId)}`, { method: 'DELETE' }),
@@ -311,10 +333,12 @@ export const api = {
   }): Promise<FileRecord | null> => {
     const { accountId, parentId, file, fileName, mimeType, signal, onSessionReady, onProgress } = opts;
     const total = file.size;
+    const resolvedMime = mimeType || 'application/octet-stream';
     let uploadId = opts.existingUploadId || '';
+    let uploadUrl = '';
     let offset = 0;
 
-    // 1. If resuming an existing session, probe Google Drive for exact confirmed byte offset
+    // 1. If resuming an existing session, probe Google Drive for exact confirmed byte offset & URL
     if (uploadId) {
       try {
         const status = await api.queryUploadStatus(uploadId);
@@ -322,49 +346,48 @@ export const api = {
           onProgress(100, total);
           return status.file || null;
         }
-        if (status.expired) {
+        if (status.expired || !status.uploadUrl) {
           uploadId = '';
+          uploadUrl = '';
           offset = 0;
         } else {
+          uploadUrl = status.uploadUrl;
           offset = Math.min(status.uploadedBytes || 0, total);
           onProgress(total > 0 ? Math.round((offset / total) * 100) : 0, offset);
         }
       } catch {
         uploadId = '';
+        uploadUrl = '';
         offset = 0;
       }
     }
 
-    // 2. Initialize a new persistent resumable session if needed
-    if (!uploadId) {
-      const init = await request<{ uploadId: string }>('/api/uploads/init', {
+    // 2. Initialize a new direct-to-Drive resumable session (server forwards Origin for CORS)
+    if (!uploadId || !uploadUrl) {
+      const init = await request<{ uploadId: string; uploadUrl: string }>('/api/uploads/init', {
         method: 'POST',
         headers: withAccount(accountId),
         body: JSON.stringify({
           name: fileName,
-          mimeType: mimeType || 'application/octet-stream',
+          mimeType: resolvedMime,
           size: total,
           parentId,
         }),
       });
       uploadId = init.uploadId;
+      uploadUrl = init.uploadUrl;
       offset = 0;
       onSessionReady?.(uploadId);
     }
 
     if (total === 0) {
-      const res = await uploadChunkXHR<{ completed: boolean; file?: FileRecord }>(
-        `/api/uploads/${encodeURIComponent(uploadId)}/chunk`,
-        new ArrayBuffer(0),
-        '',
-        undefined,
-        signal
-      );
+      const res = await directUploadChunkXHR(uploadUrl, new ArrayBuffer(0), '', resolvedMime, undefined, signal);
+      const finalized = await api.completeUpload(uploadId, res.driveFileId);
       onProgress(100, 0);
-      return res.file || null;
+      return finalized.file || null;
     }
 
-    const CHUNK = 4 * 1024 * 1024; // 4 MiB (multiple of 256 KiB required by Google Drive)
+    const CHUNK = 8 * 1024 * 1024; // 8 MiB (multiple of 256 KiB required by Google Drive)
     let uploaded: FileRecord | null = null;
 
     while (offset < total) {
@@ -379,18 +402,18 @@ export const api = {
       }
       const contentRange = `bytes ${offset}-${end - 1}/${total}`;
 
-      let chunkRes: { completed: boolean; uploadedBytes?: number; file?: FileRecord } | null = null;
+      let chunkRes: { completed: boolean; uploadedBytes?: number; driveFileId?: string } | null = null;
       let lastErr: unknown = null;
 
       for (let attempt = 0; attempt < 3; attempt++) {
         if (signal?.aborted) throw new Error('Upload cancelled');
         try {
-          chunkRes = await uploadChunkXHR<{ completed: boolean; uploadedBytes?: number; file?: FileRecord }>(
-            `/api/uploads/${encodeURIComponent(uploadId)}/chunk`,
+          chunkRes = await directUploadChunkXHR(
+            uploadUrl,
             chunkBuf,
             contentRange,
+            resolvedMime,
             (loaded) => {
-              // Report smooth real-time byte progress (hold 1 byte shy of chunk end until Drive confirms)
               const liveBytes = Math.min(offset + loaded, Math.max(offset, end - 1));
               const pct = Math.min(99, Math.round((liveBytes / total) * 100));
               onProgress(pct, liveBytes);
@@ -404,7 +427,7 @@ export const api = {
           lastErr = err;
           if (attempt < 2) {
             await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
-            // Re-probe exact offset in case Drive received the chunk before connection dropped
+            // Re-probe Drive via backend in case chunk landed before connection dropped
             try {
               const st = await api.queryUploadStatus(uploadId);
               if (st.completed) {
@@ -426,16 +449,16 @@ export const api = {
 
       if (lastErr) throw lastErr;
 
-      offset = chunkRes?.completed
-        ? total
-        : chunkRes?.uploadedBytes && chunkRes.uploadedBytes > offset
-          ? chunkRes.uploadedBytes
-          : end;
-      onProgress(Math.round((offset / total) * 100), offset);
-      if (chunkRes?.completed && chunkRes.file) {
-        uploaded = chunkRes.file;
+      if (chunkRes?.completed) {
+        const finalized = await api.completeUpload(uploadId, chunkRes.driveFileId);
+        offset = total;
+        onProgress(100, total);
+        uploaded = finalized.file || null;
         break;
       }
+
+      offset = chunkRes?.uploadedBytes && chunkRes.uploadedBytes > offset ? chunkRes.uploadedBytes : end;
+      onProgress(Math.round((offset / total) * 100), offset);
     }
     return uploaded;
   },
@@ -529,4 +552,25 @@ export const api = {
     }>('/api/webdav/generate', { method: 'POST', headers: withAccount(accountId) }),
   disableWebDAV: (accountId: number) =>
     request<{ ok: boolean }>('/api/webdav', { method: 'DELETE', headers: withAccount(accountId) }),
+
+  // Folder Organizer (move-only, user-configured model)
+  getOrganizerConfig: () => request<OrganizerConfig>('/api/organizer/config'),
+  saveOrganizerConfig: (payload: { apiKey?: string; model: string; endpoint?: string }) =>
+    request<OrganizerConfig>('/api/organizer/config', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  clearOrganizerConfig: () => request<{ ok: boolean }>('/api/organizer/config', { method: 'DELETE' }),
+  planOrganize: (accountId: number, folderId: string, instruction?: string) =>
+    request<OrganizePlan>('/api/organize/plan', {
+      method: 'POST',
+      headers: withAccount(accountId),
+      body: JSON.stringify({ folderId, instruction: instruction || '' }),
+    }),
+  applyOrganize: (accountId: number, folderId: string, moves: Array<{ fileId: string; targetFolder: string }>) =>
+    request<OrganizeApplyResult>('/api/organize/apply', {
+      method: 'POST',
+      headers: withAccount(accountId),
+      body: JSON.stringify({ folderId, moves }),
+    }),
 };

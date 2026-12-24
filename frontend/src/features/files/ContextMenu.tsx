@@ -8,6 +8,7 @@ import {
   FolderInput,
   FolderOpen,
   FolderPlus,
+  FolderTree,
   LayoutGrid,
   Link2,
   List,
@@ -40,8 +41,11 @@ interface ContextMenuProps {
   clipboardCount: number;
   clipboardMode: 'copy' | 'cut' | null;
   canPasteHere: boolean;
+  canOrganize?: boolean;
   onClose: () => void;
   onOpenFolder: (id: string) => void;
+  onOrganizeFolder?: (folderId: string, folderName: string) => void;
+  onOrganizeCurrent?: () => void;
   onPreview: (f: FileRecord) => void;
   onDownload: (f: FileRecord) => void;
   onNativeShare: (f: FileRecord) => void;
@@ -73,8 +77,11 @@ export function ContextMenu({
   clipboardCount,
   clipboardMode,
   canPasteHere,
+  canOrganize = false,
   onClose,
   onOpenFolder,
+  onOrganizeFolder,
+  onOrganizeCurrent,
   onPreview,
   onDownload,
   onNativeShare,
@@ -176,6 +183,12 @@ export function ContextMenu({
             <FolderOpen size={14} />
             <span>Upload Folder…</span>
           </button>
+          {canOrganize && onOrganizeCurrent && (
+            <button type="button" className={itemCls} onClick={() => run(onOrganizeCurrent)}>
+              <FolderTree size={14} />
+              <span>Organize Folder…</span>
+            </button>
+          )}
           <button type="button" className={itemCls} onClick={() => run(onSync)}>
             <RefreshCw size={14} />
             <span>Sync Now</span>
@@ -227,6 +240,12 @@ export function ContextMenu({
                 <Link2 size={14} />
                 <span>Share Link</span>
               </button>
+              {canOrganize && onOrganizeFolder && !f.protected && (
+                <button type="button" className={itemCls} onClick={() => run(() => onOrganizeFolder(f.id, f.name))}>
+                  <FolderTree size={14} />
+                  <span>Organize…</span>
+                </button>
+              )}
               <button type="button" className={itemCls} onClick={() => run(() => onToggleProtect(f))}>
                 {f.protected ? <LockOpen size={14} /> : <Lock size={14} />}
                 <span>{f.protected ? 'Unprotect' : 'Protect'}</span>

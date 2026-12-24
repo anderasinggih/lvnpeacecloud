@@ -93,6 +93,10 @@ export function SettingsPage({
     lastUsedAt?: string | null;
   } | null>(null);
   const [webdavPassword, setWebdavPassword] = useState('');
+  const [orgConfigured, setOrgConfigured] = useState(false);
+  const [orgApiKey, setOrgApiKey] = useState('');
+  const [orgModel, setOrgModel] = useState('');
+  const [orgEndpoint, setOrgEndpoint] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmAction, setConfirmAction] = useState<{
     title: string;
@@ -105,6 +109,14 @@ export function SettingsPage({
     api
       .listPasskeys()
       .then((res) => setPasskeys(res.passkeys))
+      .catch(() => {});
+    api
+      .getOrganizerConfig()
+      .then((cfg) => {
+        setOrgConfigured(cfg.configured);
+        setOrgModel(cfg.model || '');
+        setOrgEndpoint(cfg.endpoint || '');
+      })
       .catch(() => {});
   }, []);
 
@@ -130,6 +142,47 @@ export function SettingsPage({
       onToast('WebDAV password created');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to enable WebDAV');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveOrganizer(e: React.FormEvent) {
+    e.preventDefault();
+    if (!orgModel.trim()) {
+      onToast('Model name is required');
+      return;
+    }
+    setBusy(true);
+    try {
+      const saved = await api.saveOrganizerConfig({
+        apiKey: orgApiKey.trim() || undefined,
+        model: orgModel.trim(),
+        endpoint: orgEndpoint.trim() || undefined,
+      });
+      setOrgConfigured(saved.configured);
+      setOrgApiKey('');
+      onAccountsChanged();
+      onToast('Organize settings saved');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to save');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleClearOrganizer() {
+    setBusy(true);
+    try {
+      await api.clearOrganizerConfig();
+      setOrgConfigured(false);
+      setOrgApiKey('');
+      setOrgModel('');
+      setOrgEndpoint('');
+      onAccountsChanged();
+      onToast('Organize disabled');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to clear');
     } finally {
       setBusy(false);
     }
@@ -297,6 +350,96 @@ export function SettingsPage({
             </select>
           </div>
         </div>
+      </div>
+
+      <div className="space-y-2">
+        <div className="px-1 flex items-center justify-between">
+          <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+            Folder Organize
+          </span>
+          {orgConfigured && (
+            <span className="text-[11px] font-medium" style={{ color: 'var(--success)' }}>
+              Active
+            </span>
+          )}
+        </div>
+        <form
+          onSubmit={handleSaveOrganizer}
+          style={{ background: 'var(--card)' }}
+          className="rounded-2xl b-all p-4 space-y-3 text-xs"
+        >
+          <div style={{ color: 'var(--ink-3)' }}>
+            Group loose files into subfolders with preview and confirmation. Optional.
+          </div>
+
+          <div className="space-y-1">
+            <label style={{ color: 'var(--ink-2)' }}>API Key</label>
+            <input
+              type="password"
+              value={orgApiKey}
+              onChange={(e) => setOrgApiKey(e.target.value)}
+              placeholder={orgConfigured ? 'Saved — leave blank to keep' : 'Enter API key'}
+              style={{ background: 'var(--bg)', color: 'var(--ink)' }}
+              className="w-full h-9 px-3 rounded-xl b-all focus:outline-none focus:border-[var(--primary)]"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="space-y-1">
+              <label style={{ color: 'var(--ink-2)' }}>Model</label>
+              <input
+                type="text"
+                value={orgModel}
+                onChange={(e) => setOrgModel(e.target.value)}
+                placeholder="Type model name"
+                style={{ background: 'var(--bg)', color: 'var(--ink)' }}
+                className="w-full h-9 px-3 rounded-xl b-all mono focus:outline-none focus:border-[var(--primary)]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label style={{ color: 'var(--ink-2)' }}>Endpoint (optional)</label>
+              <input
+                type="url"
+                value={orgEndpoint}
+                onChange={(e) => setOrgEndpoint(e.target.value)}
+                placeholder="Default"
+                style={{ background: 'var(--bg)', color: 'var(--ink)' }}
+                className="w-full h-9 px-3 rounded-xl b-all mono focus:outline-none focus:border-[var(--primary)]"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between pt-1">
+            {orgConfigured ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  setConfirmAction({
+                    title: 'Disable Organize?',
+                    message: 'Remove the saved API key and model.',
+                    confirmLabel: 'Remove',
+                    run: handleClearOrganizer,
+                  })
+                }
+                style={{ color: 'var(--error)' }}
+                className="px-2.5 py-1.5 rounded-lg hover:bg-red-500/10 cursor-pointer"
+              >
+                Clear
+              </button>
+            ) : (
+              <div />
+            )}
+            <button
+              type="submit"
+              disabled={busy}
+              style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+              className="h-8 px-4 rounded-lg font-medium hover:brightness-95 disabled:opacity-60 cursor-pointer"
+            >
+              Save
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   );

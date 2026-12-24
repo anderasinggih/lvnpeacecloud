@@ -224,6 +224,35 @@ export interface TransferItem {
   createdAt: number;
 }
 
+export interface OrganizerConfig {
+  configured: boolean;
+  model: string;
+  endpoint: string;
+}
+
+export interface OrganizeMove {
+  fileId: string;
+  fileName: string;
+  fileType: string;
+  targetFolder: string;
+  reason?: string;
+}
+
+export interface OrganizePlan {
+  folderId: string;
+  folderName: string;
+  totalScanned: number;
+  createFolders: string[];
+  moves: OrganizeMove[];
+}
+
+export interface OrganizeApplyResult {
+  createdFolders: number;
+  moved: number;
+  failed: number;
+  lastError?: string;
+}
+
 export interface AnalyticsReport {
   overview: AnalyticsOverview;
   byType: TypeBreakdown[];

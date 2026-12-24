@@ -23,13 +23,26 @@ func (s *Server) handleUploadInit(w http.ResponseWriter, r *http.Request) {
 	if !s.requireVaultForItem(w, r, accountID, req.ParentID) {
 		return
 	}
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" {
+		origin = strings.TrimRight(s.cfg.FrontendURL, "/")
+	}
+	if origin == "" {
+		origin = strings.TrimRight(s.cfg.BaseURL, "/")
+	}
+	req.Origin = origin
+
 	uploadID, err := s.provider.InitUpload(r.Context(), accountID, req)
 	if err != nil {
 		log.Printf("[upload] init error (%s): %v", req.Name, err)
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]string{"uploadId": uploadID})
+	resp := map[string]string{"uploadId": uploadID}
+	if sess, err := s.db.GetUploadSession(r.Context(), uploadID); err == nil && sess.UploadURL != "" {
+		resp["uploadUrl"] = sess.UploadURL
+	}
+	writeJSON(w, http.StatusCreated, resp)
 }
 
 func (s *Server) handleUploadStatus(w http.ResponseWriter, r *http.Request) {
@@ -52,6 +65,22 @@ func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleUploadComplete(w http.ResponseWriter, r *http.Request) {
+	uploadID := r.PathValue("uploadId")
+	var body struct {
+		FileID string `json:"fileId"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+
+	rec, err := s.provider.FinalizeUpload(r.Context(), uploadID, body.FileID)
+	if err != nil {
+		log.Printf("[upload] finalize error (%s): %v", uploadID, err)
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"completed": true, "file": rec})
 }
 
 func (s *Server) handleUploadCancel(w http.ResponseWriter, r *http.Request) {

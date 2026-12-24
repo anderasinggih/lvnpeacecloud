@@ -13,6 +13,7 @@ import (
 	"lvnpeace/backend/internal/config"
 	"lvnpeace/backend/internal/db"
 	"lvnpeace/backend/internal/gdrive"
+	"lvnpeace/backend/internal/organizer"
 	"lvnpeace/backend/internal/preview"
 	"lvnpeace/backend/internal/realtime"
 	"lvnpeace/backend/internal/storage"
@@ -28,6 +29,7 @@ type Server struct {
 	provider    storage.Provider
 	archive     *archive.Service
 	preview     *preview.Service
+	organizer   *organizer.Service
 	webdav      *webdav.Service
 	broker      *realtime.Broker
 	authLimiter *ipRateLimiter
@@ -41,6 +43,7 @@ func NewServer(
 	provider storage.Provider,
 	archiveSvc *archive.Service,
 	previewSvc *preview.Service,
+	organizerSvc *organizer.Service,
 	webdavSvc *webdav.Service,
 	broker *realtime.Broker,
 ) *Server {
@@ -52,6 +55,7 @@ func NewServer(
 		provider:    provider,
 		archive:     archiveSvc,
 		preview:     previewSvc,
+		organizer:   organizerSvc,
 		webdav:      webdavSvc,
 		broker:      broker,
 		authLimiter: newIPRateLimiter(10, time.Minute),
@@ -112,10 +116,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/files/batch-delete", s.requireAuth(s.handleBatchDeleteFiles))
 	mux.HandleFunc("POST /api/trash/empty", s.requireAuth(s.handleEmptyTrash))
 
-	// 4MB Chunked Resumable Upload (persisted in MySQL for auto-resume across refreshes)
+	// 4MB Chunked Resumable Upload (100% direct browser -> Google Drive + persisted auto-resume)
 	mux.HandleFunc("POST /api/uploads/init", s.requireAuth(s.handleUploadInit))
 	mux.HandleFunc("GET /api/uploads/{uploadId}/status", s.requireAuth(s.handleUploadStatus))
 	mux.HandleFunc("PUT /api/uploads/{uploadId}/chunk", s.requireAuth(s.handleUploadChunk))
+	mux.HandleFunc("POST /api/uploads/{uploadId}/complete", s.requireAuth(s.handleUploadComplete))
 	mux.HandleFunc("DELETE /api/uploads/{uploadId}", s.requireAuth(s.handleUploadCancel))
 
 	// Cloud Archive Compress (.zip), Extract & Inspect (.zip, .tar.gz, .tgz, .tar)
@@ -143,6 +148,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/sync", s.requireAuth(s.handleManualSync))
 	mux.HandleFunc("GET /api/events", s.requireAuth(s.handleSSEEvents))
 	mux.HandleFunc("POST /api/webhook/gdrive", s.handleGDriveWebhook)
+
+	// Folder Organizer (Move-only, user-configured model, preview -> approve -> apply)
+	mux.HandleFunc("GET /api/organizer/config", s.requireAuth(s.handleGetOrganizerConfig))
+	mux.HandleFunc("PUT /api/organizer/config", s.requireAuth(s.handleSaveOrganizerConfig))
+	mux.HandleFunc("DELETE /api/organizer/config", s.requireAuth(s.handleDeleteOrganizerConfig))
+	mux.HandleFunc("POST /api/organize/plan", s.requireAuth(s.handleOrganizePlan))
+	mux.HandleFunc("POST /api/organize/apply", s.requireAuth(s.handleOrganizeApply))
 
 	// WebDAV (macOS Finder / Windows Explorer native mount)
 	mux.HandleFunc("GET /api/webdav", s.requireAuth(s.handleGetWebDAV))

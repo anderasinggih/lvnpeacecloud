@@ -9,6 +9,7 @@ import {
   Cloud,
   Copy,
   FolderInput,
+  FolderTree,
   Lock,
   Minus,
   Plus,
@@ -48,6 +49,7 @@ import {
   NewTagModal,
   RenameModal,
 } from './features/files/FileModals';
+import { OrganizeModal } from './features/files/OrganizeModal';
 import { MediaPreviewModal } from './features/preview/MediaPreviewModal';
 import { PublicSharePage, ShareCreateModal, SharesView } from './features/shares/SharesFeature';
 import { SettingsPage } from './features/settings/SettingsPage';
@@ -128,6 +130,7 @@ function AuthenticatedApp() {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [shareFile, setShareFile] = useState<FileRecord | null>(null);
   const [tagFile, setTagFile] = useState<FileRecord | null>(null);
+  const [organizeTarget, setOrganizeTarget] = useState<{ folderId: string; folderName: string } | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [vaultModal, setVaultModal] = useState<{
     title: string;
@@ -357,6 +360,14 @@ function AuthenticatedApp() {
     enabled: authenticated && accId > 0 && section === 'drive' && !activeTagId && !trimmedSearch,
   });
 
+  const organizerConfigQuery = useQuery({
+    queryKey: ['organizer-config'],
+    queryFn: api.getOrganizerConfig,
+    enabled: authenticated,
+    staleTime: 30_000,
+  });
+  const organizerConfigured = Boolean(organizerConfigQuery.data?.configured);
+
   const files = filesQuery.data || [];
   const tags = tagsQuery.data?.tags || [];
   const crumbs: Breadcrumb[] = crumbsQuery.data?.breadcrumbs || [
@@ -460,6 +471,7 @@ function AuthenticatedApp() {
     void qc.invalidateQueries({ queryKey: ['shares'] });
     void qc.invalidateQueries({ queryKey: ['analytics'] });
     void qc.invalidateQueries({ queryKey: ['accounts'] });
+    void qc.invalidateQueries({ queryKey: ['organizer-config'] });
   }, [qc]);
 
   const requireVault = useCallback(
@@ -1434,6 +1446,23 @@ function AuthenticatedApp() {
                             {sortDir === 'asc' ? <ArrowUp size={10} /> : <ArrowDown size={10} />}
                           </button>
                         )}
+
+                        {organizerConfigured && section === 'drive' && !activeTagId && !trimmedSearch && !isViewLocked && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOrganizeTarget({
+                                folderId,
+                                folderName: crumbs[crumbs.length - 1]?.name || 'My Drive',
+                              })
+                            }
+                            style={{ background: 'var(--card)', color: 'var(--primary)', borderColor: 'var(--border)' }}
+                            className="px-2.5 py-1 rounded-full text-[11px] border font-medium inline-flex items-center gap-1 hover:opacity-85 cursor-pointer whitespace-nowrap"
+                          >
+                            <FolderTree size={11} />
+                            <span>Organize</span>
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1703,8 +1732,16 @@ function AuthenticatedApp() {
             clipboardCount={clipboard?.files.length || 0}
             clipboardMode={clipboard?.mode || null}
             canPasteHere={section !== 'trash' && section !== 'shares' && section !== 'dashboard' && section !== 'transfers'}
+            canOrganize={organizerConfigured && section === 'drive' && !activeTagId && !trimmedSearch}
             onClose={() => setContextMenu(null)}
             onOpenFolder={openFolder}
+            onOrganizeFolder={(id, name) => setOrganizeTarget({ folderId: id, folderName: name })}
+            onOrganizeCurrent={() =>
+              setOrganizeTarget({
+                folderId,
+                folderName: crumbs[crumbs.length - 1]?.name || 'My Drive',
+              })
+            }
             onPreview={(f) => setPreviewFile(f)}
             onDownload={(f) => void startDownload(f)}
             onNativeShare={(f) => {
@@ -1882,6 +1919,16 @@ function AuthenticatedApp() {
             onCreated={(url) => {
               refreshData();
               showToast(`Link copied: ${url}`);
+            }}
+          />
+          <OrganizeModal
+            accountId={accId}
+            target={organizeTarget}
+            onClose={() => setOrganizeTarget(null)}
+            onApplied={(msg) => {
+              clearSelection();
+              refreshData();
+              showToast(msg);
             }}
           />
         </>
