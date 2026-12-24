@@ -66,6 +66,7 @@ func (p *Provider) FullSync(ctx context.Context, accountID int64) error {
 		call := srv.Files.List().
 			PageSize(1000).
 			Spaces("drive").
+			Q("'me' in owners").
 			Fields("nextPageToken, files(" + fileFields + ")").
 			Context(ctx)
 		if pageToken != "" {
@@ -149,7 +150,7 @@ func (p *Provider) DeltaSync(ctx context.Context, accountID int64) error {
 		upserts := make([]model.FileRecord, 0, len(res.Changes))
 		for _, ch := range res.Changes {
 			changed++
-			if ch.Removed || ch.File == nil {
+			if ch.Removed || ch.File == nil || !ch.File.OwnedByMe {
 				_ = p.db.DeleteFile(ctx, accountID, ch.FileId)
 				continue
 			}

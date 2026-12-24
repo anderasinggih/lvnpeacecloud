@@ -143,7 +143,7 @@ func (d *DB) ListFiles(ctx context.Context, p ListFilesParams) ([]model.FileReco
 		args = append(args, p.AccountID, p.AccountID)
 	}
 
-	where = append(where, "f.account_id = ?")
+	where = append(where, "f.account_id = ?", "f.owned_by_me = 1")
 	if p.TagID > 0 {
 		join = "INNER JOIN file_tags ft ON ft.account_id = f.account_id AND ft.file_id = f.id AND ft.tag_id = ?"
 		args = append(args, p.TagID, p.AccountID)
@@ -236,7 +236,7 @@ func (d *DB) SearchFiles(ctx context.Context, accountID int64, rawQuery, fileTyp
 		args = append(args, accountID, accountID)
 	}
 
-	where := []string{"f.account_id = ?", "f.trashed = 0"}
+	where := []string{"f.account_id = ?", "f.owned_by_me = 1", "f.trashed = 0"}
 	args = append(args, accountID)
 
 	if mode == "fulltext" {
@@ -365,7 +365,7 @@ func (d *DB) ListFolders(ctx context.Context, accountID int64, includeProtected 
 		FROM files f
 		LEFT JOIN files p ON p.account_id = f.account_id AND p.id = f.parent_id
 		LEFT JOIN protected_folders pf ON pf.account_id = f.account_id AND pf.folder_id = f.id
-		WHERE f.account_id = ? AND f.trashed = 0 AND f.is_folder = 1%s
+		WHERE f.account_id = ? AND f.owned_by_me = 1 AND f.trashed = 0 AND f.is_folder = 1%s
 		ORDER BY f.name ASC
 		LIMIT 1000
 	`, ctePrefix, fileSelectCols, extra), args...)
@@ -426,7 +426,7 @@ func (d *DB) GetFolderCounts(ctx context.Context, accountID int64) (model.Folder
 			COALESCE(SUM(CASE WHEN trashed = 0 AND is_folder = 0 THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN trashed = 0 AND starred = 1 THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN trashed = 1 THEN 1 ELSE 0 END), 0)
-		FROM files WHERE account_id = ?
+		FROM files WHERE account_id = ? AND owned_by_me = 1
 	`, accountID).Scan(&c.All, &c.Recent, &c.Starred, &c.Trash)
 	if err != nil {
 		return c, err
