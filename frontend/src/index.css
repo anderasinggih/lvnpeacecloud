@@ -134,14 +134,15 @@ html.dark .ios-glass {
   .pt-safe-lightbox  { padding-top: calc(env(safe-area-inset-top, 0px) + 0.875rem); }
   .pb-safe           { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); }
   .pb-safe-sheet     { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 20px); }
-  .ios-floating-bottom { bottom: max(10px, calc(env(safe-area-inset-bottom, 0px) - 14px)); }
-  .toast-top-offset  { top: calc(env(safe-area-inset-top, 0px) + 64px); }
-  .canvas-scroll-pad { padding-top: calc(env(safe-area-inset-top, 0px) + 68px); }
+  .ios-floating-bottom { bottom: max(6px, calc(env(safe-area-inset-bottom, 0px) - 22px)); }
+  .toast-top-offset  { top: calc(env(safe-area-inset-top, 0px) + 66px); }
+  .canvas-scroll-pad { padding-top: calc(env(safe-area-inset-top, 0px) + 72px); }
 }
 
 @media (max-width: 767px) {
-  .pb-safe-dock   { padding-bottom: calc(max(10px, calc(env(safe-area-inset-bottom, 0px) - 14px)) + 68px); }
-  .ios-above-dock { bottom: calc(max(10px, calc(env(safe-area-inset-bottom, 0px) - 14px)) + 62px); }
+  html            { font-size: 16.8px; }
+  .pb-safe-dock   { padding-bottom: calc(max(6px, calc(env(safe-area-inset-bottom, 0px) - 22px)) + 72px); }
+  .ios-above-dock { bottom: calc(max(6px, calc(env(safe-area-inset-bottom, 0px) - 22px)) + 66px); }
 }
 
 /* macOS Finder Zoom Range Slider */

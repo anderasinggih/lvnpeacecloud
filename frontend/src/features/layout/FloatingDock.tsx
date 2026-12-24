@@ -18,26 +18,26 @@ export function FloatingDock({ section, activeTagId, onSelectSection, onUploadCl
     <div className="md:hidden fixed inset-x-0 z-20 ios-floating-bottom px-3 pointer-events-none">
       <nav
         aria-label="Mobile Navigation"
-        className="ios-glass pointer-events-auto max-w-[360px] mx-auto grid grid-cols-5 items-center h-[54px] px-1.5 rounded-full"
+        className="ios-glass pointer-events-auto max-w-[376px] mx-auto grid grid-cols-5 items-center h-[58px] px-1.5 rounded-full"
       >
         <button
           type="button"
           onClick={() => onSelectSection('drive')}
           style={tabStyle(!activeTagId && section === 'drive')}
-          className="flex flex-col items-center justify-center gap-0.5 h-[42px] rounded-full active:scale-95 transition-all cursor-pointer"
+          className="flex flex-col items-center justify-center gap-0.5 h-[44px] rounded-full active:scale-95 transition-all cursor-pointer"
         >
-          <Folder size={17} />
-          <span className="text-[10px] leading-none">Drive</span>
+          <Folder size={18} />
+          <span className="text-[10.5px] leading-none">Drive</span>
         </button>
 
         <button
           type="button"
           onClick={() => onSelectSection('recent')}
           style={tabStyle(!activeTagId && section === 'recent')}
-          className="flex flex-col items-center justify-center gap-0.5 h-[42px] rounded-full active:scale-95 transition-all cursor-pointer"
+          className="flex flex-col items-center justify-center gap-0.5 h-[44px] rounded-full active:scale-95 transition-all cursor-pointer"
         >
-          <Clock size={17} />
-          <span className="text-[10px] leading-none">Recent</span>
+          <Clock size={18} />
+          <span className="text-[10.5px] leading-none">Recent</span>
         </button>
 
         <div className="flex items-center justify-center">
@@ -50,9 +50,9 @@ export function FloatingDock({ section, activeTagId, onSelectSection, onUploadCl
               color: 'var(--primary-ink)',
               boxShadow: '0 4px 12px -2px rgba(10, 132, 255, 0.45)',
             }}
-            className="w-[40px] h-[40px] rounded-full flex items-center justify-center active:scale-90 transition-transform cursor-pointer"
+            className="w-[42px] h-[42px] rounded-full flex items-center justify-center active:scale-90 transition-transform cursor-pointer"
           >
-            <Plus size={19} strokeWidth={2.4} />
+            <Plus size={20} strokeWidth={2.4} />
           </button>
         </div>
 
@@ -60,20 +60,20 @@ export function FloatingDock({ section, activeTagId, onSelectSection, onUploadCl
           type="button"
           onClick={() => onSelectSection('starred')}
           style={tabStyle(!activeTagId && section === 'starred')}
-          className="flex flex-col items-center justify-center gap-0.5 h-[42px] rounded-full active:scale-95 transition-all cursor-pointer"
+          className="flex flex-col items-center justify-center gap-0.5 h-[44px] rounded-full active:scale-95 transition-all cursor-pointer"
         >
-          <Star size={17} />
-          <span className="text-[10px] leading-none">Starred</span>
+          <Star size={18} />
+          <span className="text-[10.5px] leading-none">Starred</span>
         </button>
 
         <button
           type="button"
           onClick={() => onSelectSection('dashboard')}
           style={tabStyle(!activeTagId && section === 'dashboard')}
-          className="flex flex-col items-center justify-center gap-0.5 h-[42px] rounded-full active:scale-95 transition-all cursor-pointer"
+          className="flex flex-col items-center justify-center gap-0.5 h-[44px] rounded-full active:scale-95 transition-all cursor-pointer"
         >
-          <BarChart3 size={17} />
-          <span className="text-[10px] leading-none">Analytics</span>
+          <BarChart3 size={18} />
+          <span className="text-[10.5px] leading-none">Analytics</span>
         </button>
       </nav>
     </div>
