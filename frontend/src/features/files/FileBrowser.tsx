@@ -134,20 +134,38 @@ export function FileBrowser({
   };
 
   const handleDragStart = (e: React.DragEvent, f: FileRecord) => {
-    if (f.trashed || !f.canMove) {
+    if (f.trashed) {
       e.preventDefault();
       return;
     }
-    const ids =
-      selectedIds.has(f.id) && selectedIds.size > 1
-        ? files.filter((x) => selectedIds.has(x.id) && x.canMove).map((x) => x.id)
-        : [f.id];
-    if (ids.length === 0) {
-      e.preventDefault();
-      return;
+
+    // 1. Internal Finder drag-to-move payload (when item can move)
+    if (f.canMove) {
+      const ids =
+        selectedIds.has(f.id) && selectedIds.size > 1
+          ? files.filter((x) => selectedIds.has(x.id) && x.canMove).map((x) => x.id)
+          : [f.id];
+      if (ids.length > 0) {
+        e.dataTransfer.setData(LVN_DRAG_MIME, JSON.stringify(ids));
+      }
     }
-    e.dataTransfer.setData(LVN_DRAG_MIME, JSON.stringify(ids));
-    e.dataTransfer.effectAllowed = 'move';
+
+    // 2. Native Chrome/Arc/Edge Drag-Out to macOS Finder / Desktop via DownloadURL
+    const safeBase = f.name.replace(/[:/\\]/g, '-').trim() || 'download';
+    const isGoogleDoc = f.mimeType.startsWith('application/vnd.google-apps.') && !f.isFolder;
+    const dlMime = f.isFolder
+      ? 'application/zip'
+      : isGoogleDoc
+        ? 'application/pdf'
+        : f.mimeType || 'application/octet-stream';
+    const dlName = f.isFolder
+      ? `${safeBase}.zip`
+      : isGoogleDoc && !safeBase.toLowerCase().endsWith('.pdf')
+        ? `${safeBase}.pdf`
+        : safeBase;
+    const absUrl = `${window.location.origin}${api.downloadUrl(accountId, f.id)}`;
+    e.dataTransfer.setData('DownloadURL', `${dlMime}:${dlName}:${absUrl}`);
+    e.dataTransfer.effectAllowed = 'copyMove';
   };
 
   const folderDropProps = (folder: FileRecord) => {
@@ -305,7 +323,7 @@ export function FileBrowser({
               return (
                 <tr
                   key={f.id}
-                  draggable={!f.trashed && f.canMove}
+                  draggable={!f.trashed}
                   onDragStart={(e) => handleDragStart(e, f)}
                   {...folderDropProps(f)}
                   onClick={(e) => handleClick(f, e)}
@@ -416,7 +434,7 @@ export function FileBrowser({
     return (
       <div
         key={f.id}
-        draggable={!f.trashed && f.canMove}
+        draggable={!f.trashed}
         onDragStart={(e) => handleDragStart(e, f)}
         {...touchLongPressProps(f)}
         data-selected={selectedIds.has(f.id)}
@@ -520,7 +538,7 @@ export function FileBrowser({
               return (
                 <div
                   key={f.id}
-                  draggable={!f.trashed && f.canMove}
+                  draggable={!f.trashed}
                   onDragStart={(e) => handleDragStart(e, f)}
                   {...folderDropProps(f)}
                   {...touchLongPressProps(f)}
@@ -607,7 +625,7 @@ export function FileBrowser({
             {others.map((f) => (
               <div
                 key={f.id}
-                draggable={!f.trashed && f.canMove}
+                draggable={!f.trashed}
                 onDragStart={(e) => handleDragStart(e, f)}
                 {...touchLongPressProps(f)}
                 onClick={(e) => handleClick(f, e)}
