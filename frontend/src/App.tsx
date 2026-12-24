@@ -18,6 +18,7 @@ import { FileDetailContent } from './features/files/FileDetailPanel';
 import {
   AssignTagsModal,
   CompressModal,
+  ConfirmDeleteModal,
   MoveModal,
   NewFolderModal,
   NewTagModal,
@@ -85,6 +86,8 @@ function AuthenticatedApp() {
   const [renameFile, setRenameFile] = useState<FileRecord | null>(null);
   const [moveFiles, setMoveFiles] = useState<FileRecord[]>([]);
   const [compressFiles, setCompressFiles] = useState<FileRecord[]>([]);
+  const [deleteConfirmFiles, setDeleteConfirmFiles] = useState<FileRecord[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [shareFile, setShareFile] = useState<FileRecord | null>(null);
   const [tagFile, setTagFile] = useState<FileRecord | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
@@ -512,16 +515,80 @@ function AuthenticatedApp() {
     [accId, clearSelection, refreshData, showToast]
   );
 
-  const handleDeletePermanentFile = useCallback(
-    async (f: FileRecord) => {
-      if (!accId) return;
-      await api.deleteFile(accId, f.id);
+  const handleDeletePermanentFile = useCallback((f: FileRecord) => {
+    setMobileSheetOpen(false);
+    setDeleteConfirmFiles([f]);
+  }, []);
+
+  const executePermanentDelete = useCallback(
+    async (targets: FileRecord[], onProgress: (done: number, total: number) => void) => {
+      if (!accId || targets.length === 0) return;
+      const total = targets.length;
+      let done = 0;
+      let succeeded = 0;
+      let failed = 0;
+      let nextIdx = 0;
+      const concurrency = Math.min(4, total);
+
+      const worker = async () => {
+        while (nextIdx < total) {
+          const item = targets[nextIdx++];
+          try {
+            await api.deleteFile(accId, item.id);
+            succeeded++;
+          } catch {
+            failed++;
+          } finally {
+            done++;
+            onProgress(done, total);
+          }
+        }
+      };
+
+      await Promise.all(Array.from({ length: concurrency }, () => worker()));
       clearSelection();
-      setMobileSheetOpen(false);
       refreshData();
-      showToast('Deleted permanently');
+
+      if (failed === 0) {
+        showToast(succeeded === 1 ? 'Deleted permanently' : `Deleted ${succeeded} items permanently`);
+      } else if (succeeded > 0) {
+        showToast(`Deleted ${succeeded} items (${failed} failed)`);
+      } else {
+        throw new Error('Failed to delete selected items. Please unlock Vault and try again.');
+      }
     },
     [accId, clearSelection, refreshData, showToast]
+  );
+
+  const runBatchAction = useCallback(
+    async (targets: FileRecord[], action: (f: FileRecord) => Promise<unknown>, successMsg: string) => {
+      if (!accId || targets.length === 0 || bulkBusy) return;
+      setBulkBusy(true);
+      let succeeded = 0;
+      let failed = 0;
+      let nextIdx = 0;
+      const concurrency = Math.min(4, targets.length);
+      try {
+        const worker = async () => {
+          while (nextIdx < targets.length) {
+            const item = targets[nextIdx++];
+            try {
+              await action(item);
+              succeeded++;
+            } catch {
+              failed++;
+            }
+          }
+        };
+        await Promise.all(Array.from({ length: concurrency }, () => worker()));
+        clearSelection();
+        refreshData();
+        showToast(failed === 0 ? successMsg : `Completed ${succeeded} items (${failed} failed)`);
+      } finally {
+        setBulkBusy(false);
+      }
+    },
+    [accId, bulkBusy, clearSelection, refreshData, showToast]
   );
 
   const openFolder = useCallback(
@@ -1211,9 +1278,32 @@ function AuthenticatedApp() {
             onToggleProtect={(f) => void handleToggleProtect(f)}
             onRename={(f) => setRenameFile(f)}
             onMove={(f) => setMoveFiles([f])}
-            onTrash={handleTrashFile}
-            onRestore={handleRestoreFile}
-            onDeletePermanent={handleDeletePermanentFile}
+            onTrash={(f) => {
+              const targets = selectedIds.has(f.id) && selectedFiles.length > 1
+                ? selectedFiles.filter((x) => x.canTrash)
+                : [f];
+              if (targets.length > 1) {
+                void runBatchAction(targets, (x) => api.updateFile(accId, x.id, { trashed: true }), `Moved ${targets.length} items to Trash`);
+              } else {
+                void handleTrashFile(f);
+              }
+            }}
+            onRestore={(f) => {
+              const targets = selectedIds.has(f.id) && selectedFiles.length > 1
+                ? selectedFiles.filter((x) => x.canTrash)
+                : [f];
+              if (targets.length > 1) {
+                void runBatchAction(targets, (x) => api.updateFile(accId, x.id, { trashed: false }), `Restored ${targets.length} items`);
+              } else {
+                void handleRestoreFile(f);
+              }
+            }}
+            onDeletePermanent={(f) => {
+              const targets = selectedIds.has(f.id) && selectedFiles.length > 1
+                ? selectedFiles.filter((x) => x.canDelete)
+                : [f];
+              setDeleteConfirmFiles(targets);
+            }}
             onNewFolder={() => setNewFolderOpen(true)}
             onUpload={() => fileInputRef.current?.click()}
             onSync={async () => {
@@ -1289,6 +1379,11 @@ function AuthenticatedApp() {
               }
             }}
           />
+          <ConfirmDeleteModal
+            filesToDelete={deleteConfirmFiles}
+            onClose={() => setDeleteConfirmFiles([])}
+            onConfirm={executePermanentDelete}
+          />
           <NewTagModal
             open={newTagOpen}
             onClose={() => setNewTagOpen(false)}
@@ -1350,31 +1445,28 @@ function AuthenticatedApp() {
                 {selectedFiles.some((f) => f.canTrash) && (
                   <button
                     type="button"
-                    onClick={async () => {
+                    disabled={bulkBusy}
+                    onClick={() => {
                       const targets = selectedFiles.filter((f) => f.canTrash);
-                      await Promise.all(targets.map((f) => api.updateFile(accId, f.id, { trashed: false })));
-                      clearSelection();
-                      refreshData();
-                      showToast(`Restored ${targets.length} items`);
+                      void runBatchAction(
+                        targets,
+                        (f) => api.updateFile(accId, f.id, { trashed: false }),
+                        `Restored ${targets.length} items`
+                      );
                     }}
-                    className="px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer"
+                    className="px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] disabled:opacity-50 cursor-pointer"
                   >
                     <RotateCcw size={13} />
-                    <span>Restore</span>
+                    <span>{bulkBusy ? 'Working...' : 'Restore'}</span>
                   </button>
                 )}
                 {selectedFiles.some((f) => f.canDelete) && (
                   <button
                     type="button"
-                    onClick={async () => {
-                      const targets = selectedFiles.filter((f) => f.canDelete);
-                      await Promise.all(targets.map((f) => api.deleteFile(accId, f.id)));
-                      clearSelection();
-                      refreshData();
-                      showToast(`Deleted ${targets.length} items permanently`);
-                    }}
+                    disabled={bulkBusy}
+                    onClick={() => setDeleteConfirmFiles(selectedFiles.filter((f) => f.canDelete))}
                     style={{ color: 'var(--error)' }}
-                    className="px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 hover:bg-red-500/10 cursor-pointer"
+                    className="px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 hover:bg-red-500/10 disabled:opacity-50 cursor-pointer"
                   >
                     <Trash2 size={13} />
                     <span>Delete</span>
@@ -1431,18 +1523,20 @@ function AuthenticatedApp() {
                 {selectedFiles.some((f) => f.canTrash) && (
                   <button
                     type="button"
-                    onClick={async () => {
+                    disabled={bulkBusy}
+                    onClick={() => {
                       const targets = selectedFiles.filter((f) => f.canTrash);
-                      await Promise.all(targets.map((f) => api.updateFile(accId, f.id, { trashed: true })));
-                      clearSelection();
-                      refreshData();
-                      showToast(`Moved ${targets.length} items to Trash`);
+                      void runBatchAction(
+                        targets,
+                        (f) => api.updateFile(accId, f.id, { trashed: true }),
+                        `Moved ${targets.length} items to Trash`
+                      );
                     }}
                     style={{ color: 'var(--error)' }}
-                    className="px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 hover:bg-red-500/10 cursor-pointer"
+                    className="px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 hover:bg-red-500/10 disabled:opacity-50 cursor-pointer"
                   >
                     <Trash2 size={13} />
-                    <span>Trash</span>
+                    <span>{bulkBusy ? 'Working...' : 'Trash'}</span>
                   </button>
                 )}
               </>

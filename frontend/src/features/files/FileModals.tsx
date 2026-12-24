@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Folder } from 'lucide-react';
+import { AlertTriangle, Folder } from 'lucide-react';
 import { api } from '../../lib/api';
 import type { FileRecord, Tag } from '../../lib/types';
 import { Modal } from '../../ui/Modal';
@@ -428,6 +428,106 @@ export function CompressModal({
           </button>
         </div>
       </form>
+    </Modal>
+  );
+}
+
+export function ConfirmDeleteModal({
+  filesToDelete,
+  onClose,
+  onConfirm,
+}: {
+  filesToDelete: FileRecord[];
+  onClose: () => void;
+  onConfirm: (files: FileRecord[], onProgress: (done: number, total: number) => void) => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    if (filesToDelete.length > 0) {
+      setBusy(false);
+      setProgress({ done: 0, total: filesToDelete.length });
+      setErr('');
+    }
+  }, [filesToDelete]);
+
+  const count = filesToDelete.length;
+  const pct = progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0;
+
+  return (
+    <Modal open={count > 0} onClose={() => !busy && onClose()} maxWidth="sm:max-w-sm">
+      <div className="p-5 space-y-4">
+        <div className="flex items-start gap-3">
+          <div
+            className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+            style={{ background: 'rgba(255, 69, 58, 0.14)', color: 'var(--error)' }}
+          >
+            <AlertTriangle size={18} />
+          </div>
+          <div className="min-w-0 space-y-1">
+            <div className="text-sm font-semibold">
+              {count === 1 ? 'Delete permanently?' : `Delete ${count} items permanently?`}
+            </div>
+            <p className="text-xs leading-relaxed break-words" style={{ color: 'var(--ink-2)' }}>
+              {count === 1
+                ? `"${filesToDelete[0]?.name}" will be permanently erased from Google Drive. This cannot be undone.`
+                : `${count} selected items will be permanently erased from Google Drive. This cannot be undone.`}
+            </p>
+          </div>
+        </div>
+
+        {busy && (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs">
+              <span style={{ color: 'var(--ink-2)' }}>Deleting permanently...</span>
+              <span className="mono font-medium">
+                {progress.done} / {progress.total}
+              </span>
+            </div>
+            <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--surface)' }}>
+              <div
+                className="h-full rounded-full transition-all duration-150"
+                style={{ width: `${Math.max(6, pct)}%`, background: 'var(--error)' }}
+              />
+            </div>
+          </div>
+        )}
+
+        {err && <div className="text-xs px-3 py-2 rounded-lg bg-red-500/10 text-red-500">{err}</div>}
+
+        <div className="flex justify-end gap-2 text-xs pt-1">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onClose}
+            style={{ background: 'var(--surface)', color: 'var(--ink)' }}
+            className="px-3.5 py-2 rounded-lg disabled:opacity-50 cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setErr('');
+              try {
+                await onConfirm(filesToDelete, (done, total) => setProgress({ done, total }));
+                onClose();
+              } catch (e) {
+                setErr(e instanceof Error ? e.message : 'Failed to delete items');
+                setBusy(false);
+              }
+            }}
+            style={{ background: 'var(--error)', color: '#ffffff' }}
+            className="px-4 py-2 rounded-lg font-medium whitespace-nowrap disabled:opacity-60 cursor-pointer hover:brightness-95"
+          >
+            {busy ? `Deleting (${progress.done}/${progress.total})...` : 'Delete Permanently'}
+          </button>
+        </div>
+      </div>
     </Modal>
   );
 }

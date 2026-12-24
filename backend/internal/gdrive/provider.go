@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"google.golang.org/api/drive/v3"
+	"google.golang.org/api/googleapi"
 	"lvnpeace/backend/internal/config"
 	"lvnpeace/backend/internal/crypto"
 	"lvnpeace/backend/internal/db"
@@ -157,11 +158,16 @@ func (p *Provider) DeleteFile(ctx context.Context, accountID int64, fileID strin
 		return err
 	}
 	if err := srv.Files.Delete(fileID).Context(ctx).Do(); err != nil {
-		return err
+		var gErr *googleapi.Error
+		// Treat 404 as already deleted on Drive (e.g. child deleted along with its parent folder)
+		if !errors.As(err, &gErr) || gErr.Code != http.StatusNotFound {
+			return err
+		}
 	}
 	if err := p.db.DeleteFile(ctx, accountID, fileID); err != nil {
 		return err
 	}
+	_ = os.Remove(filepath.Join(p.cfg.ThumbCacheDir, fmt.Sprintf("%d_%s.img", accountID, sanitizeFilename(fileID))))
 	p.broker.Publish(realtime.Event{Type: "files_updated", AccountID: accountID, Detail: "delete"})
 	return nil
 }
