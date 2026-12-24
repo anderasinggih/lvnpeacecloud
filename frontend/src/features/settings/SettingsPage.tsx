@@ -94,6 +94,7 @@ export function SettingsPage({
   } | null>(null);
   const [webdavPassword, setWebdavPassword] = useState('');
   const [orgConfigured, setOrgConfigured] = useState(false);
+  const [orgEditing, setOrgEditing] = useState(false);
   const [orgApiKey, setOrgApiKey] = useState('');
   const [orgModel, setOrgModel] = useState('');
   const [orgEndpoint, setOrgEndpoint] = useState('');
@@ -162,6 +163,7 @@ export function SettingsPage({
       });
       setOrgConfigured(saved.configured);
       setOrgApiKey('');
+      setOrgEditing(false);
       onAccountsChanged();
       onToast('Organize settings saved');
     } catch (err) {
@@ -176,6 +178,7 @@ export function SettingsPage({
     try {
       await api.clearOrganizerConfig();
       setOrgConfigured(false);
+      setOrgEditing(false);
       setOrgApiKey('');
       setOrgModel('');
       setOrgEndpoint('');
@@ -353,93 +356,121 @@ export function SettingsPage({
       </div>
 
       <div className="space-y-2">
-        <div className="px-1 flex items-center justify-between">
-          <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
-            Folder Organize
-          </span>
-          {orgConfigured && (
-            <span className="text-[11px] font-medium" style={{ color: 'var(--success)' }}>
-              Active
-            </span>
-          )}
+        <div className="px-1 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+          Folder Organize
         </div>
-        <form
-          onSubmit={handleSaveOrganizer}
-          style={{ background: 'var(--card)' }}
-          className="rounded-2xl b-all p-4 space-y-3 text-xs"
-        >
-          <div style={{ color: 'var(--ink-3)' }}>
-            Group loose files into subfolders with preview and confirmation. Optional.
-          </div>
-
-          <div className="space-y-1">
-            <label style={{ color: 'var(--ink-2)' }}>API Key</label>
-            <input
-              type="password"
-              value={orgApiKey}
-              onChange={(e) => setOrgApiKey(e.target.value)}
-              placeholder={orgConfigured ? 'Saved — leave blank to keep' : 'Enter API key'}
-              style={{ background: 'var(--bg)', color: 'var(--ink)' }}
-              className="w-full h-9 px-3 rounded-xl b-all focus:outline-none focus:border-[var(--primary)]"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div className="space-y-1">
-              <label style={{ color: 'var(--ink-2)' }}>Model</label>
-              <input
-                type="text"
-                value={orgModel}
-                onChange={(e) => setOrgModel(e.target.value)}
-                placeholder="Type model name"
-                style={{ background: 'var(--bg)', color: 'var(--ink)' }}
-                className="w-full h-9 px-3 rounded-xl b-all mono focus:outline-none focus:border-[var(--primary)]"
-              />
+        <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden divide-y divide-[var(--border)]">
+          <div className="p-4 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-[13px] font-medium">Auto-Organize</div>
+              <div className="text-xs truncate" style={{ color: 'var(--ink-3)' }}>
+                {orgConfigured
+                  ? `Active · ${orgModel} (API key encrypted)`
+                  : 'Group loose files into subfolders with preview'}
+              </div>
             </div>
-            <div className="space-y-1">
-              <label style={{ color: 'var(--ink-2)' }}>Endpoint (optional)</label>
-              <input
-                type="url"
-                value={orgEndpoint}
-                onChange={(e) => setOrgEndpoint(e.target.value)}
-                placeholder="Default"
-                style={{ background: 'var(--bg)', color: 'var(--ink)' }}
-                className="w-full h-9 px-3 rounded-xl b-all mono focus:outline-none focus:border-[var(--primary)]"
-              />
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between pt-1">
-            {orgConfigured ? (
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                disabled={busy}
-                onClick={() =>
-                  setConfirmAction({
-                    title: 'Disable Organize?',
-                    message: 'Remove the saved API key and model.',
-                    confirmLabel: 'Remove',
-                    run: handleClearOrganizer,
-                  })
+                onClick={() => {
+                  setOrgEditing((v) => !v);
+                  setOrgApiKey('');
+                }}
+                style={
+                  orgConfigured
+                    ? { background: 'var(--surface)', color: 'var(--ink)' }
+                    : { background: 'var(--primary)', color: 'var(--primary-ink)' }
                 }
-                style={{ color: 'var(--error)' }}
-                className="px-2.5 py-1.5 rounded-lg hover:bg-red-500/10 cursor-pointer"
+                className="px-3 py-1.5 rounded-lg text-xs font-medium hover:opacity-85 cursor-pointer"
               >
-                Clear
+                {orgEditing ? 'Close' : orgConfigured ? 'Edit' : 'Configure'}
               </button>
-            ) : (
-              <div />
-            )}
-            <button
-              type="submit"
-              disabled={busy}
-              style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-              className="h-8 px-4 rounded-lg font-medium hover:brightness-95 disabled:opacity-60 cursor-pointer"
-            >
-              Save
-            </button>
+              {orgConfigured && (
+                <button
+                  type="button"
+                  title="Remove configuration"
+                  disabled={busy}
+                  onClick={() =>
+                    setConfirmAction({
+                      title: 'Disable Organize?',
+                      message: 'Remove the saved API key and model.',
+                      confirmLabel: 'Remove',
+                      run: handleClearOrganizer,
+                    })
+                  }
+                  style={{ color: 'var(--error)' }}
+                  className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-red-500/10 cursor-pointer"
+                >
+                  <Trash2 size={14} />
+                </button>
+              )}
+            </div>
           </div>
-        </form>
+
+          {orgEditing && (
+            <form onSubmit={handleSaveOrganizer} className="p-4 space-y-3 text-xs" style={{ background: 'var(--bg)' }}>
+              <div className="space-y-1">
+                <label style={{ color: 'var(--ink-2)' }}>API Key</label>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={orgApiKey}
+                  onChange={(e) => setOrgApiKey(e.target.value)}
+                  placeholder={orgConfigured ? 'Encrypted on server — leave blank to keep' : 'Enter API key'}
+                  style={{ background: 'var(--card)', color: 'var(--ink)' }}
+                  className="w-full h-9 px-3 rounded-xl b-all focus:outline-none focus:border-[var(--primary)]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="space-y-1">
+                  <label style={{ color: 'var(--ink-2)' }}>Model</label>
+                  <input
+                    type="text"
+                    value={orgModel}
+                    onChange={(e) => setOrgModel(e.target.value)}
+                    placeholder="Type model name"
+                    style={{ background: 'var(--card)', color: 'var(--ink)' }}
+                    className="w-full h-9 px-3 rounded-xl b-all mono focus:outline-none focus:border-[var(--primary)]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label style={{ color: 'var(--ink-2)' }}>Endpoint (optional)</label>
+                  <input
+                    type="url"
+                    value={orgEndpoint}
+                    onChange={(e) => setOrgEndpoint(e.target.value)}
+                    placeholder="Default"
+                    style={{ background: 'var(--card)', color: 'var(--ink)' }}
+                    className="w-full h-9 px-3 rounded-xl b-all mono focus:outline-none focus:border-[var(--primary)]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrgEditing(false);
+                    setOrgApiKey('');
+                  }}
+                  style={{ background: 'var(--surface)', color: 'var(--ink)' }}
+                  className="h-8 px-3.5 rounded-lg font-medium cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+                  className="h-8 px-4 rounded-lg font-medium hover:brightness-95 disabled:opacity-60 cursor-pointer"
+                >
+                  Save
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
       </div>
     </div>
   );
