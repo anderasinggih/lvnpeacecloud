@@ -1,43 +1,43 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #f8fafc;
+  --bg: #f5f5f7;
   --sidebar: #ffffff;
   --card: #ffffff;
-  --surface: #f1f5f9;
-  --hover: #f8fafc;
-  --selected: #eff6ff;
-  --border: #e2e8f0;
-  --ink: #0f172a;
-  --ink-2: #475569;
-  --ink-3: #94a3b8;
-  --primary: #2563eb;
-  --primary-soft: rgba(37, 99, 235, 0.1);
+  --surface: #ececef;
+  --hover: rgba(0, 0, 0, 0.04);
+  --selected: rgba(0, 122, 255, 0.12);
+  --border: rgba(0, 0, 0, 0.09);
+  --ink: #1d1d1f;
+  --ink-2: #515154;
+  --ink-3: #86868b;
+  --primary: #007aff;
+  --primary-soft: rgba(0, 122, 255, 0.11);
   --primary-ink: #ffffff;
-  --success: #059669;
-  --warning: #d97706;
-  --error: #dc2626;
-  --info: #0284c7;
+  --success: #28cd41;
+  --warning: #ff9500;
+  --error: #ff3b30;
+  --info: #007aff;
 }
 
 html.dark {
-  --bg: #09090b;
-  --sidebar: #111113;
-  --card: #18181b;
-  --surface: #27272a;
-  --hover: #1f1f23;
-  --selected: rgba(59, 130, 246, 0.14);
-  --border: #27272a;
-  --ink: #fafafa;
-  --ink-2: #a1a1aa;
-  --ink-3: #71717a;
-  --primary: #3b82f6;
-  --primary-soft: rgba(59, 130, 246, 0.16);
+  --bg: #161618;
+  --sidebar: #1e1e20;
+  --card: #242426;
+  --surface: #2c2c2e;
+  --hover: rgba(255, 255, 255, 0.05);
+  --selected: rgba(10, 132, 255, 0.18);
+  --border: rgba(255, 255, 255, 0.09);
+  --ink: #f5f5f7;
+  --ink-2: #aeaeb2;
+  --ink-3: #7c7c82;
+  --primary: #0a84ff;
+  --primary-soft: rgba(10, 132, 255, 0.16);
   --primary-ink: #ffffff;
-  --success: #10b981;
-  --warning: #f59e0b;
-  --error: #ef4444;
-  --info: #38bdf8;
+  --success: #30d158;
+  --warning: #ff9f0a;
+  --error: #ff453a;
+  --info: #0a84ff;
 }
 
 * {
@@ -84,25 +84,57 @@ img {
 .b-t   { border-top: 1px solid var(--border); }
 
 .ios-glass {
-  background: rgba(255, 255, 255, 0.84);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
-  backdrop-filter: saturate(180%) blur(20px);
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  box-shadow: 0 8px 28px -8px rgba(15, 23, 42, 0.12), 0 2px 6px -2px rgba(15, 23, 42, 0.05);
+  background: rgba(255, 255, 255, 0.82);
+  -webkit-backdrop-filter: saturate(190%) blur(22px);
+  backdrop-filter: saturate(190%) blur(22px);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.12), 0 1px 4px rgba(0, 0, 0, 0.05);
 }
 
 html.dark .ios-glass {
-  background: rgba(24, 24, 27, 0.82);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow: 0 10px 30px -6px rgba(0, 0, 0, 0.55), 0 2px 8px -2px rgba(0, 0, 0, 0.35);
+  background: rgba(36, 36, 38, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 10px 28px -6px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.35);
 }
 
 .floating-top-wrap { padding-top: calc(env(safe-area-inset-top, 0px) + 10px); }
 .pt-safe-sidebar   { padding-top: calc(env(safe-area-inset-top, 0px) + 0.875rem); }
 .pt-safe-lightbox  { padding-top: calc(env(safe-area-inset-top, 0px) + 0.75rem); }
 .pb-safe           { padding-bottom: env(safe-area-inset-bottom, 0px); }
-.ios-floating-bottom { bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); }
-.canvas-scroll-pad { padding-top: calc(env(safe-area-inset-top, 0px) + 74px); }
+.ios-floating-bottom { bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); }
+.canvas-scroll-pad { padding-top: calc(env(safe-area-inset-top, 0px) + 64px); }
+
+/* macOS Finder Zoom Range Slider */
+.finder-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--border);
+  outline: none;
+}
+.finder-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: var(--ink-2);
+  cursor: pointer;
+  transition: transform 120ms ease, background 120ms ease;
+}
+.finder-slider::-webkit-slider-thumb:hover {
+  background: var(--primary);
+  transform: scale(1.15);
+}
+.finder-slider::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ink-2);
+  cursor: pointer;
+}
 
 /* Frameless Photo Grid Tile */
 .photo-tile {

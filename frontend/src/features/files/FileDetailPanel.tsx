@@ -1,4 +1,4 @@
-import { Info, Lock, LockOpen } from 'lucide-react';
+import { Info, Lock, LockOpen, Share } from 'lucide-react';
 import { api } from '../../lib/api';
 import { formatBytes, formatDate, getExt, isExtractableArchive } from '../../lib/format';
 import type { FileRecord } from '../../lib/types';
@@ -9,6 +9,7 @@ interface FileDetailContentProps {
   file: FileRecord | null;
   onOpenFolder: (id: string) => void;
   onPreview: (f: FileRecord) => void;
+  onNativeShare: (f: FileRecord) => void;
   onShare: (f: FileRecord) => void;
   onEditTags: (f: FileRecord) => void;
   onCompress: (f: FileRecord) => void;
@@ -26,6 +27,7 @@ export function FileDetailContent({
   file,
   onOpenFolder,
   onPreview,
+  onNativeShare,
   onShare,
   onEditTags,
   onCompress,
@@ -185,12 +187,12 @@ export function FileDetailContent({
           <>
             {file.isFolder ? (
               <>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
                     onClick={() => onOpenFolder(file.id)}
                     style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-                    className="py-2.5 px-3 rounded-xl text-xs font-medium whitespace-nowrap cursor-pointer"
+                    className="h-9 px-3 rounded-xl text-xs font-medium whitespace-nowrap cursor-pointer"
                   >
                     Open
                   </button>
@@ -198,7 +200,7 @@ export function FileDetailContent({
                     type="button"
                     onClick={() => onCompress(file)}
                     style={{ background: 'var(--card)', color: 'var(--ink)' }}
-                    className="py-2.5 px-3 rounded-xl b-all text-xs font-medium whitespace-nowrap cursor-pointer"
+                    className="h-9 px-3 rounded-xl b-all text-xs font-medium whitespace-nowrap cursor-pointer"
                   >
                     Compress
                   </button>
@@ -211,7 +213,7 @@ export function FileDetailContent({
                       ? { background: 'var(--primary-soft)', color: 'var(--primary)' }
                       : { background: 'var(--surface)', color: 'var(--ink)' }
                   }
-                  className="w-full py-2.5 px-3 rounded-xl text-xs font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-85"
+                  className="w-full h-9 px-3 rounded-xl text-xs font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-85"
                 >
                   {file.protected ? <LockOpen size={13} /> : <Lock size={13} />}
                   <span>{file.protected ? 'Remove Protection' : 'Protect Folder'}</span>
@@ -219,38 +221,48 @@ export function FileDetailContent({
               </>
             ) : (
               <>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
                     onClick={() => onPreview(file)}
                     style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-                    className="py-2.5 px-3 rounded-xl text-xs font-medium whitespace-nowrap cursor-pointer"
+                    className="h-9 px-3 rounded-xl text-xs font-medium whitespace-nowrap cursor-pointer"
                   >
-                    Preview
+                    Quick Look
                   </button>
+                  <button
+                    type="button"
+                    title="Send actual file via AirDrop, WhatsApp, or Apps"
+                    onClick={() => onNativeShare(file)}
+                    style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
+                    className="h-9 px-3 rounded-xl text-xs font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-85"
+                  >
+                    <Share size={13} />
+                    <span>Send File</span>
+                  </button>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
                   <button
                     type="button"
                     onClick={() => onShare(file)}
                     style={{ background: 'var(--card)', color: 'var(--ink)' }}
-                    className="py-2.5 px-3 rounded-xl b-all text-xs font-medium whitespace-nowrap cursor-pointer"
+                    className="h-8 px-2 rounded-lg b-all text-[11px] font-medium whitespace-nowrap cursor-pointer hover:opacity-85"
                   >
-                    Share
+                    Link
                   </button>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
                   <a
                     href={api.downloadUrl(accountId, file.id)}
                     style={{ background: 'var(--surface)', color: 'var(--ink)' }}
-                    className="block text-center py-2.5 px-3 rounded-xl text-xs font-medium whitespace-nowrap hover:opacity-85"
+                    className="h-8 px-2 rounded-lg text-[11px] font-medium whitespace-nowrap flex items-center justify-center hover:opacity-85"
                   >
-                    Download
+                    Save
                   </a>
                   {isExtractableArchive(file.name) ? (
                     <button
                       type="button"
                       onClick={() => onExtract(file)}
                       style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
-                      className="py-2.5 px-3 rounded-xl text-xs font-medium whitespace-nowrap cursor-pointer hover:opacity-85"
+                      className="h-8 px-2 rounded-lg text-[11px] font-medium whitespace-nowrap cursor-pointer hover:opacity-85"
                     >
                       Extract
                     </button>
@@ -259,9 +271,9 @@ export function FileDetailContent({
                       type="button"
                       onClick={() => onCompress(file)}
                       style={{ background: 'var(--surface)', color: 'var(--ink)' }}
-                      className="py-2.5 px-3 rounded-xl text-xs font-medium whitespace-nowrap cursor-pointer hover:opacity-85"
+                      className="h-8 px-2 rounded-lg text-[11px] font-medium whitespace-nowrap cursor-pointer hover:opacity-85"
                     >
-                      Compress
+                      Zip
                     </button>
                   )}
                 </div>

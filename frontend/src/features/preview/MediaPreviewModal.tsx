@@ -7,8 +7,11 @@ import {
   Download,
   ExternalLink,
   File as FileGlyph,
+  Minus,
   Music,
   PackageOpen,
+  Plus,
+  Share,
   X,
 } from 'lucide-react';
 import { api } from '../../lib/api';
@@ -21,6 +24,7 @@ interface MediaPreviewModalProps {
   file: FileRecord | null;
   onClose: () => void;
   onStep: (dir: -1 | 1) => void;
+  onNativeShare?: (f: FileRecord) => void;
   onExtract?: (f: FileRecord) => void;
   onToast: (msg: string) => void;
 }
@@ -50,6 +54,7 @@ export function MediaPreviewModal({
   file,
   onClose,
   onStep,
+  onNativeShare,
   onExtract,
   onToast,
 }: MediaPreviewModalProps) {
@@ -57,6 +62,7 @@ export function MediaPreviewModal({
   const [docPreview, setDocPreview] = useState<DocumentPreview | null>(null);
   const [activeSheet, setActiveSheet] = useState(0);
   const [archiveInfo, setArchiveInfo] = useState<ArchiveInspectResult | null>(null);
+  const [imgZoom, setImgZoom] = useState(1);
   const [loading, setLoading] = useState(false);
   const [loadErr, setLoadErr] = useState('');
   const swipeX = useRef(0);
@@ -77,6 +83,7 @@ export function MediaPreviewModal({
     setDocPreview(null);
     setActiveSheet(0);
     setArchiveInfo(null);
+    setImgZoom(1);
     setLoadErr('');
     setLoading(false);
     if (!file) return;
@@ -178,6 +185,45 @@ export function MediaPreviewModal({
           >
             <ChevronRight size={16} />
           </button>
+          {file.fileType === 'image' && (
+            <div className="hidden sm:inline-flex items-center h-8 rounded-full bg-white/10 px-1 gap-0.5">
+              <button
+                type="button"
+                title="Zoom out"
+                onClick={() => setImgZoom((z) => Math.max(0.5, +(z - 0.25).toFixed(2)))}
+                className="h-6 w-6 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer"
+              >
+                <Minus size={13} />
+              </button>
+              <button
+                type="button"
+                title="Reset zoom"
+                onClick={() => setImgZoom(1)}
+                className="mono text-[11px] px-1.5 text-white/85 hover:text-white cursor-pointer"
+              >
+                {Math.round(imgZoom * 100)}%
+              </button>
+              <button
+                type="button"
+                title="Zoom in"
+                onClick={() => setImgZoom((z) => Math.min(3, +(z + 0.25).toFixed(2)))}
+                className="h-6 w-6 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer"
+              >
+                <Plus size={13} />
+              </button>
+            </div>
+          )}
+          {onNativeShare && (
+            <button
+              type="button"
+              title="Send File (AirDrop / WhatsApp / Apps)"
+              onClick={() => onNativeShare(file)}
+              className="h-8 px-3 rounded-full text-xs font-medium bg-[#0a84ff] text-white inline-flex items-center gap-1.5 hover:brightness-110 cursor-pointer"
+            >
+              <Share size={13} />
+              <span className="hidden sm:inline">Send File</span>
+            </button>
+          )}
           {isArchive && onExtract && (
             <button
               type="button"
@@ -233,6 +279,12 @@ export function MediaPreviewModal({
           <img
             src={streamUrl}
             alt={file.name}
+            onDoubleClick={() => setImgZoom((z) => (z === 1 ? 2 : 1))}
+            style={{
+              transform: `scale(${imgZoom})`,
+              transition: 'transform 160ms ease-out',
+              cursor: imgZoom > 1 ? 'zoom-out' : 'zoom-in',
+            }}
             className="max-h-[82dvh] max-w-full rounded-lg shadow-2xl object-contain select-none"
           />
         ) : file.fileType === 'video' ? (

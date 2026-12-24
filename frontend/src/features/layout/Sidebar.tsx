@@ -173,7 +173,7 @@ export function Sidebar({
                   className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-left hover:opacity-90 transition-colors cursor-pointer"
                 >
                   <span className="flex items-center gap-2.5">
-                    <Icon size={16} className="shrink-0" />
+                    <Icon size={15} className="shrink-0" style={{ color: 'var(--primary)' }} />
                     <span>{label}</span>
                   </span>
                   <span className="inline-flex items-center gap-1.5">

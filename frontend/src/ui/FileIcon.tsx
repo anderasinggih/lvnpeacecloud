@@ -40,13 +40,13 @@ export function MacFolderIcon({
     >
       <defs>
         <linearGradient id={backGrad} x1="40" y1="2" x2="40" y2="30" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#52B2FA" />
-          <stop offset="100%" stopColor="#2B8AE3" />
+          <stop offset="0%" stopColor="#38A4FF" />
+          <stop offset="100%" stopColor="#0A84FF" />
         </linearGradient>
         <linearGradient id={frontGrad} x1="40" y1="14" x2="40" y2="64" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#7AD0FF" />
-          <stop offset="55%" stopColor="#4BB0F9" />
-          <stop offset="100%" stopColor="#2B90EB" />
+          <stop offset="0%" stopColor="#5AC8FA" />
+          <stop offset="48%" stopColor="#1B95FF" />
+          <stop offset="100%" stopColor="#007AFF" />
         </linearGradient>
       </defs>
 

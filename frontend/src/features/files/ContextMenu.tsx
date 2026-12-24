@@ -15,6 +15,7 @@ import {
   Pencil,
   RefreshCw,
   RotateCcw,
+  Share,
   Star,
   Tag,
   Trash2,
@@ -37,6 +38,7 @@ interface ContextMenuProps {
   onClose: () => void;
   onOpenFolder: (id: string) => void;
   onPreview: (f: FileRecord) => void;
+  onNativeShare: (f: FileRecord) => void;
   onShare: (f: FileRecord) => void;
   onToggleStar: (f: FileRecord) => void;
   onEditTags: (f: FileRecord) => void;
@@ -61,6 +63,7 @@ export function ContextMenu({
   onClose,
   onOpenFolder,
   onPreview,
+  onNativeShare,
   onShare,
   onToggleStar,
   onEditTags,
@@ -188,7 +191,11 @@ export function ContextMenu({
             <>
               <button type="button" className={itemCls} onClick={() => run(() => onPreview(f))}>
                 <Eye size={14} />
-                <span>Preview</span>
+                <span>Quick Look</span>
+              </button>
+              <button type="button" className={itemCls} onClick={() => run(() => onNativeShare(f))}>
+                <Share size={14} />
+                <span>Send File (AirDrop / Apps…)</span>
               </button>
               <a
                 href={api.downloadUrl(accountId, f.id)}
@@ -200,7 +207,7 @@ export function ContextMenu({
               </a>
               <button type="button" className={itemCls} onClick={() => run(() => onShare(f))}>
                 <Link2 size={14} />
-                <span>Share Link</span>
+                <span>Create Share Link</span>
               </button>
             </>
           )}

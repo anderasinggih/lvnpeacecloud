@@ -8,6 +8,7 @@ interface FileBrowserProps {
   accountId: number;
   files: FileRecord[];
   view: ViewMode;
+  gridScale: number;
   loading: boolean;
   selectedIds: Set<string>;
   onSelect: (file: FileRecord, e: React.MouseEvent | null, openSheet: boolean) => void;
@@ -18,10 +19,19 @@ interface FileBrowserProps {
   onContextMenu: (e: React.MouseEvent, file: FileRecord) => void;
 }
 
+const SCALE_PRESETS: Record<number, { folderIcon: number; folderCol: number; mediaCol: number; docCol: number; docPreviewH: string }> = {
+  1: { folderIcon: 44, folderCol: 88, mediaCol: 112, docCol: 136, docPreviewH: 'h-16' },
+  2: { folderIcon: 52, folderCol: 102, mediaCol: 148, docCol: 162, docPreviewH: 'h-20' },
+  3: { folderIcon: 60, folderCol: 116, mediaCol: 186, docCol: 188, docPreviewH: 'h-24' },
+  4: { folderIcon: 72, folderCol: 136, mediaCol: 232, docCol: 220, docPreviewH: 'h-28' },
+  5: { folderIcon: 86, folderCol: 158, mediaCol: 288, docCol: 256, docPreviewH: 'h-32' },
+};
+
 export function FileBrowser({
   accountId,
   files,
   view,
+  gridScale,
   loading,
   selectedIds,
   onSelect,
@@ -186,22 +196,26 @@ export function FileBrowser({
   }
 
   // Grid View: Compact folders + FRAMELESS full-bleed Photos & Videos + Clean Document cards
+  const scale = SCALE_PRESETS[gridScale] || SCALE_PRESETS[3];
   const folders = files.filter((f) => f.isFolder);
   const media = files.filter((f) => !f.isFolder && (f.fileType === 'image' || f.fileType === 'video'));
   const others = files.filter((f) => !f.isFolder && f.fileType !== 'image' && f.fileType !== 'video');
   const multiSection = [folders.length > 0, media.length > 0, others.length > 0].filter(Boolean).length > 1;
 
   return (
-    <div className="space-y-6 select-none">
+    <div className="space-y-5 select-none">
       {folders.length > 0 && (
-        <section className="space-y-2.5">
+        <section className="space-y-2">
           {multiSection && (
-            <div className="text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
+            <div className="text-[11px] font-medium" style={{ color: 'var(--ink-3)' }}>
               Folders
             </div>
           )}
-          {/* macOS Finder Icon View for Folders */}
-          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3">
+          {/* macOS Finder Icon View for Folders (scales smoothly with Finder Zoom Slider) */}
+          <div
+            className="grid gap-1.5 sm:gap-2.5"
+            style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.folderCol}px, 30vw), 1fr))` }}
+          >
             {folders.map((f) => {
               const selected = selectedIds.has(f.id);
               return (
@@ -211,16 +225,16 @@ export function FileBrowser({
                   onDoubleClick={() => handleDoubleClick(f)}
                   onContextMenu={(e) => onContextMenu(e, f)}
                   onMouseEnter={() => onHoverFolder?.(f.id)}
-                  className="group relative flex flex-col items-center gap-1.5 p-2.5 rounded-2xl cursor-pointer transition-colors hover:bg-[var(--surface)]"
+                  className="group relative flex flex-col items-center gap-1 p-2 rounded-xl cursor-pointer transition-colors hover:bg-[var(--hover)]"
                 >
                   {/* Subtle icon selection backdrop (Finder style) */}
                   <div
-                    className="p-2 rounded-xl transition-transform duration-150 group-active:scale-95"
+                    className="p-1.5 rounded-xl transition-transform duration-150 group-active:scale-95"
                     style={{
                       background: selected ? 'var(--selected)' : 'transparent',
                     }}
                   >
-                    <MacFolderIcon size={60} locked={f.protected} />
+                    <MacFolderIcon size={scale.folderIcon} locked={f.protected} />
                   </div>
 
                   {/* macOS Finder centered blue pill label when selected */}
@@ -231,7 +245,7 @@ export function FileBrowser({
                         ? { background: 'var(--primary)', color: 'var(--primary-ink)' }
                         : { color: 'var(--ink)' }
                     }
-                    className="text-xs font-medium text-center leading-snug px-2 py-0.5 rounded-md max-w-full line-clamp-2 break-words"
+                    className="text-[12px] font-medium text-center leading-tight px-1.5 py-0.5 rounded-md max-w-full line-clamp-2 break-words"
                   >
                     {f.name}
                   </span>
@@ -244,7 +258,7 @@ export function FileBrowser({
                       e.stopPropagation();
                       onSelect(f, null, true);
                     }}
-                    className="absolute top-1.5 right-1.5 p-1 rounded-full lg:hidden cursor-pointer opacity-70 hover:opacity-100"
+                    className="absolute top-1 right-1 p-1 rounded-full lg:hidden cursor-pointer opacity-70 hover:opacity-100"
                     style={{ color: 'var(--ink-3)' }}
                   >
                     <MoreVertical size={13} />
@@ -258,13 +272,16 @@ export function FileBrowser({
 
       {/* FRAMELESS Photo & Video Grid */}
       {media.length > 0 && (
-        <section className="space-y-2.5">
+        <section className="space-y-2">
           {multiSection && (
-            <div className="text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
+            <div className="text-[11px] font-medium" style={{ color: 'var(--ink-3)' }}>
               Photos &amp; Videos
             </div>
           )}
-          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2 sm:gap-2.5">
+          <div
+            className="grid gap-2"
+            style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.mediaCol}px, 45vw), 1fr))` }}
+          >
             {media.map((f) => {
               const hasThumb = Boolean(f.thumbnailLink) || f.fileType === 'image';
               const src = f.thumbnailLink ? api.thumbnailUrl(accountId, f.id) : api.streamUrl(accountId, f.id);
@@ -324,15 +341,18 @@ export function FileBrowser({
         </section>
       )}
 
-      {/* Documents, PDFs, Code, Archives */}
+      {/* Documents, PDFs, Audio, Code, Archives */}
       {others.length > 0 && (
-        <section className="space-y-2.5">
+        <section className="space-y-2">
           {multiSection && (
-            <div className="text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
+            <div className="text-[11px] font-medium" style={{ color: 'var(--ink-3)' }}>
               Files
             </div>
           )}
-          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
+          <div
+            className="grid gap-2.5"
+            style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.docCol}px, 45vw), 1fr))` }}
+          >
             {others.map((f) => (
               <div
                 key={f.id}
@@ -347,7 +367,7 @@ export function FileBrowser({
               >
                 <div
                   style={{ background: 'var(--bg)' }}
-                  className="h-24 b-b flex flex-col items-center justify-center gap-1.5 relative"
+                  className={`${scale.docPreviewH} b-b flex flex-col items-center justify-center gap-1 relative`}
                 >
                   <FileIcon fileType={f.fileType} size={28} />
                   <span className="mono text-[10px] font-medium" style={{ color: 'var(--ink-3)' }}>

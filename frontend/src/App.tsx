@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, Cloud, FolderInput, Lock, RefreshCw, RotateCcw, Star, Trash2, X } from 'lucide-react';
+import { Archive, Cloud, FolderInput, Lock, RefreshCw, RotateCcw, Share, Star, Trash2, X } from 'lucide-react';
 import { ApiError, api } from './lib/api';
+import { shareNativeFiles } from './lib/nativeShare';
 import { buildRouteUrl, parseRoute, type AppRoute } from './lib/route';
 import type { Breadcrumb, FileRecord, FileTypeFilter, Section, ThemeMode, ViewMode } from './lib/types';
 import { SetupScreen, UnlockScreen } from './features/auth/AuthScreens';
@@ -52,6 +53,10 @@ function AuthenticatedApp() {
   // Preferences persisted in localStorage
   const [theme, setTheme] = useState<ThemeMode>(() => (localStorage.getItem('lvn-theme') as ThemeMode) || 'system');
   const [view, setView] = useState<ViewMode>(() => (localStorage.getItem('lvn-view') as ViewMode) || 'grid');
+  const [gridScale, setGridScale] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('lvn-gridScale'));
+    return saved >= 1 && saved <= 5 ? saved : 3;
+  });
   const [sortBy, setSortBy] = useState(() => localStorage.getItem('lvn-sortBy') || 'name');
   const [sortDir, setSortDir] = useState(() => localStorage.getItem('lvn-sortDir') || 'asc');
 
@@ -455,6 +460,17 @@ function AuthenticatedApp() {
     [accId, section, folderId, refreshData, showToast]
   );
 
+  const handleNativeShare = useCallback(
+    async (targets: FileRecord[]) => {
+      if (!accId) return;
+      const res = await shareNativeFiles(accId, targets, (msg) => showToast(msg));
+      if (!res.cancelled && res.message) {
+        showToast(res.message);
+      }
+    },
+    [accId, showToast]
+  );
+
   const handleToggleStar = useCallback(
     async (f: FileRecord) => {
       if (!accId) return;
@@ -604,7 +620,7 @@ function AuthenticatedApp() {
     };
   }, [authenticated, accId, handleUploadFiles]);
 
-  // Keyboard shortcuts: Cmd+A (Select All), Esc (Clear Selection), Backspace (Up Folder)
+  // Keyboard shortcuts: Cmd+A (Select All), Space (macOS Finder Quick Look), Cmd+1/2 (View), Esc, Backspace
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = document.activeElement?.tagName;
@@ -619,6 +635,27 @@ function AuthenticatedApp() {
         return;
       }
 
+      if ((e.metaKey || e.ctrlKey) && !isTyping && (e.key === '1' || e.key === '2')) {
+        e.preventDefault();
+        const next: ViewMode = e.key === '1' ? 'list' : 'grid';
+        setView(next);
+        localStorage.setItem('lvn-view', next);
+        return;
+      }
+
+      if (e.code === 'Space' && !isTyping && section !== 'shares') {
+        if (previewFile) {
+          e.preventDefault();
+          setPreviewFile(null);
+          return;
+        }
+        if (selectedFile && !selectedFile.isFolder) {
+          e.preventDefault();
+          setPreviewFile(selectedFile);
+          return;
+        }
+      }
+
       if (e.key === 'Escape' && !isTyping && !previewFile && selectedIds.size > 0) {
         clearSelection();
         return;
@@ -630,7 +667,7 @@ function AuthenticatedApp() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [crumbs, openFolder, previewFile, files, section, selectedIds.size, clearSelection]);
+  }, [crumbs, openFolder, previewFile, selectedFile, files, section, selectedIds.size, clearSelection]);
 
   // Lightbox next/prev stepping
   const handleStepPreview = useCallback(
@@ -958,6 +995,7 @@ function AuthenticatedApp() {
                       accountId={accId}
                       files={files}
                       view={view}
+                      gridScale={gridScale}
                       loading={filesQuery.isLoading}
                       selectedIds={selectedIds}
                       onSelect={handleSelectFile}
@@ -980,11 +1018,19 @@ function AuthenticatedApp() {
               )}
             </main>
 
-            {/* macOS Finder Bottom Path Bar (single source of truth for file & folder path) */}
+            {/* macOS Finder Bottom Path + Status + Zoom Bar */}
             {activeAccount && (
               <FinderPathBar
                 items={finderPathItems}
+                totalCount={files.length}
+                selectedCount={selectedIds.size}
+                view={view}
+                gridScale={gridScale}
                 vaultUnlocked={vaultUnlocked}
+                onGridScaleChange={(scale) => {
+                  setGridScale(scale);
+                  localStorage.setItem('lvn-gridScale', String(scale));
+                }}
                 onNavigateFolder={openFolder}
                 onLockVault={() => void handleLockVault()}
               />
@@ -1002,6 +1048,7 @@ function AuthenticatedApp() {
                   file={selectedFile}
                   onOpenFolder={openFolder}
                   onPreview={(f) => setPreviewFile(f)}
+                  onNativeShare={(f) => void handleNativeShare([f])}
                   onShare={(f) => setShareFile(f)}
                   onEditTags={(f) => setTagFile(f)}
                   onCompress={(f) => setCompressFiles([f])}
@@ -1046,6 +1093,10 @@ function AuthenticatedApp() {
               onPreview={(f) => {
                 setMobileSheetOpen(false);
                 setPreviewFile(f);
+              }}
+              onNativeShare={(f) => {
+                setMobileSheetOpen(false);
+                void handleNativeShare([f]);
               }}
               onShare={(f) => {
                 setMobileSheetOpen(false);
@@ -1093,6 +1144,10 @@ function AuthenticatedApp() {
             onClose={() => setContextMenu(null)}
             onOpenFolder={openFolder}
             onPreview={(f) => setPreviewFile(f)}
+            onNativeShare={(f) => {
+              const targets = selectedIds.has(f.id) && selectedFiles.length > 1 ? selectedFiles : [f];
+              void handleNativeShare(targets);
+            }}
             onShare={(f) => setShareFile(f)}
             onToggleStar={handleToggleStar}
             onEditTags={(f) => setTagFile(f)}
@@ -1125,6 +1180,7 @@ function AuthenticatedApp() {
             file={previewFile}
             onClose={() => setPreviewFile(null)}
             onStep={handleStepPreview}
+            onNativeShare={(f) => void handleNativeShare([f])}
             onExtract={(f) => {
               setPreviewFile(null);
               void handleExtractArchive(f);
@@ -1292,6 +1348,16 @@ function AuthenticatedApp() {
                   <Star size={13} />
                   <span>Star</span>
                 </button>
+                {selectedFiles.some((f) => !f.isFolder) && (
+                  <button
+                    type="button"
+                    onClick={() => void handleNativeShare(selectedFiles)}
+                    className="px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer"
+                  >
+                    <Share size={13} />
+                    <span>Send</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setCompressFiles(selectedFiles)}
