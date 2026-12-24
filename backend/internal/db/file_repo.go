@@ -518,6 +518,82 @@ func (d *DB) ClearAccountFiles(ctx context.Context, accountID int64) error {
 	return err
 }
 
+// PruneNonMyDriveFiles removes indexed files whose ancestor chain does not reach the account's My Drive root
+// (e.g. files owned by the user that live inside folders shared by someone else).
+func (d *DB) PruneNonMyDriveFiles(ctx context.Context, accountID int64, rootID string) (int, error) {
+	if rootID == "" {
+		var count int
+		err := d.sql.QueryRowContext(ctx, `SELECT COUNT(*) FROM files WHERE account_id = ?`, accountID).Scan(&count)
+		return count, err
+	}
+
+	rows, err := d.sql.QueryContext(ctx, `
+		WITH RECURSIVE my_tree AS (
+			SELECT id, 0 AS depth
+			FROM files
+			WHERE account_id = ? AND parent_id = ?
+			UNION ALL
+			SELECT c.id, t.depth + 1
+			FROM files c
+			INNER JOIN my_tree t ON c.parent_id = t.id
+			WHERE c.account_id = ? AND t.depth < 32
+		)
+		SELECT f.id
+		FROM files f
+		LEFT JOIN (SELECT DISTINCT id FROM my_tree) k ON k.id = f.id
+		WHERE f.account_id = ? AND k.id IS NULL
+	`, accountID, rootID, accountID, accountID)
+	if err != nil {
+		return 0, err
+	}
+	var orphans []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		orphans = append(orphans, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+
+	if len(orphans) > 0 {
+		const chunkSize = 500
+		tx, err := d.sql.BeginTx(ctx, nil)
+		if err != nil {
+			return 0, err
+		}
+		defer func() { _ = tx.Rollback() }()
+
+		for start := 0; start < len(orphans); start += chunkSize {
+			end := start + chunkSize
+			if end > len(orphans) {
+				end = len(orphans)
+			}
+			chunk := orphans[start:end]
+			placeholders := strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")
+			args := make([]any, 0, len(chunk)+1)
+			args = append(args, accountID)
+			for _, id := range chunk {
+				args = append(args, id)
+			}
+			if _, err := tx.ExecContext(ctx, fmt.Sprintf(`DELETE FROM files WHERE account_id = ? AND id IN (%s)`, placeholders), args...); err != nil {
+				return 0, err
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			return 0, err
+		}
+	}
+
+	var remaining int
+	err = d.sql.QueryRowContext(ctx, `SELECT COUNT(*) FROM files WHERE account_id = ?`, accountID).Scan(&remaining)
+	return remaining, err
+}
+
 func scanFile(s scanner) (model.FileRecord, error) {
 	var (
 		f         model.FileRecord

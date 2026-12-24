@@ -97,6 +97,11 @@ func (p *Provider) FullSync(ctx context.Context, accountID int64) error {
 		pageToken = res.NextPageToken
 	}
 
+	// Remove items created/uploaded inside folders shared by other people (not reachable from My Drive root)
+	if prunedCount, err := p.db.PruneNonMyDriveFiles(ctx, accountID, rootFile.Id); err == nil {
+		total = prunedCount
+	}
+
 	if err := p.db.CompleteAccountFullSync(ctx, accountID, rootFile.Id, tokResp.StartPageToken, total, used, limit); err != nil {
 		return err
 	}
@@ -164,6 +169,10 @@ func (p *Provider) DeltaSync(ctx context.Context, accountID int64) error {
 		}
 		if len(upserts) > 0 {
 			if err := p.db.UpsertFilesBatch(ctx, upserts); err != nil {
+				_ = p.db.SetAccountSyncError(ctx, accountID, err.Error())
+				return err
+			}
+			if _, err := p.db.PruneNonMyDriveFiles(ctx, accountID, acc.RootFolderID); err != nil {
 				_ = p.db.SetAccountSyncError(ctx, accountID, err.Error())
 				return err
 			}
