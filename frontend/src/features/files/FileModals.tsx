@@ -497,13 +497,13 @@ export function ConfirmDeleteModal({
 
         {err && <div className="text-xs px-3 py-2 rounded-lg bg-red-500/10 text-red-500">{err}</div>}
 
-        <div className="flex justify-end gap-2 text-xs pt-1">
+        <div className="grid grid-cols-2 gap-2 text-xs pt-0.5">
           <button
             type="button"
             disabled={busy}
             onClick={onClose}
             style={{ background: 'var(--surface)', color: 'var(--ink)' }}
-            className="px-3.5 py-2 rounded-lg disabled:opacity-50 cursor-pointer"
+            className="h-9 rounded-xl font-medium disabled:opacity-50 cursor-pointer hover:opacity-85"
           >
             Cancel
           </button>
@@ -522,7 +522,7 @@ export function ConfirmDeleteModal({
               }
             }}
             style={{ background: 'var(--error)', color: '#ffffff' }}
-            className="px-4 py-2 rounded-lg font-medium whitespace-nowrap disabled:opacity-60 cursor-pointer hover:brightness-95"
+            className="h-9 rounded-xl font-medium whitespace-nowrap disabled:opacity-60 cursor-pointer hover:brightness-95"
           >
             {busy ? `Deleting (${progress.done}/${progress.total})...` : 'Delete'}
           </button>
