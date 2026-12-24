@@ -1,4 +1,4 @@
-import { Info, Lock, LockOpen, Share } from 'lucide-react';
+import { Archive, FolderInput, Info, Layers, Lock, LockOpen, RotateCcw, Share, Trash2 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { formatBytes, formatDate, getExt, isExtractableArchive } from '../../lib/format';
 import type { FileRecord } from '../../lib/types';
@@ -7,6 +7,7 @@ import { FileIcon } from '../../ui/FileIcon';
 interface FileDetailContentProps {
   accountId: number;
   file: FileRecord | null;
+  selectedFiles?: FileRecord[];
   onOpenFolder: (id: string) => void;
   onPreview: (f: FileRecord) => void;
   onNativeShare: (f: FileRecord) => void;
@@ -20,11 +21,18 @@ interface FileDetailContentProps {
   onTrash: (f: FileRecord) => void;
   onRestore: (f: FileRecord) => void;
   onDeletePermanent: (f: FileRecord) => void;
+  onBulkNativeShare?: (files: FileRecord[]) => void;
+  onBulkCompress?: (files: FileRecord[]) => void;
+  onBulkMove?: (files: FileRecord[]) => void;
+  onBulkTrash?: (files: FileRecord[]) => void;
+  onBulkRestore?: (files: FileRecord[]) => void;
+  onBulkDeletePermanent?: (files: FileRecord[]) => void;
 }
 
 export function FileDetailContent({
   accountId,
   file,
+  selectedFiles = [],
   onOpenFolder,
   onPreview,
   onNativeShare,
@@ -38,7 +46,138 @@ export function FileDetailContent({
   onTrash,
   onRestore,
   onDeletePermanent,
+  onBulkNativeShare,
+  onBulkCompress,
+  onBulkMove,
+  onBulkTrash,
+  onBulkRestore,
+  onBulkDeletePermanent,
 }: FileDetailContentProps) {
+  // macOS Finder Multi-Item Inspector when >1 items are selected (prevents deleting only 1 item!)
+  if (selectedFiles.length > 1) {
+    const count = selectedFiles.length;
+    const totalSize = selectedFiles.reduce((sum, f) => sum + (f.size || 0), 0);
+    const folderCount = selectedFiles.filter((f) => f.isFolder).length;
+    const fileCount = count - folderCount;
+    const isTrashBatch = selectedFiles.every((f) => f.trashed);
+    const canTrashTargets = selectedFiles.filter((f) => f.canTrash);
+    const canDeleteTargets = selectedFiles.filter((f) => f.canDelete);
+    const canMoveTargets = selectedFiles.filter((f) => f.canMove);
+    const shareableFiles = selectedFiles.filter((f) => !f.isFolder);
+
+    return (
+      <div className="flex flex-col justify-between h-full">
+        <div className="space-y-4">
+          <div
+            style={{ background: 'var(--bg)' }}
+            className="h-28 rounded-xl b-all flex flex-col items-center justify-center gap-2"
+          >
+            <div
+              className="w-12 h-12 rounded-2xl flex items-center justify-center"
+              style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
+            >
+              <Layers size={22} />
+            </div>
+            <span className="text-xs font-semibold">{count} items selected</span>
+          </div>
+
+          <div className="space-y-1.5 pt-2 b-t text-xs">
+            <div className="flex justify-between">
+              <span style={{ color: 'var(--ink-3)' }}>Selection</span>
+              <span className="mono">
+                {folderCount > 0 && `${folderCount} folder${folderCount > 1 ? 's' : ''}`}
+                {folderCount > 0 && fileCount > 0 ? ' · ' : ''}
+                {fileCount > 0 && `${fileCount} file${fileCount > 1 ? 's' : ''}`}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span style={{ color: 'var(--ink-3)' }}>Total Size</span>
+              <span className="mono">{formatBytes(totalSize)}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="pt-4 mt-4 b-t space-y-2">
+          {isTrashBatch ? (
+            <>
+              {canTrashTargets.length > 0 && onBulkRestore && (
+                <button
+                  type="button"
+                  onClick={() => onBulkRestore(canTrashTargets)}
+                  style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+                  className="w-full h-11 sm:h-9 px-3 rounded-xl text-[13px] sm:text-xs font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw size={13} />
+                  <span>Restore {canTrashTargets.length} Items</span>
+                </button>
+              )}
+              {canDeleteTargets.length > 0 && onBulkDeletePermanent && (
+                <button
+                  type="button"
+                  onClick={() => onBulkDeletePermanent(canDeleteTargets)}
+                  style={{ color: 'var(--error)', background: 'var(--card)' }}
+                  className="w-full h-11 sm:h-9 px-3 rounded-xl b-all text-[13px] sm:text-xs font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 hover:bg-red-500/10 cursor-pointer"
+                >
+                  <Trash2 size={13} />
+                  <span>Delete {canDeleteTargets.length} Permanently</span>
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              {shareableFiles.length > 0 && onBulkNativeShare && (
+                <button
+                  type="button"
+                  onClick={() => onBulkNativeShare(shareableFiles)}
+                  style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+                  className="w-full h-11 sm:h-9 px-3 rounded-xl text-[13px] sm:text-xs font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Share size={13} />
+                  <span>Send {shareableFiles.length} Files</span>
+                </button>
+              )}
+              {onBulkCompress && (
+                <button
+                  type="button"
+                  onClick={() => onBulkCompress(selectedFiles)}
+                  style={{ background: 'var(--card)', color: 'var(--ink)' }}
+                  className="w-full h-11 sm:h-9 px-3 rounded-xl b-all text-[13px] sm:text-xs font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Archive size={13} />
+                  <span>Compress {count} Items (.zip)</span>
+                </button>
+              )}
+              <div className="flex gap-2 sm:gap-1.5">
+                {canMoveTargets.length > 0 && onBulkMove && (
+                  <button
+                    type="button"
+                    onClick={() => onBulkMove(canMoveTargets)}
+                    style={{ background: 'var(--card)', color: 'var(--ink-2)' }}
+                    className="flex-1 h-10 sm:h-8 rounded-xl sm:rounded-lg b-all text-xs whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <FolderInput size={13} />
+                    <span>Move</span>
+                  </button>
+                )}
+                {canTrashTargets.length > 0 && onBulkTrash && (
+                  <button
+                    type="button"
+                    onClick={() => onBulkTrash(canTrashTargets)}
+                    style={{ background: 'var(--card)', color: 'var(--error)' }}
+                    className="flex-1 h-10 sm:h-8 rounded-xl sm:rounded-lg b-all text-xs whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 size={13} />
+                    <span>Trash ({canTrashTargets.length})</span>
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   if (!file) {
     return (
       <div

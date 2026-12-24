@@ -35,6 +35,7 @@ interface ContextMenuProps {
   menu: ContextMenuState | null;
   accountId: number;
   view: ViewMode;
+  selectedCount: number;
   onClose: () => void;
   onOpenFolder: (id: string) => void;
   onPreview: (f: FileRecord) => void;
@@ -60,6 +61,7 @@ export function ContextMenu({
   menu,
   accountId,
   view,
+  selectedCount,
   onClose,
   onOpenFolder,
   onPreview,
@@ -121,6 +123,7 @@ export function ContextMenu({
   };
 
   const f = menu.file;
+  const isBulk = Boolean(f) && selectedCount > 1;
 
   return (
     <div
@@ -154,7 +157,7 @@ export function ContextMenu({
           {f.canTrash && (
             <button type="button" className={itemCls} onClick={() => run(() => onRestore(f))}>
               <RotateCcw size={14} />
-              <span>Restore</span>
+              <span>{isBulk ? `Restore ${selectedCount} items` : 'Restore'}</span>
             </button>
           )}
           {f.canDelete && (
@@ -165,7 +168,7 @@ export function ContextMenu({
               onClick={() => run(() => onDeletePermanent(f))}
             >
               <Trash2 size={14} />
-              <span>Delete Permanently</span>
+              <span>{isBulk ? `Delete ${selectedCount} items permanently` : 'Delete Permanently'}</span>
             </button>
           )}
           {!f.canTrash && !f.canDelete && (
@@ -222,7 +225,7 @@ export function ContextMenu({
           </button>
           <button type="button" className={itemCls} onClick={() => run(() => onCompress(f))}>
             <Archive size={14} />
-            <span>Compress to .zip</span>
+            <span>{isBulk ? `Compress ${selectedCount} items to .zip` : 'Compress to .zip'}</span>
           </button>
           {!f.isFolder && isExtractableArchive(f.name) && (
             <button type="button" className={itemCls} onClick={() => run(() => onExtract(f))}>
@@ -253,7 +256,7 @@ export function ContextMenu({
               onClick={() => run(() => onTrash(f))}
             >
               <Trash2 size={14} />
-              <span>Move to Trash</span>
+              <span>{isBulk ? `Move ${selectedCount} items to Trash` : 'Move to Trash'}</span>
             </button>
           )}
         </>

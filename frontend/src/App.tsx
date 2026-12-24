@@ -321,7 +321,7 @@ function AuthenticatedApp() {
 
   // Single authoritative macOS Finder bottom Path Bar trail (zero duplicate paths!)
   const finderPathItems = useMemo<Breadcrumb[]>(() => {
-    if (selectedFile) {
+    if (selectedFile && selectedFiles.length === 1) {
       if (selectedPathQuery.data?.breadcrumbs?.length) {
         return selectedPathQuery.data.breadcrumbs;
       }
@@ -341,7 +341,7 @@ function AuthenticatedApp() {
           ? 'Shared Links'
           : section.charAt(0).toUpperCase() + section.slice(1);
     return [{ id: section, name: label, isFolder: false, fileType: 'other' }];
-  }, [selectedFile, selectedPathQuery.data, section, activeTagId, trimmedSearch, crumbs, tags]);
+  }, [selectedFile, selectedFiles.length, selectedPathQuery.data, section, activeTagId, trimmedSearch, crumbs, tags]);
 
   const handleSelectFile = useCallback(
     (f: FileRecord, e: React.MouseEvent | null, openSheet: boolean) => {
@@ -1197,6 +1197,7 @@ function AuthenticatedApp() {
                 <FileDetailContent
                   accountId={accId}
                   file={selectedFile}
+                  selectedFiles={selectedFiles}
                   onOpenFolder={openFolder}
                   onPreview={(f) => setPreviewFile(f)}
                   onNativeShare={(f) => void handleNativeShare([f])}
@@ -1210,6 +1211,24 @@ function AuthenticatedApp() {
                   onTrash={handleTrashFile}
                   onRestore={handleRestoreFile}
                   onDeletePermanent={handleDeletePermanentFile}
+                  onBulkNativeShare={(targets) => void handleNativeShare(targets)}
+                  onBulkCompress={(targets) => setCompressFiles(targets)}
+                  onBulkMove={(targets) => setMoveFiles(targets)}
+                  onBulkTrash={(targets) =>
+                    void runBatchAction(
+                      targets,
+                      (f) => api.updateFile(accId, f.id, { trashed: true }),
+                      `Moved ${targets.length} items to Trash`
+                    )
+                  }
+                  onBulkRestore={(targets) =>
+                    void runBatchAction(
+                      targets,
+                      (f) => api.updateFile(accId, f.id, { trashed: false }),
+                      `Restored ${targets.length} items`
+                    )
+                  }
+                  onBulkDeletePermanent={(targets) => setDeleteConfirmFiles(targets)}
                 />
             </aside>
           )}
@@ -1292,6 +1311,7 @@ function AuthenticatedApp() {
             menu={contextMenu}
             accountId={accId}
             view={view}
+            selectedCount={contextMenu?.file && selectedIds.has(contextMenu.file.id) ? selectedFiles.length : 1}
             onClose={() => setContextMenu(null)}
             onOpenFolder={openFolder}
             onPreview={(f) => setPreviewFile(f)}
