@@ -385,17 +385,39 @@ export const api = {
     }
 
     // 2. Initialize a new direct-to-Drive resumable session (server forwards Origin for CORS)
+    // Includes gentle exponential backoff with jitter for bursts at 6x parallel concurrency
     if (!uploadId || !uploadUrl) {
-      const init = await request<{ uploadId: string; uploadUrl: string }>('/api/uploads/init', {
-        method: 'POST',
-        headers: withAccount(accountId),
-        body: JSON.stringify({
-          name: fileName,
-          mimeType: resolvedMime,
-          size: total,
-          parentId,
-        }),
-      });
+      let init: { uploadId: string; uploadUrl: string } | null = null;
+      let initErr: unknown = null;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        if (signal?.aborted) throw new Error('Upload cancelled');
+        try {
+          init = await request<{ uploadId: string; uploadUrl: string }>('/api/uploads/init', {
+            method: 'POST',
+            headers: withAccount(accountId),
+            body: JSON.stringify({
+              name: fileName,
+              mimeType: resolvedMime,
+              size: total,
+              parentId,
+            }),
+          });
+          initErr = null;
+          break;
+        } catch (err) {
+          initErr = err;
+          const retryable =
+            !(err instanceof ApiError) ||
+            err.status === 429 ||
+            err.status === 502 ||
+            err.status === 503 ||
+            err.status === 504;
+          if (!retryable || attempt === 3) break;
+          const delayMs = 700 * 2 ** attempt + Math.round(Math.random() * 400);
+          await new Promise((r) => setTimeout(r, delayMs));
+        }
+      }
+      if (!init) throw initErr || new Error('Failed to start upload');
       uploadId = init.uploadId;
       uploadUrl = init.uploadUrl;
       offset = 0;
@@ -456,7 +478,7 @@ export const api = {
           if (signal?.aborted) throw new Error('Upload cancelled');
           lastErr = err;
           if (attempt < 2) {
-            await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+            await new Promise((r) => setTimeout(r, 1000 * (attempt + 1) + Math.round(Math.random() * 400)));
             // Re-probe Drive via backend in case chunk landed before connection dropped
             try {
               const st = await api.queryUploadStatus(uploadId);

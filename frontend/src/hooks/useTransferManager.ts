@@ -58,7 +58,9 @@ interface PendingUploadEntry {
 }
 
 const MAX_STREAM_DOWNLOAD_BYTES = 250 * 1024 * 1024; // 250 MiB in-memory blob cap
-const UPLOAD_CONCURRENCY = 3; // 3 parallel direct-to-Drive uploads for ~3x faster multi-file/folder batches
+const MAX_UPLOAD_CONCURRENCY = 6; // Up to 6 parallel direct-to-Drive uploads for photos/docs
+const MAX_HEAVY_CONCURRENCY = 3; // Cap large files (>= 25 MiB) to 3 concurrent slots for stable bandwidth & RAM
+const HEAVY_FILE_BYTES = 25 * 1024 * 1024;
 
 function triggerBrowserSave(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -124,6 +126,7 @@ export function useTransferManager({
   const uploadQueueRef = useRef<PendingUploadEntry[]>([]);
   const conflictQueueRef = useRef<PendingUploadConflict[]>([]);
   const activeWorkersRef = useRef(0);
+  const heavyWorkersRef = useRef(0);
   const folderCacheRef = useRef<Map<string, Promise<string>>>(new Map());
   const batchStatsRef = useRef({ uploaded: 0, failed: 0, lastName: '' });
   const refreshTimerRef = useRef<number | undefined>(undefined);
@@ -311,16 +314,23 @@ export function useTransferManager({
     [scheduleRefresh, patchTransfer]
   );
 
-  // Process the waiting upload queue with up to 3 concurrent direct-to-Drive workers
+  // Process waiting queue with adaptive concurrency: up to 6x for normal files, max 3x for large files (>= 25 MiB)
   const drainUploadQueue = useCallback(() => {
     const worker = async () => {
       try {
         while (uploadQueueRef.current.length > 0) {
-          const next = uploadQueueRef.current.shift()!;
+          let pickIdx = 0;
+          if (heavyWorkersRef.current >= MAX_HEAVY_CONCURRENCY) {
+            pickIdx = uploadQueueRef.current.findIndex((e) => e.item.file.size < HEAVY_FILE_BYTES);
+            if (pickIdx === -1) break;
+          }
+          const [next] = uploadQueueRef.current.splice(pickIdx, 1);
           if (cancelledIdsRef.current.has(next.id)) {
             setTransfers((prev) => prev.filter((t) => t.id !== next.id));
             continue;
           }
+          const isHeavy = next.item.file.size >= HEAVY_FILE_BYTES;
+          if (isHeavy) heavyWorkersRef.current++;
           try {
             // Keep reference in memory so 1-click Retry works even for huge files (>300 MiB)
             failedUploadsRef.current.set(next.id, next);
@@ -380,6 +390,8 @@ export function useTransferManager({
               },
               next.accountId
             );
+          } finally {
+            if (isHeavy) heavyWorkersRef.current--;
           }
         }
       } finally {
@@ -404,7 +416,7 @@ export function useTransferManager({
       }
     };
 
-    while (activeWorkersRef.current < UPLOAD_CONCURRENCY && uploadQueueRef.current.length > 0) {
+    while (activeWorkersRef.current < MAX_UPLOAD_CONCURRENCY && uploadQueueRef.current.length > 0) {
       activeWorkersRef.current++;
       void worker();
     }
