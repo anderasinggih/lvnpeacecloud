@@ -1,7 +1,8 @@
-const CACHE = 'lvn-drive-shell-v2';
+const CACHE = 'lvn-drive-shell-v3';
 const SHELL = ['/', '/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', (e) => {
+  self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));
 });
 

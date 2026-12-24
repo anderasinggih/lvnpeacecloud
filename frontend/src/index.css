@@ -47,7 +47,8 @@ html.dark {
 
 html, body {
   width: 100%;
-  min-height: 100%;
+  min-height: 100vh;
+  min-height: 100lvh;
   margin: 0;
   padding: 0;
   overflow-x: hidden;
@@ -63,7 +64,8 @@ html, body {
 
 #root {
   width: 100%;
-  min-height: 100svh;
+  min-height: 100vh;
+  min-height: 100lvh;
   touch-action: pan-x pan-y;
   user-select: none;
   -webkit-user-select: none;
@@ -130,16 +132,16 @@ html.dark .ios-glass {
   .floating-top-wrap { padding-top: calc(env(safe-area-inset-top, 0px) + 12px); }
   .pt-safe-sidebar   { padding-top: calc(env(safe-area-inset-top, 0px) + 1rem); }
   .pt-safe-lightbox  { padding-top: calc(env(safe-area-inset-top, 0px) + 0.875rem); }
-  .pb-safe           { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 20px); }
-  .pb-safe-sheet     { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); }
-  .ios-floating-bottom { bottom: max(10px, env(safe-area-inset-bottom, 0px)); }
+  .pb-safe           { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); }
+  .pb-safe-sheet     { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 20px); }
+  .ios-floating-bottom { bottom: max(10px, calc(env(safe-area-inset-bottom, 0px) - 14px)); }
   .toast-top-offset  { top: calc(env(safe-area-inset-top, 0px) + 64px); }
   .canvas-scroll-pad { padding-top: calc(env(safe-area-inset-top, 0px) + 68px); }
 }
 
 @media (max-width: 767px) {
-  .pb-safe-dock   { padding-bottom: calc(max(10px, env(safe-area-inset-bottom, 0px)) + 74px); }
-  .ios-above-dock { bottom: calc(max(10px, env(safe-area-inset-bottom, 0px)) + 64px); }
+  .pb-safe-dock   { padding-bottom: calc(max(10px, calc(env(safe-area-inset-bottom, 0px) - 14px)) + 68px); }
+  .ios-above-dock { bottom: calc(max(10px, calc(env(safe-area-inset-bottom, 0px) - 14px)) + 62px); }
 }
 
 /* macOS Finder Zoom Range Slider */
