@@ -4,6 +4,8 @@ export interface PersistedUpload {
   id: string;
   accountId: number;
   parentId: string;
+  relativeDir?: string;
+  replaceFileId?: string;
   name: string;
   displayName: string;
   mimeType: string;
@@ -38,26 +40,60 @@ function openDB(): Promise<IDBDatabase> {
   });
 }
 
+function sanitizeRecord(rec: PersistedUpload, stripBlob = false): PersistedUpload {
+  if (stripBlob || (rec.file && rec.size > MAX_IDB_BLOB_BYTES)) {
+    return { ...rec, file: undefined };
+  }
+  return rec;
+}
+
 export async function savePendingUpload(rec: PersistedUpload): Promise<void> {
-  try {
+  await savePendingUploadsBatch([rec]);
+}
+
+/**
+ * Persists a waiting upload batch in small IndexedDB transactions (chunks of 8) so
+ * waiting items survive page reloads immediately without all-or-nothing rollback.
+ */
+export async function savePendingUploadsBatch(records: PersistedUpload[]): Promise<void> {
+  if (records.length === 0) return;
+  const CHUNK_SIZE = 8;
+  const writeChunk = async (chunk: PersistedUpload[], stripBlobs: boolean) => {
     const db = await openDB();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const toStore: PersistedUpload =
-        rec.file && rec.size > MAX_IDB_BLOB_BYTES ? { ...rec, file: undefined } : rec;
-      tx.objectStore(STORE_NAME).put(toStore);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-    db.close();
-  } catch {
-    // Graceful degradation if Safari private mode blocks IndexedDB
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const store = tx.objectStore(STORE_NAME);
+        for (const rec of chunk) {
+          store.put(sanitizeRecord(rec, stripBlobs));
+        }
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error || new Error('IndexedDB write failed'));
+        tx.onabort = () => reject(tx.error || new Error('IndexedDB write aborted'));
+      });
+    } finally {
+      db.close();
+    }
+  };
+
+  for (let i = 0; i < records.length; i += CHUNK_SIZE) {
+    const chunk = records.slice(i, i + CHUNK_SIZE);
+    try {
+      await writeChunk(chunk, false);
+    } catch {
+      // Quota exceeded: still persist queue metadata so waiting/paused items survive reload
+      try {
+        await writeChunk(chunk, true);
+      } catch {
+        // Graceful degradation if Safari private mode blocks IndexedDB completely
+      }
+    }
   }
 }
 
 export async function updatePendingUpload(
   id: string,
-  patch: Partial<Pick<PersistedUpload, 'uploadId' | 'offset' | 'parentId' | 'failed'>>
+  patch: Partial<Pick<PersistedUpload, 'uploadId' | 'offset' | 'parentId' | 'relativeDir' | 'replaceFileId' | 'failed'>>
 ): Promise<void> {
   try {
     const db = await openDB();

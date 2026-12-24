@@ -19,6 +19,7 @@ import {
   getPendingUpload,
   listPendingUploads,
   savePendingUpload,
+  savePendingUploadsBatch,
   updatePendingUpload,
   type PersistedUpload,
 } from '../lib/uploadStore';
@@ -123,6 +124,7 @@ export function useTransferManager({
   const resumingRecordRef = useRef<PersistedUpload | null>(null);
   const pausedUploadsRef = useRef<Map<string, PersistedUpload>>(new Map());
   const failedUploadsRef = useRef<Map<string, PendingUploadEntry>>(new Map());
+  const savePromisesRef = useRef<Map<string, Promise<void>>>(new Map());
   const uploadQueueRef = useRef<PendingUploadEntry[]>([]);
   const conflictQueueRef = useRef<PendingUploadConflict[]>([]);
   const activeWorkersRef = useRef(0);
@@ -251,6 +253,7 @@ export function useTransferManager({
 
         controllersRef.current.delete(rec.id);
         // Clean up IndexedDB after any non-blocking initial save finishes (zero race, zero zombie entries)
+        savePromisesRef.current.delete(rec.id);
         void (savePromise || Promise.resolve()).then(() => deletePendingUpload(rec.id));
         pausedUploadsRef.current.delete(rec.id);
         failedUploadsRef.current.delete(rec.id);
@@ -273,6 +276,7 @@ export function useTransferManager({
         controllersRef.current.delete(rec.id);
         if (ac.signal.aborted || cancelledIdsRef.current.has(rec.id)) {
           if (rec.uploadId) await api.cancelUpload(rec.uploadId).catch(() => {});
+          savePromisesRef.current.delete(rec.id);
           await (savePromise || Promise.resolve()).then(() => deletePendingUpload(rec.id));
           failedUploadsRef.current.delete(rec.id);
           setTransfers((prev) => prev.filter((t) => t.id !== rec.id));
@@ -352,6 +356,7 @@ export function useTransferManager({
               id: next.id,
               accountId: next.accountId,
               parentId: targetParent,
+              relativeDir: '',
               name: next.item.file.name,
               displayName: next.displayName,
               mimeType: next.item.file.type || 'application/octet-stream',
@@ -363,8 +368,18 @@ export function useTransferManager({
               failed: false,
               createdAt: Date.now(),
             };
-            // Start IndexedDB snapshot in background (0 ms upload startup latency)
-            const savePromise = savePendingUpload(persisted);
+            // Chain off any batch IndexedDB write already in flight, or save if retried
+            const priorSave = savePromisesRef.current.get(next.id);
+            const savePromise = priorSave
+              ? priorSave.then(() =>
+                  updatePendingUpload(next.id, {
+                    parentId: targetParent,
+                    relativeDir: '',
+                    replaceFileId: undefined,
+                    failed: false,
+                  })
+                )
+              : savePendingUpload(persisted);
             const ok = await runResumableJob(
               persisted,
               next.item.file,
@@ -422,7 +437,7 @@ export function useTransferManager({
     }
   }, [runResumableJob, patchTransfer, scheduleRefresh, onToast]);
 
-  // Silent Auto-Resume after reload (reads IndexedDB queue + Google Drive byte offset)
+  // Silent Auto-Resume after reload: restores BOTH active & waiting uploads straight into the 6x parallel queue
   useEffect(() => {
     if (!authenticated || !accountId || resumedAccountRef.current === accountId) return;
     resumedAccountRef.current = accountId;
@@ -431,36 +446,78 @@ export function useTransferManager({
       const pending = await listPendingUploads(accountId);
       if (pending.length === 0) return;
 
-      let resumedCount = 0;
+      const autoEntries: PendingUploadEntry[] = [];
+      const restoredTransfers: TransferItem[] = [];
+
       for (const rec of pending) {
         if (rec.file) {
-          const ok = await runResumableJob(rec, rec.file, 'resuming');
-          if (ok) resumedCount++;
+          const fileObj =
+            rec.file instanceof File
+              ? rec.file
+              : new File([rec.file], rec.name, {
+                  type: rec.mimeType || 'application/octet-stream',
+                  lastModified: rec.lastModified || rec.createdAt,
+                });
+          const entry: PendingUploadEntry = {
+            id: rec.id,
+            accountId: rec.accountId,
+            baseParent: rec.parentId,
+            item: { file: fileObj, relativeDir: rec.relativeDir || '' },
+            displayName: rec.displayName,
+            replaceFileId: rec.replaceFileId,
+            existingUploadId: rec.uploadId || undefined,
+            existingOffset: rec.offset || 0,
+          };
+          autoEntries.push(entry);
+          savePromisesRef.current.set(rec.id, Promise.resolve());
+          const pct = rec.size > 0 ? Math.round((rec.offset / rec.size) * 100) : 0;
+          restoredTransfers.push({
+            id: rec.id,
+            direction: 'upload',
+            name: rec.displayName,
+            progress: pct,
+            transferredBytes: rec.offset || 0,
+            totalBytes: rec.size,
+            status: 'waiting',
+            uploadId: rec.uploadId || undefined,
+            createdAt: rec.createdAt,
+          });
         } else {
           pausedUploadsRef.current.set(rec.id, rec);
           const pct = rec.size > 0 ? Math.round((rec.offset / rec.size) * 100) : 0;
-          setTransfers((prev) => [
-            {
-              id: rec.id,
-              direction: 'upload',
-              name: rec.displayName,
-              progress: pct,
-              transferredBytes: rec.offset,
-              totalBytes: rec.size,
-              status: 'paused',
-              uploadId: rec.uploadId || undefined,
-              createdAt: rec.createdAt,
-            },
-            ...prev.filter((t) => t.id !== rec.id),
-          ]);
+          restoredTransfers.push({
+            id: rec.id,
+            direction: 'upload',
+            name: rec.displayName,
+            progress: pct,
+            transferredBytes: rec.offset || 0,
+            totalBytes: rec.size,
+            status: 'paused',
+            uploadId: rec.uploadId || undefined,
+            createdAt: rec.createdAt,
+          });
         }
       }
-      if (resumedCount > 0) {
-        playSuccess();
-        onToast(resumedCount === 1 ? 'Resumed upload' : `Resumed ${resumedCount} uploads`);
+
+      if (restoredTransfers.length > 0) {
+        const restoredIds = new Set(restoredTransfers.map((t) => t.id));
+        setTransfers((prev) => [
+          ...restoredTransfers,
+          ...prev.filter((t) => !restoredIds.has(t.id)),
+        ]);
+      }
+
+      if (autoEntries.length > 0) {
+        uploadQueueRef.current.push(...autoEntries);
+        drainUploadQueue();
+        onToast(
+          autoEntries.length === 1
+            ? `Resuming "${autoEntries[0].displayName}"`
+            : `Resuming ${autoEntries.length} queued uploads`
+        );
       }
     })();
-  }, [authenticated, accountId, runResumableJob, onToast]);
+  }, [authenticated, accountId, drainUploadQueue, onToast]);
 
   const enqueueUploadEntries = useCallback(
     (entries: PendingUploadEntry[]) => {
@@ -479,6 +536,29 @@ export function useTransferManager({
         })),
         ...prev,
       ]);
+
+      // Persist EVERY waiting item to IndexedDB immediately so refreshing never drops the waiting list
+      const batchRecords: PersistedUpload[] = entries.map((e, idx) => ({
+        id: e.id,
+        accountId: e.accountId,
+        parentId: e.baseParent,
+        relativeDir: e.item.relativeDir,
+        replaceFileId: e.replaceFileId,
+        name: e.item.file.name,
+        displayName: e.displayName,
+        mimeType: e.item.file.type || 'application/octet-stream',
+        size: e.item.file.size,
+        lastModified: e.item.file.lastModified,
+        uploadId: e.existingUploadId || '',
+        offset: e.existingOffset || 0,
+        file: e.item.file,
+        failed: false,
+        createdAt: now + idx,
+      }));
+      const batchSavePromise = savePendingUploadsBatch(batchRecords);
+      for (const e of entries) {
+        savePromisesRef.current.set(e.id, batchSavePromise);
+      }
 
       uploadQueueRef.current.push(...entries);
       void drainUploadQueue();
@@ -983,7 +1063,9 @@ export function useTransferManager({
     }
     pausedUploadsRef.current.delete(id);
     failedUploadsRef.current.delete(id);
-    await deletePendingUpload(id);
+    const pendingSave = savePromisesRef.current.get(id);
+    savePromisesRef.current.delete(id);
+    await (pendingSave || Promise.resolve()).then(() => deletePendingUpload(id));
     deleteTransferLogEntry(accountIdRef.current, id);
     setTransfers((prev) => prev.filter((t) => t.id !== id));
   }, []);

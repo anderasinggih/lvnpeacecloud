@@ -64,7 +64,7 @@ function TransferRow({
   return (
     <div className="px-4 py-3 space-y-2">
       <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
           <div
             className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
             style={{ background: iconBg, color: iconColor }}
@@ -85,9 +85,21 @@ function TransferRow({
               <ArrowDown size={15} />
             )}
           </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-[13px] font-medium truncate">{item.name}</div>
-            <div className="mono text-[11px] flex flex-wrap items-center gap-1.5" style={{ color: 'var(--ink-3)' }}>
+
+          <div className="min-w-0 flex-1 md:flex md:items-center md:justify-between md:gap-4">
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-medium truncate">{item.name}</div>
+              {item.status === 'error' && (
+                <div className="text-[11px] truncate" style={{ color: 'var(--error)' }}>
+                  {item.error || 'Failed'}
+                </div>
+              )}
+            </div>
+
+            <div
+              className="mono text-[11px] flex flex-wrap items-center gap-1.5 md:justify-end md:shrink-0 mt-0.5 md:mt-0"
+              style={{ color: 'var(--ink-3)' }}
+            >
               <span>{isUp ? 'Upload' : 'Download'}</span>
               <span>·</span>
               {item.status === 'waiting' ? (
@@ -96,11 +108,10 @@ function TransferRow({
                 <span>{item.totalBytes > 0 ? formatBytes(item.totalBytes) : 'Complete'}</span>
               ) : item.status === 'skipped' ? (
                 <span>
-                  Skipped (already exists)
-                  {item.totalBytes > 0 ? ` · ${formatBytes(item.totalBytes)}` : ''}
+                  Skipped{item.totalBytes > 0 ? ` · ${formatBytes(item.totalBytes)}` : ''}
                 </span>
               ) : item.status === 'error' ? (
-                <span style={{ color: 'var(--error)' }}>{item.error || 'Failed'}</span>
+                <span>{item.totalBytes > 0 ? formatBytes(item.totalBytes) : 'Failed'}</span>
               ) : item.totalBytes > 0 ? (
                 <span>
                   {formatBytes(item.transferredBytes)} / {formatBytes(item.totalBytes)}
@@ -128,7 +139,7 @@ function TransferRow({
 
         <div className="flex items-center gap-2 shrink-0">
           {isRunning && (
-            <span className="mono text-xs font-medium" style={{ color: 'var(--ink-2)' }}>
+            <span className="mono text-xs font-medium w-9 text-right" style={{ color: 'var(--ink-2)' }}>
               {item.totalBytes > 0 ? `${item.progress}%` : '…'}
             </span>
           )}
@@ -209,20 +220,26 @@ export function TransfersView({
   const failed = filtered.filter((t) => t.status === 'error');
   const history = filtered.filter((t) => t.status === 'done' || t.status === 'skipped');
 
+  const hasLiveColumn = active.length > 0 || waiting.length > 0 || paused.length > 0;
+  const hasLogColumn = failed.length > 0 || history.length > 0;
+  const splitDesktop = hasLiveColumn && hasLogColumn;
+
   const queueItems = [...active, ...waiting];
   const combinedSpeed = active.reduce((acc, t) => acc + (t.speedBps || 0), 0);
-  const remainingBatchBytes = queueItems.reduce(
-    (acc, t) => acc + Math.max(0, (t.totalBytes || 0) - (t.transferredBytes || 0)),
+  const totalBatchBytes = queueItems.reduce((acc, t) => acc + (t.totalBytes || 0), 0);
+  const transferredBatchBytes = queueItems.reduce(
+    (acc, t) => acc + Math.min(t.transferredBytes || 0, t.totalBytes || t.transferredBytes || 0),
     0
   );
+  const remainingBatchBytes = Math.max(0, totalBatchBytes - transferredBatchBytes);
   const totalEta = active.length > 0 ? formatEta(remainingBatchBytes, combinedSpeed) : '';
 
   const sectionLabel = 'px-1 text-[11px] font-medium uppercase tracking-wider';
 
   return (
-    <div className="w-full max-w-3xl space-y-5 pb-6">
-      {/* Top Filter Chips + Clear All Logs */}
-      <div className="flex items-center justify-between gap-2 flex-wrap">
+    <div className="w-full space-y-5 pb-6">
+      {/* Top Filter Chips + Batch Summary + Clear Logs (Full Desktop Width) */}
+      <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-1.5 flex-wrap">
           {(
             [
@@ -255,23 +272,47 @@ export function TransfersView({
           })}
         </div>
 
-        {hasAnyLogs && (
-          <button
-            type="button"
-            onClick={() => onClearLogs(filter === 'failed' ? 'failed' : 'all')}
-            style={{ color: 'var(--ink-2)', background: 'var(--card)', borderColor: 'var(--border)' }}
-            className="px-3 py-1 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 hover:opacity-80 cursor-pointer"
-          >
-            <Trash2 size={11} />
-            <span>{filter === 'failed' ? 'Clear Failed Logs' : 'Clear Logs'}</span>
-          </button>
-        )}
+        <div className="flex items-center gap-3">
+          {active.length > 0 && (combinedSpeed > 0 || totalEta) && (
+            <div className="hidden sm:flex items-center gap-1.5 mono text-xs" style={{ color: 'var(--ink-2)' }}>
+              {totalBatchBytes > 0 && (
+                <span>
+                  {formatBytes(transferredBatchBytes)} / {formatBytes(totalBatchBytes)}
+                </span>
+              )}
+              {combinedSpeed > 0 && (
+                <>
+                  <span>·</span>
+                  <span>{formatBytes(combinedSpeed)}/s</span>
+                </>
+              )}
+              {totalEta && (
+                <>
+                  <span>·</span>
+                  <span style={{ color: 'var(--primary)' }}>~{totalEta} left</span>
+                </>
+              )}
+            </div>
+          )}
+
+          {hasAnyLogs && (
+            <button
+              type="button"
+              onClick={() => onClearLogs(filter === 'failed' ? 'failed' : 'all')}
+              style={{ color: 'var(--ink-2)', background: 'var(--card)', borderColor: 'var(--border)' }}
+              className="px-3 py-1 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 hover:opacity-80 cursor-pointer"
+            >
+              <Trash2 size={11} />
+              <span>{filter === 'failed' ? 'Clear Failed Logs' : 'Clear Logs'}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {filtered.length === 0 ? (
         <div
           style={{ background: 'var(--card)', color: 'var(--ink-3)' }}
-          className="rounded-2xl b-all p-12 text-center space-y-1.5"
+          className="rounded-2xl b-all p-14 text-center space-y-1.5"
         >
           <div className="text-sm font-medium" style={{ color: 'var(--ink)' }}>
             {filter === 'failed' ? 'No failed transfers' : 'No transfers'}
@@ -283,124 +324,132 @@ export function TransfersView({
           </div>
         </div>
       ) : (
-        <div className="space-y-5">
-          {active.length > 0 && (
-            <section className="space-y-2">
-              <div className="flex items-center justify-between gap-2 px-1">
-                <div className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
-                  Active ({active.length})
-                </div>
-                {(combinedSpeed > 0 || totalEta) && (
-                  <div className="mono text-[11px]" style={{ color: 'var(--ink-2)' }}>
-                    {combinedSpeed > 0 ? `${formatBytes(combinedSpeed)}/s` : ''}
-                    {combinedSpeed > 0 && totalEta ? ' · ' : ''}
-                    {totalEta ? `~${totalEta} left` : ''}
+        <div className={splitDesktop ? 'grid grid-cols-1 xl:grid-cols-12 gap-5 items-start' : 'space-y-5'}>
+          {hasLiveColumn && (
+            <div className={splitDesktop ? 'xl:col-span-7 space-y-5' : 'space-y-5'}>
+              {active.length > 0 && (
+                <section className="space-y-2">
+                  <div className="flex items-center justify-between gap-2 px-1">
+                    <div className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+                      Active ({active.length})
+                    </div>
+                    {(combinedSpeed > 0 || totalEta) && (
+                      <div className="mono text-[11px] sm:hidden" style={{ color: 'var(--ink-2)' }}>
+                        {combinedSpeed > 0 ? `${formatBytes(combinedSpeed)}/s` : ''}
+                        {combinedSpeed > 0 && totalEta ? ' · ' : ''}
+                        {totalEta ? `~${totalEta} left` : ''}
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-              <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">
-                {active.map((item) => (
-                  <TransferRow key={item.id} item={item} onCancel={onCancel} onResumePaused={onResumePaused} />
-                ))}
-              </div>
-            </section>
+                  <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">
+                    {active.map((item) => (
+                      <TransferRow key={item.id} item={item} onCancel={onCancel} onResumePaused={onResumePaused} />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {waiting.length > 0 && (
+                <section className="space-y-2">
+                  <div className={sectionLabel} style={{ color: 'var(--ink-3)' }}>
+                    Waiting ({waiting.length})
+                  </div>
+                  <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">
+                    {waiting.map((item) => (
+                      <TransferRow key={item.id} item={item} onCancel={onCancel} onResumePaused={onResumePaused} />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {paused.length > 0 && (
+                <section className="space-y-2">
+                  <div className={sectionLabel} style={{ color: 'var(--ink-3)' }}>
+                    Paused ({paused.length})
+                  </div>
+                  <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">
+                    {paused.map((item) => (
+                      <TransferRow key={item.id} item={item} onCancel={onCancel} onResumePaused={onResumePaused} />
+                    ))}
+                  </div>
+                </section>
+              )}
+            </div>
           )}
 
-          {waiting.length > 0 && (
-            <section className="space-y-2">
-              <div className={sectionLabel} style={{ color: 'var(--ink-3)' }}>
-                Waiting ({waiting.length})
-              </div>
-              <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">
-                {waiting.map((item) => (
-                  <TransferRow key={item.id} item={item} onCancel={onCancel} onResumePaused={onResumePaused} />
-                ))}
-              </div>
-            </section>
-          )}
+          {hasLogColumn && (
+            <div className={splitDesktop ? 'xl:col-span-5 space-y-5' : 'space-y-5'}>
+              {failed.length > 0 && (
+                <section className="space-y-2">
+                  <div className="flex items-center justify-between px-1 gap-2">
+                    <div className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--error)' }}>
+                      Failed ({failed.length})
+                    </div>
+                    <div className="flex items-center gap-3">
+                      {failed.some((t) => t.direction === 'upload') && (
+                        <button
+                          type="button"
+                          onClick={onRetryAllFailed}
+                          style={{ color: 'var(--primary)' }}
+                          className="text-[11px] font-medium inline-flex items-center gap-1 hover:opacity-80 cursor-pointer"
+                        >
+                          <RotateCw size={11} />
+                          <span>Retry All</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onClearLogs('failed')}
+                        style={{ color: 'var(--ink-3)' }}
+                        className="text-[11px] font-medium hover:opacity-80 cursor-pointer"
+                      >
+                        Clear Failed
+                      </button>
+                    </div>
+                  </div>
+                  <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">
+                    {failed.map((item) => (
+                      <TransferRow
+                        key={item.id}
+                        item={item}
+                        onCancel={onCancel}
+                        onResumePaused={onResumePaused}
+                        onRetry={onRetry}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
 
-          {paused.length > 0 && (
-            <section className="space-y-2">
-              <div className={sectionLabel} style={{ color: 'var(--ink-3)' }}>
-                Paused ({paused.length})
-              </div>
-              <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">
-                {paused.map((item) => (
-                  <TransferRow key={item.id} item={item} onCancel={onCancel} onResumePaused={onResumePaused} />
-                ))}
-              </div>
-            </section>
-          )}
-
-          {failed.length > 0 && (
-            <section className="space-y-2">
-              <div className="flex items-center justify-between px-1 gap-2">
-                <div className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--error)' }}>
-                  Failed ({failed.length})
-                </div>
-                <div className="flex items-center gap-3">
-                  {failed.some((t) => t.direction === 'upload') && (
+              {history.length > 0 && (
+                <section className="space-y-2">
+                  <div className="flex items-center justify-between px-1">
+                    <div className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+                      History ({history.length})
+                    </div>
                     <button
                       type="button"
-                      onClick={onRetryAllFailed}
-                      style={{ color: 'var(--primary)' }}
-                      className="text-[11px] font-medium inline-flex items-center gap-1 hover:opacity-80 cursor-pointer"
+                      onClick={() => onClearLogs('history')}
+                      style={{ color: 'var(--ink-3)' }}
+                      className="text-[11px] font-medium hover:opacity-80 cursor-pointer"
                     >
-                      <RotateCw size={11} />
-                      <span>Retry All</span>
+                      Clear History
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onClearLogs('failed')}
-                    style={{ color: 'var(--ink-3)' }}
-                    className="text-[11px] font-medium hover:opacity-80 cursor-pointer"
-                  >
-                    Clear Failed
-                  </button>
-                </div>
-              </div>
-              <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">
-                {failed.map((item) => (
-                  <TransferRow
-                    key={item.id}
-                    item={item}
-                    onCancel={onCancel}
-                    onResumePaused={onResumePaused}
-                    onRetry={onRetry}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
+                  </div>
+                  <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">
+                    {history.map((item) => (
+                      <TransferRow key={item.id} item={item} onCancel={onCancel} onResumePaused={onResumePaused} />
+                    ))}
+                  </div>
+                </section>
+              )}
 
-          {history.length > 0 && (
-            <section className="space-y-2">
-              <div className="flex items-center justify-between px-1">
-                <div className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
-                  History ({history.length})
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onClearLogs('history')}
-                  style={{ color: 'var(--ink-3)' }}
-                  className="text-[11px] font-medium hover:opacity-80 cursor-pointer"
-                >
-                  Clear History
-                </button>
-              </div>
-              <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">
-                {history.map((item) => (
-                  <TransferRow key={item.id} item={item} onCancel={onCancel} onResumePaused={onResumePaused} />
-                ))}
-              </div>
-            </section>
-          )}
-
-          {hasAnyLogs && (
-            <p className="px-1 text-[11px]" style={{ color: 'var(--ink-3)' }}>
-              Removing entries clears the transfer log only — files on Google Drive are never deleted.
-            </p>
+              {hasAnyLogs && (
+                <p className="px-1 text-[11px]" style={{ color: 'var(--ink-3)' }}>
+                  Removing entries clears the transfer log only — files on Google Drive are never deleted.
+                </p>
+              )}
+            </div>
           )}
         </div>
       )}
