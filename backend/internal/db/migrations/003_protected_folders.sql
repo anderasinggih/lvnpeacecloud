@@ -1,5 +1,5 @@
 CREATE TABLE IF NOT EXISTS protected_folders (
-    account_id BIGINT NOT NULL,
+    account_id INT NOT NULL,
     folder_id VARCHAR(128) NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (account_id, folder_id),
