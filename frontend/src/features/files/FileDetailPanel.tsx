@@ -1,8 +1,8 @@
-import { Archive, Copy, FolderInput, Info, Layers, Lock, LockOpen, RotateCcw, Share, Trash2 } from 'lucide-react';
-import { api } from '../../lib/api';
+import { Archive, Copy, FolderInput, Info, Layers, Lock, LockOpen, Play, RotateCcw, Share, Trash2 } from 'lucide-react';
 import { formatBytes, formatDate, getExt, isExtractableArchive } from '../../lib/format';
 import type { FileRecord } from '../../lib/types';
 import { FileIcon } from '../../ui/FileIcon';
+import { MediaThumb } from '../../ui/MediaThumb';
 
 interface FileDetailContentProps {
   accountId: number;
@@ -210,8 +210,8 @@ export function FileDetailContent({
     );
   }
 
-  const hasPreviewThumb = !file.isFolder && (file.fileType === 'image' || file.thumbnailLink);
-  const thumbSrc = file.thumbnailLink ? api.thumbnailUrl(accountId, file.id) : api.streamUrl(accountId, file.id);
+  const hasPreviewThumb =
+    !file.isFolder && (file.fileType === 'image' || file.fileType === 'video' || Boolean(file.thumbnailLink));
 
   return (
     <div className="flex flex-col justify-between h-full">
@@ -219,9 +219,16 @@ export function FileDetailContent({
         {hasPreviewThumb ? (
           <div
             onClick={() => onPreview(file)}
-            className="h-36 rounded-xl overflow-hidden cursor-pointer bg-zinc-900"
+            className="relative h-36 rounded-xl overflow-hidden cursor-pointer bg-zinc-900"
           >
-            <img src={thumbSrc} alt={file.name} className="w-full h-full object-cover" />
+            <MediaThumb accountId={accountId} file={file} iconSize={36} />
+            {file.fileType === 'video' && (
+              <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                <span className="w-10 h-10 rounded-full bg-black/50 text-white flex items-center justify-center pl-0.5">
+                  <Play size={16} fill="currentColor" />
+                </span>
+              </div>
+            )}
           </div>
         ) : (
           <div

@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import {
   CheckCircle2,
   ChevronRight,
@@ -8,10 +7,10 @@ import {
   Play,
   Trash2,
 } from 'lucide-react';
-import { api } from '../../lib/api';
 import { formatBytes } from '../../lib/format';
 import type { AnalyticsReport, FileRecord, FileTypeFilter } from '../../lib/types';
 import { FileIcon, MacFolderIcon } from '../../ui/FileIcon';
+import { MediaThumb } from '../../ui/MediaThumb';
 
 interface DashboardViewProps {
   accountId: number;
@@ -43,22 +42,14 @@ function formatMonthLabel(ym: string): string {
 }
 
 function FileRowThumb({ accountId, file }: { accountId: number; file: FileRecord }) {
-  const [failed, setFailed] = useState(false);
-  const canThumb = !failed && (Boolean(file.thumbnailLink) || file.fileType === 'image');
-  const src = file.thumbnailLink ? api.thumbnailUrl(accountId, file.id) : api.streamUrl(accountId, file.id);
+  const canThumb = Boolean(file.thumbnailLink) || file.fileType === 'image' || file.fileType === 'video';
 
   if (canThumb) {
     return (
       <div className="relative w-9 h-9 rounded-lg overflow-hidden shrink-0 bg-zinc-900 b-all">
-        <img
-          src={src}
-          alt=""
-          loading="lazy"
-          onError={() => setFailed(true)}
-          className="w-full h-full object-cover"
-        />
+        <MediaThumb accountId={accountId} file={file} iconSize={17} />
         {file.fileType === 'video' && (
-          <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white">
+          <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white pointer-events-none">
             <Play size={11} fill="currentColor" />
           </span>
         )}

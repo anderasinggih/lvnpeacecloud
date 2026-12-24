@@ -351,46 +351,94 @@ func (p *Provider) FetchThumbnail(ctx context.Context, accountID int64, fileID s
 	if err != nil {
 		return "", "", err
 	}
-	if rec.ThumbnailLink == "" {
-		return "", "", db.ErrNotFound
-	}
 
-	// Request crisp 640px thumbnail for frameless photo grid
-	thumbURL := upgradeThumbSize(rec.ThumbnailLink, "s640")
 	client, err := p.oauth.HTTPClientForAccount(ctx, accountID)
 	if err != nil {
 		return "", "", err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, thumbURL, nil)
-	if err != nil {
-		return "", "", err
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", "", fmt.Errorf("thumbnail status %d", resp.StatusCode)
+
+	downloadToCache := func(rawURL string) (string, error) {
+		if rawURL == "" {
+			return "", db.ErrNotFound
+		}
+		candidates := []string{upgradeThumbSize(rawURL, "s640")}
+		if candidates[0] != rawURL {
+			candidates = append(candidates, rawURL)
+		}
+
+		var lastErr error
+		for _, u := range candidates {
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+			if err != nil {
+				lastErr = err
+				continue
+			}
+			resp, err := client.Do(req)
+			if err != nil {
+				lastErr = err
+				continue
+			}
+			if resp.StatusCode != http.StatusOK {
+				_ = resp.Body.Close()
+				lastErr = fmt.Errorf("thumbnail status %d", resp.StatusCode)
+				continue
+			}
+
+			tmpPath := fmt.Sprintf("%s.%d.tmp", cachePath, time.Now().UnixNano())
+			f, err := os.Create(tmpPath)
+			if err != nil {
+				_ = resp.Body.Close()
+				return "", err
+			}
+			n, copyErr := io.Copy(f, resp.Body)
+			_ = resp.Body.Close()
+			_ = f.Close()
+			if copyErr != nil || n == 0 {
+				_ = os.Remove(tmpPath)
+				if copyErr != nil {
+					lastErr = copyErr
+				} else {
+					lastErr = errors.New("empty thumbnail response")
+				}
+				continue
+			}
+			if err := os.Rename(tmpPath, cachePath); err != nil {
+				_ = os.Remove(tmpPath)
+				return "", err
+			}
+			ct := resp.Header.Get("Content-Type")
+			if ct == "" {
+				ct = "image/jpeg"
+			}
+			return ct, nil
+		}
+		return "", lastErr
 	}
 
-	tmpPath := cachePath + ".tmp"
-	f, err := os.Create(tmpPath)
+	// 1. Try existing thumbnailLink stored in MySQL
+	if rec.ThumbnailLink != "" {
+		if ct, err := downloadToCache(rec.ThumbnailLink); err == nil {
+			return cachePath, ct, nil
+		}
+	}
+
+	// 2. Refresh thumbnailLink live from Google Drive (handles expired URLs & newly uploaded videos)
+	srv, err := p.oauth.DriveService(ctx, accountID)
 	if err != nil {
 		return "", "", err
 	}
-	if _, err := io.Copy(f, resp.Body); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmpPath)
+	df, err := srv.Files.Get(fileID).Fields("thumbnailLink").Context(ctx).Do()
+	if err != nil {
 		return "", "", err
 	}
-	_ = f.Close()
-	if err := os.Rename(tmpPath, cachePath); err != nil {
-		return "", "", err
+	if strings.TrimSpace(df.ThumbnailLink) == "" {
+		return "", "", db.ErrNotFound
 	}
-	ct := resp.Header.Get("Content-Type")
-	if ct == "" {
-		ct = "image/jpeg"
+	_ = p.db.UpdateFileThumbnailLink(ctx, accountID, fileID, df.ThumbnailLink)
+
+	ct, err := downloadToCache(df.ThumbnailLink)
+	if err != nil {
+		return "", "", err
 	}
 	return cachePath, ct, nil
 }

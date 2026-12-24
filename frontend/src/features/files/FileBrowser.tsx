@@ -5,6 +5,7 @@ import { getDraggedFileIds, isInternalDrag, LVN_DRAG_MIME } from '../../lib/fold
 import { formatBytes, formatDate, getExt } from '../../lib/format';
 import type { FileRecord, ViewMode } from '../../lib/types';
 import { FileIcon, MacFolderIcon } from '../../ui/FileIcon';
+import { MediaThumb } from '../../ui/MediaThumb';
 
 interface FileBrowserProps {
   accountId: number;
@@ -339,16 +340,11 @@ export function FileBrowser({
                   <td className="py-2.5 px-3.5 min-w-0">
                     <div className="flex items-center gap-2.5 min-w-0">
                       {selectMode && <SelectBadge checked={selectedIds.has(f.id)} />}
-                      {!f.isFolder && (f.thumbnailLink || f.fileType === 'image') ? (
+                      {!f.isFolder && (f.thumbnailLink || f.fileType === 'image' || f.fileType === 'video') ? (
                         <div className="relative w-8 h-8 rounded-md overflow-hidden shrink-0 bg-zinc-900">
-                          <img
-                            src={f.thumbnailLink ? api.thumbnailUrl(accountId, f.id) : api.streamUrl(accountId, f.id)}
-                            alt=""
-                            loading="lazy"
-                            className="w-full h-full object-cover"
-                          />
+                          <MediaThumb accountId={accountId} file={f} iconSize={16} />
                           {f.fileType === 'video' && (
-                            <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white">
+                            <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white pointer-events-none">
                               <Play size={10} fill="currentColor" />
                             </span>
                           )}
@@ -429,8 +425,6 @@ export function FileBrowser({
   const scale = SCALE_PRESETS[gridScale] || SCALE_PRESETS[3];
 
   const renderPhotoTile = (f: FileRecord) => {
-    const hasThumb = Boolean(f.thumbnailLink) || f.fileType === 'image';
-    const src = f.thumbnailLink ? api.thumbnailUrl(accountId, f.id) : api.streamUrl(accountId, f.id);
     return (
       <div
         key={f.id}
@@ -450,13 +444,7 @@ export function FileBrowser({
         }}
         className="photo-tile group bg-zinc-900"
       >
-        {hasThumb ? (
-          <img src={src} alt={f.name} loading="lazy" className="photo-img" />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center">
-            <FileIcon fileType={f.fileType} size={32} />
-          </div>
-        )}
+        <MediaThumb accountId={accountId} file={f} className="photo-img" iconSize={32} />
 
         {f.fileType === 'video' && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">

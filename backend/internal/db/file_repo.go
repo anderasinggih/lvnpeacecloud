@@ -59,7 +59,9 @@ func ClassifyFileType(mimeType, name string) string {
 	if strings.HasPrefix(m, "image/") {
 		return "image"
 	}
-	if strings.HasPrefix(m, "video/") {
+	if strings.HasPrefix(m, "video/") ||
+		ext == ".mp4" || ext == ".mov" || ext == ".mkv" || ext == ".webm" ||
+		ext == ".m4v" || ext == ".avi" || ext == ".3gp" {
 		return "video"
 	}
 	if strings.HasPrefix(m, "audio/") ||
@@ -866,6 +868,14 @@ func (d *DB) PruneNonMyDriveFiles(ctx context.Context, accountID int64, rootID s
 	var remaining int
 	err = d.sql.QueryRowContext(ctx, `SELECT COUNT(*) FROM files WHERE account_id = ?`, accountID).Scan(&remaining)
 	return remaining, err
+}
+
+func (d *DB) UpdateFileThumbnailLink(ctx context.Context, accountID int64, fileID, thumbLink string) error {
+	_, err := d.sql.ExecContext(ctx,
+		`UPDATE files SET thumbnail_link = ? WHERE account_id = ? AND id = ?`,
+		thumbLink, accountID, fileID,
+	)
+	return err
 }
 
 func scanFile(s scanner) (model.FileRecord, error) {
