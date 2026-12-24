@@ -31,7 +31,7 @@ import type { FileRecord, ViewMode } from '../../lib/types';
 export interface ContextMenuState {
   x: number;
   y: number;
-  file: FileRecord | null; // null = right-clicked empty canvas space
+  file: FileRecord | null;
 }
 
 interface ContextMenuProps {

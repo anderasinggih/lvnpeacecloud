@@ -9,9 +9,6 @@ interface UsePullToRefreshArgs {
 
 const THRESHOLD = 62;
 
-/**
- * Native iOS PWA pull-to-refresh gesture for scrollable <main> container.
- */
 export function usePullToRefresh({ enabled, containerRef, onRefresh }: UsePullToRefreshArgs) {
   const [pullPx, setPullPx] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -64,7 +61,6 @@ export function usePullToRefresh({ enabled, containerRef, onRefresh }: UsePullTo
         return;
       }
 
-      // Rubber-band damping (Apple scroll physics feel + Taptic snap on threshold)
       const damped = Math.min(82, Math.round(dy * 0.48));
       if (damped >= THRESHOLD && !snappedRef.current) {
         snappedRef.current = true;

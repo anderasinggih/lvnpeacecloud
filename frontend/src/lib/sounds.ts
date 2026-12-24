@@ -15,7 +15,6 @@ export function setSoundsEnabled(enabled: boolean): void {
   try {
     localStorage.setItem(STORAGE_KEY, enabled ? 'true' : 'false');
   } catch {
-    // ignore
   }
 }
 
@@ -42,9 +41,6 @@ function canPlay(kind: string, minGapMs = 90): boolean {
   return true;
 }
 
-/**
- * Subtle tactile "tock" when dropping files to upload or moving into a folder.
- */
 export function playDrop(): void {
   if (!canPlay('drop', 90)) return;
   try {
@@ -67,13 +63,9 @@ export function playDrop(): void {
     osc.start(t);
     osc.stop(t + 0.07);
   } catch {
-    // ignore audio policy failures
   }
 }
 
-/**
- * Clean, understated two-note Apple-style glass chime when uploads complete.
- */
 export function playSuccess(): void {
   if (!canPlay('success', 200)) return;
   try {
@@ -82,8 +74,8 @@ export function playSuccess(): void {
     const t = ctx.currentTime;
 
     const notes: Array<{ freq: number; start: number; dur: number; peak: number }> = [
-      { freq: 783.99, start: 0, dur: 0.14, peak: 0.065 }, // G5
-      { freq: 1046.5, start: 0.072, dur: 0.22, peak: 0.075 }, // C6
+      { freq: 783.99, start: 0, dur: 0.14, peak: 0.065 },
+      { freq: 1046.5, start: 0.072, dur: 0.22, peak: 0.075 },
     ];
 
     for (const n of notes) {
@@ -102,13 +94,9 @@ export function playSuccess(): void {
       osc.stop(t + n.start + n.dur + 0.01);
     }
   } catch {
-    // ignore
   }
 }
 
-/**
- * Minimal macOS Finder-inspired soft paper rustle + muted low thump for Trash / Delete.
- */
 export function playTrash(): void {
   if (!canPlay('trash', 140)) return;
   try {
@@ -116,7 +104,6 @@ export function playTrash(): void {
     if (!ctx) return;
     const t = ctx.currentTime;
 
-    // 1. Short bandpass-filtered noise rustle (2 gentle overlapping micro-bursts)
     const sampleCount = Math.floor(ctx.sampleRate * 0.11);
     const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
     const data = buffer.getChannelData(0);
@@ -146,7 +133,6 @@ export function playTrash(): void {
     noise.start(t);
     noise.stop(t + 0.115);
 
-    // 2. Soft muted low thud underneath
     const osc = ctx.createOscillator();
     const oGain = ctx.createGain();
     osc.type = 'sine';
@@ -162,13 +148,9 @@ export function playTrash(): void {
     osc.start(t);
     osc.stop(t + 0.07);
   } catch {
-    // ignore
   }
 }
 
-/**
- * Calm, muted low bump when an upload fails (never loud or jarring).
- */
 export function playError(): void {
   if (!canPlay('error', 200)) return;
   try {
@@ -191,6 +173,5 @@ export function playError(): void {
     osc.start(t);
     osc.stop(t + 0.12);
   } catch {
-    // ignore
   }
 }

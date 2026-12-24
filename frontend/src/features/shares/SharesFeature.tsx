@@ -359,7 +359,6 @@ export function PublicSharePage({ slug }: { slug: string }) {
         style={{ background: 'var(--card)' }}
         className={`w-full ${meta?.isFolder && !meta.requiresPassword ? 'max-w-4xl' : hasRichPreview ? 'max-w-2xl' : 'max-w-sm'} rounded-2xl b-all overflow-hidden shadow-sm`}
       >
-        {/* Header Bar */}
         <div className="px-4 sm:px-5 py-3.5 b-b flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs min-w-0">
             <Cloud size={15} style={{ color: 'var(--primary)' }} className="shrink-0" />
@@ -427,7 +426,6 @@ export function PublicSharePage({ slug }: { slug: string }) {
             </div>
           )}
 
-          {/* Public Folder / Album Gallery */}
           {meta && !meta.requiresPassword && meta.isFolder && (
             <div className="space-y-5">
               {meta.breadcrumbs && meta.breadcrumbs.length > 1 && (
@@ -536,7 +534,6 @@ export function PublicSharePage({ slug }: { slug: string }) {
             </div>
           )}
 
-          {/* Single-File Public Preview */}
           {meta && !meta.requiresPassword && !meta.isFolder && (
             <>
               {fileType === 'image' ? (
@@ -597,7 +594,6 @@ export function PublicSharePage({ slug }: { slug: string }) {
         </div>
       </div>
 
-      {/* Inline Lightbox for Public Folder Gallery items */}
       {lightboxItem && (
         <div className="fixed inset-0 z-50 bg-black/92 flex flex-col">
           <div className="flex items-center justify-between px-3 sm:px-4 pb-3 pt-safe-lightbox text-white bg-black/40 border-b border-white/10">

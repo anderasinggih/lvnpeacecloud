@@ -74,7 +74,6 @@ html, body {
   color: var(--ink);
 }
 
-/* Desktop keeps locked macOS Finder app shell; mobile lets window scroll natively so iOS Safari collapses top/bottom bars into true fullscreen */
 @media (min-width: 768px) {
   html, body, #root {
     height: 100dvh;
@@ -134,7 +133,6 @@ html.dark .ios-glass {
     0 2px 6px rgba(0, 0, 0, 0.35);
 }
 
-/* Native iOS spring & fluid micro-motion */
 @keyframes ios-backdrop-in {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -205,17 +203,16 @@ html.dark .ios-glass {
   .pb-safe           { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); }
   .pb-safe-sheet     { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 20px); }
   .ios-floating-bottom { bottom: max(6px, calc(env(safe-area-inset-bottom, 0px) - 22px)); }
-  .toast-top-offset  { top: calc(env(safe-area-inset-top, 0px) + 66px); }
-  .canvas-scroll-pad { padding-top: calc(env(safe-area-inset-top, 0px) + 72px); }
+  .toast-top-offset  { top: calc(env(safe-area-inset-top, 0px) + 70px); }
+  .canvas-scroll-pad { padding-top: calc(env(safe-area-inset-top, 0px) + 76px); }
 }
 
 @media (max-width: 767px) {
-  html            { font-size: 16.8px; }
-  .pb-safe-dock   { padding-bottom: calc(max(6px, calc(env(safe-area-inset-bottom, 0px) - 22px)) + 78px); }
-  .ios-above-dock { bottom: calc(max(6px, calc(env(safe-area-inset-bottom, 0px) - 22px)) + 72px); }
+  html            { font-size: 17.6px; }
+  .pb-safe-dock   { padding-bottom: calc(max(6px, calc(env(safe-area-inset-bottom, 0px) - 22px)) + 84px); }
+  .ios-above-dock { bottom: calc(max(6px, calc(env(safe-area-inset-bottom, 0px) - 22px)) + 76px); }
 }
 
-/* macOS Finder Zoom Range Slider */
 .finder-slider {
   -webkit-appearance: none;
   appearance: none;
@@ -247,7 +244,6 @@ html.dark .ios-glass {
   cursor: pointer;
 }
 
-/* Frameless Photo Grid Tile */
 .photo-tile {
   position: relative;
   aspect-ratio: 4 / 3;

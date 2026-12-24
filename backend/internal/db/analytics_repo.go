@@ -96,7 +96,6 @@ func (d *DB) GetAnalytics(ctx context.Context, accountID int64, includeProtected
 		excludeSQL = " AND f.id NOT IN (SELECT id FROM hidden_protected)"
 	}
 
-	// 1. Overview totals
 	_ = d.sql.QueryRowContext(ctx, fmt.Sprintf(`
 		%s
 		SELECT
@@ -122,7 +121,6 @@ func (d *DB) GetAnalytics(ctx context.Context, accountID int64, includeProtected
 	_ = d.sql.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(download_count), 0) FROM share_links WHERE account_id = ?`, accountID).
 		Scan(&report.Overview.ShareLinksCount, &report.Overview.TotalShareDownloads)
 
-	// 2. Breakdown by file type
 	rows, err := d.sql.QueryContext(ctx, fmt.Sprintf(`
 		%s
 		SELECT f.file_type, COUNT(*) AS cnt, COALESCE(SUM(f.size), 0) AS bytes
@@ -141,7 +139,6 @@ func (d *DB) GetAnalytics(ctx context.Context, accountID int64, includeProtected
 		rows.Close()
 	}
 
-	// 3. Top 10 largest files
 	rows, err = d.sql.QueryContext(ctx, fmt.Sprintf(`
 		%s
 		SELECT %s
@@ -159,7 +156,6 @@ func (d *DB) GetAnalytics(ctx context.Context, accountID int64, includeProtected
 		rows.Close()
 	}
 
-	// 4. Top 8 largest root/top-level folders (recursive size rollup)
 	rows, err = d.sql.QueryContext(ctx, fmt.Sprintf(`
 		WITH RECURSIVE
 		%s
@@ -207,7 +203,6 @@ func (d *DB) GetAnalytics(ctx context.Context, accountID int64, includeProtected
 		rows.Close()
 	}
 
-	// 5. Exact duplicate detection via MD5 checksum
 	rows, err = d.sql.QueryContext(ctx, fmt.Sprintf(`
 		%s
 		SELECT f.md5_checksum, MAX(f.size) AS sz, COUNT(*) AS cnt
@@ -278,7 +273,6 @@ func (d *DB) GetAnalytics(ctx context.Context, accountID int64, includeProtected
 		}
 	}
 
-	// 6. Monthly activity (last 6 months with activity)
 	rows, err = d.sql.QueryContext(ctx, fmt.Sprintf(`
 		%s
 		SELECT DATE_FORMAT(f.modified_time, '%%Y-%%m') AS ym, COUNT(*) AS cnt, COALESCE(SUM(f.size), 0) AS bytes
@@ -297,13 +291,12 @@ func (d *DB) GetAnalytics(ctx context.Context, accountID int64, includeProtected
 			}
 		}
 		rows.Close()
-		// Reverse to chronological order
+
 		for i := len(desc) - 1; i >= 0; i-- {
 			report.MonthlyActivity = append(report.MonthlyActivity, desc[i])
 		}
 	}
 
-	// 7. Top active share links
 	if shares, err := d.ListShares(ctx, accountID, ""); err == nil {
 		if len(shares) > 5 {
 			shares = shares[:5]

@@ -26,25 +26,20 @@ function triggerNativeHaptic(ms = 10): void {
   lastHapticAt = now;
 
   try {
-    // Android Chrome / supported browsers
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       navigator.vibrate(ms);
       return;
     }
-    // iOS 17.4+ / iOS 18 / iOS 26 Safari & PWA real Taptic Engine feedback via native switch control
     const label = ensureIOSSwitch();
     label?.click();
   } catch {
-    // Silently ignore if unsupported
   }
 }
 
-/** Crisp light iOS tap feedback (tab switch, filter chip, toggle, menu open). */
 export function hapticTap(): void {
   triggerNativeHaptic(8);
 }
 
-/** Slightly firmer tactile feedback (long-press open, pull-to-refresh snap, confirm). */
 export function hapticMedium(): void {
   triggerNativeHaptic(16);
 }

@@ -50,33 +50,27 @@ export function MacFolderIcon({
         </linearGradient>
       </defs>
 
-      {/* Back folder tab */}
       <path
         d="M3 10C3 5.58172 6.58172 2 11 2H26.4C28.8 2 31.05 3.12 32.5 5.04L35.2 8.6C36.15 9.85 37.63 10.6 39.2 10.6H69C73.4183 10.6 77 14.1817 77 18.6V26H3V10Z"
         fill={`url(#${backGrad})`}
       />
 
-      {/* Subtle inner paper crease */}
       <rect x="6" y="13.5" width="68" height="4" rx="2" fill="#BCE4FF" fillOpacity="0.45" />
 
-      {/* Sculpted front folder flap */}
       <rect x="2" y="15.5" width="76" height="48.5" rx="7.5" fill={`url(#${frontGrad})`} />
 
-      {/* Top crisp glass-bevel highlight */}
       <path
         d="M9.5 16.5H70.5C74.09 16.5 77 19.41 77 23V23.5C77 19.91 74.09 17.5 70.5 17.5H9.5C5.91 17.5 3 19.91 3 23.5V23C3 19.41 5.91 16.5 9.5 16.5Z"
         fill="#FFFFFF"
         fillOpacity="0.42"
       />
 
-      {/* Bottom subtle rim shadow */}
       <path
         d="M3 57C3 60.59 5.91 63.5 9.5 63.5H70.5C74.09 63.5 77 60.59 77 57V58C77 61.59 74.09 64 70.5 64H9.5C5.91 64 3 61.59 3 58V57Z"
         fill="#0D5CB6"
         fillOpacity="0.28"
       />
 
-      {/* macOS-style embossed padlock emblem when folder is protected */}
       {locked && (
         <g opacity="0.88">
           <path

@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	maxPreviewBytes = 25 << 20 // 25 MiB cap for document parsing
+	maxPreviewBytes = 25 << 20
 	maxSheetRows    = 500
 	maxSheetCols    = 50
 )
@@ -137,12 +137,10 @@ func (s *Service) PreviewDocument(ctx context.Context, accountID int64, fileID s
 	}
 }
 
-// ParseCSV parses UTF-8 CSV (comma or semicolon delimited) into spreadsheet rows.
 func ParseCSV(fileName string, raw []byte) (*DocumentPreview, error) {
-	// Strip UTF-8 BOM if present
+
 	raw = bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
 
-	// Detect semicolon delimiter when header line has more ';' than ','
 	comma := ','
 	if firstNL := bytes.IndexByte(raw, '\n'); firstNL > 0 {
 		firstLine := raw[:firstNL]
@@ -185,7 +183,6 @@ func ParseCSV(fileName string, raw []byte) (*DocumentPreview, error) {
 	}, nil
 }
 
-// ParseDOCX extracts headings, paragraphs, and tables from word/document.xml.
 func ParseDOCX(fileName string, zr *zip.Reader) (*DocumentPreview, error) {
 	docBytes, err := readZipEntry(zr, "word/document.xml")
 	if err != nil {
@@ -195,7 +192,6 @@ func ParseDOCX(fileName string, zr *zip.Reader) (*DocumentPreview, error) {
 	dec := xml.NewDecoder(bytes.NewReader(docBytes))
 	var blocks []DocBlock
 
-	// Navigate to <body> and parse direct children <p> and <tbl>
 	for {
 		tok, err := dec.Token()
 		if errors.Is(err, io.EOF) {
@@ -347,12 +343,11 @@ func parseDocxTable(dec *xml.Decoder) [][]string {
 	return rows
 }
 
-// ParseXLSX extracts workbook sheets, shared strings, and cell grids from an OOXML .xlsx archive.
 func ParseXLSX(fileName string, zr *zip.Reader) (*DocumentPreview, error) {
 	shared := parseXLSXSharedStrings(zr)
 	sheetTargets := parseXLSXWorkbookSheets(zr)
 	if len(sheetTargets) == 0 {
-		// Direct fallback to xl/worksheets/sheet1.xml if workbook.xml is non-standard
+
 		for _, f := range zr.File {
 			if strings.HasPrefix(f.Name, "xl/worksheets/sheet") && strings.HasSuffix(f.Name, ".xml") {
 				sheetTargets = append(sheetTargets, xlsxSheetTarget{
@@ -554,7 +549,6 @@ func parseXLSXWorksheet(raw []byte, shared []string) ([][]string, bool) {
 		rows = append(rows, row)
 	}
 
-	// Normalize row widths so HTML tables stay aligned
 	for i := range rows {
 		for len(rows[i]) < maxCols {
 			rows[i] = append(rows[i], "")
@@ -565,7 +559,6 @@ func parseXLSXWorksheet(raw []byte, shared []string) ([][]string, bool) {
 
 var slideNumRe = regexp.MustCompile(`^ppt/slides/slide(\d+)\.xml$`)
 
-// ParsePPTX extracts ordered slide titles and text lines from ppt/slides/slideN.xml.
 func ParsePPTX(fileName string, zr *zip.Reader) (*DocumentPreview, error) {
 	type slideEntry struct {
 		num  int
@@ -616,9 +609,9 @@ func ParsePPTX(fileName string, zr *zip.Reader) (*DocumentPreview, error) {
 func extractPPTXSlideLines(raw []byte) []string {
 	dec := xml.NewDecoder(bytes.NewReader(raw))
 	var (
-		lines   []string
-		curr    strings.Builder
-		inPara  bool
+		lines  []string
+		curr   strings.Builder
+		inPara bool
 	)
 	for {
 		tok, err := dec.Token()

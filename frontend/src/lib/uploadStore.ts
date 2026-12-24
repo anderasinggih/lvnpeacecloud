@@ -1,8 +1,8 @@
 import type { FSDirHandleLike, FSFileHandleLike } from './folderUpload';
 
-export const MAX_IDB_BLOB_BYTES = 100 * 1024 * 1024; // 100 MiB single-file raw blob cap
-const MAX_BATCH_BLOB_BYTES = 150 * 1024 * 1024; // 150 MiB total raw blob budget per batch
-const MAX_BATCH_BLOB_COUNT = 40; // Beyond 40 files, persist lightweight OS handles + metadata only
+export const MAX_IDB_BLOB_BYTES = 100 * 1024 * 1024;
+const MAX_BATCH_BLOB_BYTES = 150 * 1024 * 1024;
+const MAX_BATCH_BLOB_COUNT = 40;
 
 export interface PersistedUpload {
   id: string;
@@ -68,12 +68,6 @@ export async function savePendingUpload(rec: PersistedUpload): Promise<void> {
   await savePendingUploadsBatch([rec]);
 }
 
-/**
- * Persists an entire waiting queue (even 8,000+ files) in ONE fast IndexedDB transaction:
- * - Small batches (<= 40 files & <= 150 MiB total): stores raw blobs for 0-click silent auto-resume.
- * - Large batches (> 40 files): stores lightweight ~200-byte OS FileSystemHandles + metadata (< 2 MB for 8,000 files!)
- *   so ALL 8,000 items commit in ~100ms without hitting browser disk quota.
- */
 export async function savePendingUploadsBatch(records: PersistedUpload[]): Promise<void> {
   if (records.length === 0) return;
 
@@ -115,11 +109,9 @@ export async function savePendingUploadsBatch(records: PersistedUpload[]): Promi
   try {
     await writeAll(prepareRecords(false));
   } catch {
-    // Fallback: strip all blobs (keep handles + metadata only) so 100% of queue survives refresh
     try {
       await writeAll(prepareRecords(true));
     } catch {
-      // Graceful degradation if Safari private mode blocks IndexedDB completely
     }
   }
 }
@@ -144,7 +136,6 @@ export async function updatePendingUpload(
       tx.onerror = () => reject(tx.error);
     });
   } catch {
-    // ignore storage errors
   }
 }
 
@@ -199,6 +190,5 @@ export async function deletePendingUploadsBatch(ids: string[]): Promise<void> {
       tx.onerror = () => reject(tx.error);
     });
   } catch {
-    // ignore
   }
 }

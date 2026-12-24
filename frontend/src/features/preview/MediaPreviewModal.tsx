@@ -185,7 +185,6 @@ export function MediaPreviewModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/92 flex flex-col">
-      {/* Top Bar (Notch Safe) */}
       <div className="flex items-center justify-between px-3 sm:px-4 pb-3 pt-safe-lightbox text-white bg-black/40 border-b border-white/10">
         <div className="min-w-0 flex items-center gap-2.5">
           <span className="text-sm font-medium truncate">{file.name}</span>
@@ -292,7 +291,6 @@ export function MediaPreviewModal({
         </div>
       </div>
 
-      {/* Swipeable Stage (supports pinch-to-zoom, double-tap zoom, wheel zoom & drag pan on images) */}
       <div
         className={`flex-1 flex items-center justify-center p-3 sm:p-6 pb-safe ${
           file.fileType === 'image' ? 'overflow-hidden touch-none' : 'overflow-auto'

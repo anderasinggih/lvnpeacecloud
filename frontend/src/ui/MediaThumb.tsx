@@ -19,12 +19,6 @@ function initialStage(file: FileRecord): Stage {
   return 'icon';
 }
 
-/**
- * Reliable media thumbnail with graceful fallback chain:
- * - Video: /thumbnail (auto-refreshes Google Drive link) -> <video #t=0.5> frame grab -> FileIcon
- * - Image: /thumbnail -> /stream -> FileIcon
- * - Docs/PDF: /thumbnail -> FileIcon
- */
 export function MediaThumb({
   accountId,
   file,

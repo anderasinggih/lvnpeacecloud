@@ -13,7 +13,6 @@ const queryClient = new QueryClient({
   },
 });
 
-// Native app feel: block iOS pinch gestures, trackpad pinch-zoom, and Cmd +/- zoom
 window.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
 window.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
 window.addEventListener(

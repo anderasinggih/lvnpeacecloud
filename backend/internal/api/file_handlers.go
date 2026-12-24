@@ -185,7 +185,7 @@ func (s *Server) handleSetFolderProtected(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "invalid payload")
 		return
 	}
-	// Removing protection (or modifying inside an already-protected tree) requires fresh vault unlock.
+
 	if !body.Protected || f.Protected {
 		if !s.auth.Sessions().VerifyVaultUnlock(r) {
 			writeVaultLocked(w, "protected_folder")
@@ -457,7 +457,7 @@ func (s *Server) streamFileDirect(w http.ResponseWriter, r *http.Request, accoun
 	if ct == "" {
 		ct = meta.MimeType
 	}
-	// Neutralize Stored XSS on user-uploaded HTML/SVG/JS files when viewed inline (keep PDF viewer functional)
+
 	if !asAttachment && isUnsafeInlineMime(ct) {
 		w.Header().Set("Content-Security-Policy", "sandbox")
 		ct = "text/plain; charset=utf-8"

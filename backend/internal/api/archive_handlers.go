@@ -48,7 +48,7 @@ func (s *Server) handleExtract(w http.ResponseWriter, r *http.Request) {
 	if !s.requireVaultForItem(w, r, accountID, req.FileID) || !s.requireVaultForItem(w, r, accountID, req.DestinationParentID) {
 		return
 	}
-	// Default to extracting inside a clean subfolder (macOS Archive Utility style)
+
 	if !req.CreateSubfolder {
 		req.CreateSubfolder = true
 	}

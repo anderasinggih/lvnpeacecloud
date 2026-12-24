@@ -20,7 +20,8 @@ if [[ "${1:-}" == "--build" ]]; then
 else
   BIN_URL="https://github.com/anderasinggih/lvnpeacecloud/releases/download/latest/lvn-drive-linux-amd64"
   echo "==> Downloading latest prebuilt Linux binary..."
-  curl -fL --retry 3 -o bin/lvn-drive-linux-amd64.tmp "$BIN_URL"
+  rm -f bin/lvn-drive-linux-amd64.tmp
+  curl --http1.1 -fL -C - --retry 5 --retry-delay 2 --retry-all-errors --connect-timeout 20 -o bin/lvn-drive-linux-amd64.tmp "$BIN_URL"
   chmod 755 bin/lvn-drive-linux-amd64.tmp
   mv -f bin/lvn-drive-linux-amd64.tmp bin/lvn-drive-linux-amd64
 fi

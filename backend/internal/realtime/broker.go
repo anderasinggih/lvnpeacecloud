@@ -50,7 +50,7 @@ func (b *Broker) Publish(evt Event) {
 		select {
 		case ch <- payload:
 		default:
-			// Drop if slow consumer; client will refresh on next event
+
 		}
 	}
 }

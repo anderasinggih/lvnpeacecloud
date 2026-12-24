@@ -92,8 +92,6 @@ func (s *Server) handleUploadCancel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// handleEnsureFolder returns an existing subfolder with the same name under parentId if present,
-// or creates a new one — preventing duplicate folders when re-uploading a partial folder batch.
 func (s *Server) handleEnsureFolder(w http.ResponseWriter, r *http.Request) {
 	accountID, err := s.resolveAccountID(r)
 	if err != nil || accountID == 0 {
@@ -140,8 +138,6 @@ func (s *Server) handleEnsureFolder(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, rec)
 }
 
-// handleCheckUploadConflicts inspects our local MySQL index in <3ms to find files in an upload batch
-// that already exist in the destination folder (including nested subfolders).
 func (s *Server) handleCheckUploadConflicts(w http.ResponseWriter, r *http.Request) {
 	accountID, err := s.resolveAccountID(r)
 	if err != nil || accountID == 0 {
@@ -212,7 +208,6 @@ func (s *Server) handleCheckUploadConflicts(w http.ResponseWriter, r *http.Reque
 		fileMapCache[folderID] = fileMap
 	}
 
-	// Walk relativeDir through existing MySQL folders; empty string means folder doesn't exist yet (zero conflicts).
 	dirIDCache := map[string]string{"": baseParent}
 	resolveDir := func(relDir string) string {
 		relDir = strings.Trim(strings.TrimSpace(relDir), "/")

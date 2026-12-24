@@ -17,9 +17,6 @@ interface FinderPathBarProps {
   onLockVault: () => void;
 }
 
-/**
- * Desktop macOS Finder bottom Path + Status + Zoom Bar (hidden on mobile so phone stays 100% fullscreen).
- */
 export function FinderPathBar({
   items,
   totalCount,
@@ -47,7 +44,6 @@ export function FinderPathBar({
       style={{ background: 'var(--sidebar)', color: 'var(--ink-2)' }}
       className="hidden md:flex shrink-0 b-t h-8 px-4 items-center justify-between gap-2 text-[11px] select-none"
     >
-      {/* Left: Clickable macOS Finder Path Trail */}
       <div
         ref={scrollRef}
         className="flex items-center gap-0.5 overflow-x-auto no-scrollbar whitespace-nowrap min-w-0 flex-1"
@@ -105,7 +101,6 @@ export function FinderPathBar({
         })}
       </div>
 
-      {/* Right: Finder Status Count + Zoom Slider + Lock Vault */}
       <div className="flex items-center gap-2 shrink-0">
         {totalCount > 0 && (
           <span className="hidden lg:inline mono text-[10px]" style={{ color: 'var(--ink-3)' }}>

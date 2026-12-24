@@ -82,10 +82,10 @@ interface PendingUploadEntry {
   existingOffset?: number;
 }
 
-const MAX_STREAM_DOWNLOAD_BYTES = 250 * 1024 * 1024; // 250 MiB in-memory blob cap
-const MIN_UPLOAD_CONCURRENCY = 3; // Floor when backing off on Google Drive 429/503 rate limits
-const MAX_UPLOAD_CONCURRENCY = 10; // Dynamic ceiling: up to 10 parallel direct-to-Drive uploads
-const MAX_HEAVY_CONCURRENCY = 4; // Cap large files (>= 25 MiB) to 4 concurrent slots for stable bandwidth & RAM
+const MAX_STREAM_DOWNLOAD_BYTES = 250 * 1024 * 1024;
+const MIN_UPLOAD_CONCURRENCY = 3;
+const MAX_UPLOAD_CONCURRENCY = 10;
+const MAX_HEAVY_CONCURRENCY = 4;
 const HEAVY_FILE_BYTES = 25 * 1024 * 1024;
 
 function triggerBrowserSave(blob: Blob, filename: string) {

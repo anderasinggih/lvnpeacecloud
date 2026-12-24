@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	argonMemory      uint32 = 64 * 1024 // 64 MiB
+	argonMemory      uint32 = 64 * 1024
 	argonIterations  uint32 = 3
 	argonParallelism uint8  = 2
 	argonSaltLen            = 16
@@ -65,7 +65,6 @@ func Decrypt(key, ciphertext []byte) ([]byte, error) {
 	return gcm.Open(nil, ciphertext[:ns], ciphertext[ns:], nil)
 }
 
-// HashArgon2id hashes a passphrase or PIN using Argon2id in standard PHC string format.
 func HashArgon2id(secret string) (string, error) {
 	salt := make([]byte, argonSaltLen)
 	if _, err := io.ReadFull(rand.Reader, salt); err != nil {
@@ -79,7 +78,6 @@ func HashArgon2id(secret string) (string, error) {
 	), nil
 }
 
-// VerifyArgon2id verifies a secret against a PHC-formatted Argon2id hash in constant time.
 func VerifyArgon2id(encodedHash, secret string) bool {
 	parts := strings.Split(encodedHash, "$")
 	if len(parts) != 6 || parts[1] != "argon2id" {
@@ -185,7 +183,6 @@ func RandomHex(byteLen int) (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// GenerateRecoveryPhrase creates a standard 12-word BIP-39 mnemonic (128-bit entropy).
 func GenerateRecoveryPhrase() (string, error) {
 	entropy, err := bip39.NewEntropy(128)
 	if err != nil {
@@ -198,7 +195,6 @@ func GenerateRecoveryPhrase() (string, error) {
 	return NormalizePhrase(mnemonic), nil
 }
 
-// NormalizePhrase lowercases and collapses extra whitespace so pasted phrases verify reliably.
 func NormalizePhrase(s string) string {
 	return strings.ToLower(strings.Join(strings.Fields(s), " "))
 }

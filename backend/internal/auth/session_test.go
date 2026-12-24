@@ -15,14 +15,12 @@ func TestVaultSessionLifecycle(t *testing.T) {
 	}
 	ownerCookie := w.Result().Cookies()[0]
 
-	// Vault starts locked
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.AddCookie(ownerCookie)
 	if mgr.VerifyVaultUnlock(req) {
 		t.Fatal("expected vault to be locked before unlock")
 	}
 
-	// Unlock vault
 	w2 := httptest.NewRecorder()
 	if err := mgr.SetVaultUnlock(w2, "owner@example.com"); err != nil {
 		t.Fatalf("SetVaultUnlock: %v", err)
@@ -36,7 +34,6 @@ func TestVaultSessionLifecycle(t *testing.T) {
 		t.Fatal("expected vault to be unlocked with matching owner & vault cookies")
 	}
 
-	// Vault cookie without owner session must fail
 	reqNoOwner := httptest.NewRequest(http.MethodGet, "/", nil)
 	reqNoOwner.AddCookie(vaultCookie)
 	if mgr.VerifyVaultUnlock(reqNoOwner) {

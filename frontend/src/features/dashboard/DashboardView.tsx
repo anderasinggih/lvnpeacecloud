@@ -106,7 +106,6 @@ export function DashboardView({
 
   return (
     <div className="w-full space-y-5 pb-4">
-      {/* Row 1: Storage Overview (7 cols) + 6-Month Activity (5 cols) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
         <section className="xl:col-span-7 flex flex-col gap-2">
           <div className={sectionLabel} style={{ color: 'var(--ink-3)' }}>
@@ -265,7 +264,6 @@ export function DashboardView({
         </section>
       </div>
 
-      {/* Row 2: Largest Files (7 cols) + Folders / Duplicates / Shares (5 cols) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         <section className="xl:col-span-7 space-y-2">
           <div className="flex items-center justify-between px-1">
@@ -332,7 +330,6 @@ export function DashboardView({
         </section>
 
         <div className="xl:col-span-5 space-y-5">
-          {/* Top Folders */}
           {topFolders.length > 0 && (
             <section className="space-y-2">
               <div className={sectionLabel} style={{ color: 'var(--ink-3)' }}>
@@ -372,7 +369,6 @@ export function DashboardView({
             </section>
           )}
 
-          {/* Duplicates (Exact MD5) */}
           <section className="space-y-2">
             <div className="flex items-center justify-between px-1">
               <span className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
@@ -454,7 +450,6 @@ export function DashboardView({
             </div>
           </section>
 
-          {/* Active Share Links */}
           {topShares.length > 0 && (
             <section className="space-y-2">
               <div className="flex items-center justify-between px-1">

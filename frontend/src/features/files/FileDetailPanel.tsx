@@ -59,7 +59,6 @@ export function FileDetailContent({
   onBulkRestore,
   onBulkDeletePermanent,
 }: FileDetailContentProps) {
-  // macOS Finder Multi-Item Inspector when >1 items are selected (prevents deleting only 1 item!)
   if (selectedFiles.length > 1) {
     const count = selectedFiles.length;
     const totalSize = selectedFiles.reduce((sum, f) => sum + (f.size || 0), 0);
@@ -275,7 +274,6 @@ export function FileDetailContent({
           )}
         </div>
 
-        {/* Tags */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-xs">
             <span style={{ color: 'var(--ink-3)' }}>Tags</span>

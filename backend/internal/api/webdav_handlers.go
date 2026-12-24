@@ -17,7 +17,7 @@ func generateWebDAVPassword() (string, error) {
 		return "", err
 	}
 	code := strings.ToLower(strings.TrimRight(base32.StdEncoding.EncodeToString(raw), "="))
-	// Format as lvn-xxxx-xxxx-xxxx-xxxx (16 chars = 80 bits of entropy, easy to type/copy)
+
 	if len(code) < 16 {
 		return "lvn-" + code, nil
 	}

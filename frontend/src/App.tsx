@@ -1,31 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  Archive,
-  ChevronRight,
-  ClipboardPaste,
-  Cloud,
-  Copy,
-  FolderInput,
-  FolderTree,
-  Lock,
-  Minus,
-  Plus,
-  RefreshCw,
-  RotateCcw,
-  Share,
-  Star,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { Cloud, Lock, RefreshCw } from 'lucide-react';
 import { ApiError, api } from './lib/api';
 import { copyFileToOSClipboard, type ClipboardBuffer } from './lib/clipboard';
 import { extractInputFiles } from './lib/folderUpload';
 import { shareNativeFiles } from './lib/nativeShare';
-import { hapticTap } from './lib/haptics';
 import { playDrop, playTrash } from './lib/sounds';
 import { buildRouteUrl, parseRoute, type AppRoute } from './lib/route';
-import type { Breadcrumb, FileRecord, FileTypeFilter, Section, ThemeMode, ViewMode } from './lib/types';
+import type { Breadcrumb, FileRecord, Section, ThemeMode, ViewMode } from './lib/types';
 import { useFinderKeyboard } from './hooks/useFinderKeyboard';
 import { useMobileEdgeSwipe } from './hooks/useMobileEdgeSwipe';
 import { usePullToRefresh } from './hooks/usePullToRefresh';
@@ -39,6 +21,8 @@ import { FloatingHeader } from './features/layout/FloatingHeader';
 import { FloatingDock } from './features/layout/FloatingDock';
 import { FileBrowser } from './features/files/FileBrowser';
 import { FinderPathBar } from './features/files/FinderPathBar';
+import { MobileBulkBar } from './features/files/MobileBulkBar';
+import { WorkspaceHeader } from './features/files/WorkspaceHeader';
 import { DashboardView } from './features/dashboard/DashboardView';
 import { ContextMenu, type ContextMenuState } from './features/files/ContextMenu';
 import { FileDetailContent } from './features/files/FileDetailPanel';
@@ -61,23 +45,11 @@ import { UploadConflictModal } from './features/transfers/UploadConflictModal';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { ToastPill } from './ui/ToastPill';
 
-const TYPE_CHIPS: Array<[FileTypeFilter, string]> = [
-  ['all', 'All'],
-  ['image', 'Photos'],
-  ['video', 'Videos'],
-  ['audio', 'Audio'],
-  ['pdf', 'PDF'],
-  ['code', 'Code'],
-  ['doc', 'Docs'],
-];
-
 export default function App() {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
-  // Public legal pages for Google OAuth App Publish verification
   if (path === '/privacy') return <LegalPage kind="privacy" />;
   if (path === '/terms') return <LegalPage kind="terms" />;
 
-  // Public share route (/s/:slug) bypasses owner authentication
   const shareMatch = window.location.pathname.match(/^\/s\/([^/]+)\/?$/);
   if (shareMatch) {
     return <PublicSharePage slug={decodeURIComponent(shareMatch[1])} />;
@@ -89,7 +61,6 @@ export default function App() {
 function AuthenticatedApp() {
   const qc = useQueryClient();
 
-  // Preferences persisted in localStorage
   const [theme, setTheme] = useState<ThemeMode>(() => (localStorage.getItem('lvn-theme') as ThemeMode) || 'system');
   const [view, setView] = useState<ViewMode>(() => (localStorage.getItem('lvn-view') as ViewMode) || 'grid');
   const [gridScale, setGridScale] = useState<number>(() => {
@@ -107,7 +78,6 @@ function AuthenticatedApp() {
   });
   const [swUpdateReg, setSwUpdateReg] = useState<ServiceWorkerRegistration | null>(null);
 
-  // Navigation state (URL-driven single source of truth so reload & browser Back/Forward always preserve location)
   const [activeAccountId, setActiveAccountId] = useState<number | null>(() => {
     const raw = localStorage.getItem('lvn-accountId');
     return raw ? Number(raw) : null;
@@ -120,7 +90,6 @@ function AuthenticatedApp() {
 
   const { isSettings: isSettingsRoute, section, folderId, activeTagId, fileType } = route;
 
-  // UI overlays
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -206,7 +175,6 @@ function AuthenticatedApp() {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  // Theme application (syncs html.dark, color-scheme & Safari top/bottom meta theme-color seamlessly)
   useEffect(() => {
     localStorage.setItem('lvn-theme', theme);
     const apply = () => {
@@ -223,7 +191,6 @@ function AuthenticatedApp() {
     return () => mq.removeEventListener('change', apply);
   }, [theme]);
 
-  // Auth status query
   const authQuery = useQuery({
     queryKey: ['auth-status'],
     queryFn: api.authStatus,
@@ -233,7 +200,6 @@ function AuthenticatedApp() {
   const authenticated = Boolean(authQuery.data?.authenticated);
   const vaultUnlocked = Boolean(authQuery.data?.vaultUnlocked);
 
-  // Connected storage accounts
   const accountsQuery = useQuery({
     queryKey: ['accounts'],
     queryFn: api.listAccounts,
@@ -243,7 +209,6 @@ function AuthenticatedApp() {
 
   const accounts = accountsQuery.data?.accounts || [];
 
-  // Keep activeAccountId valid
   useEffect(() => {
     if (accounts.length === 0) {
       setActiveAccountId(null);
@@ -269,7 +234,6 @@ function AuthenticatedApp() {
     [accounts, activeAccountId]
   );
 
-  // Realtime SSE subscription (/api/events) with trailing debounce so 10x upload bursts don't hammer MySQL
   useEffect(() => {
     if (!authenticated) return;
     let sseTimer: number | undefined;
@@ -288,7 +252,6 @@ function AuthenticatedApp() {
     };
   }, [authenticated, qc]);
 
-  // PWA Service Worker update notification
   useEffect(() => {
     const onSwUpdate = (e: Event) => {
       const reg = (e as CustomEvent<ServiceWorkerRegistration>).detail;
@@ -298,7 +261,6 @@ function AuthenticatedApp() {
     return () => window.removeEventListener('lvn-sw-update', onSwUpdate);
   }, []);
 
-  // Optional Idle Auto-Lock timer (locks session back to Face ID / Touch ID after inactivity)
   useEffect(() => {
     if (!authenticated || autoLockMins <= 0) return;
     let timer = window.setTimeout(() => {
@@ -319,7 +281,6 @@ function AuthenticatedApp() {
     };
   }, [authenticated, autoLockMins, qc]);
 
-  // Data queries for active account
   const accId = activeAccount?.id || 0;
   const trimmedSearch = search.trim();
 
@@ -425,7 +386,6 @@ function AuthenticatedApp() {
     staleTime: 30_000,
   });
 
-  // Single authoritative macOS Finder bottom Path Bar trail (zero duplicate paths!)
   const finderPathItems = useMemo<Breadcrumb[]>(() => {
     if (selectedFile && selectedFiles.length === 1) {
       if (selectedPathQuery.data?.breadcrumbs?.length) {
@@ -540,6 +500,38 @@ function AuthenticatedApp() {
       go();
     },
     [vaultUnlocked, requireVault, navigateRoute, clearSelection]
+  );
+
+  const handleSwitchAccount = useCallback(
+    (id: number) => {
+      setActiveAccountId(id);
+      localStorage.setItem('lvn-accountId', String(id));
+      navigateRoute({
+        isSettings: false,
+        section: 'drive',
+        folderId: 'root',
+        activeTagId: null,
+        fileType: 'all',
+        search: '',
+      });
+      clearSelection();
+    },
+    [navigateRoute, clearSelection]
+  );
+
+  const handleSelectTag = useCallback(
+    (id: number) => {
+      navigateRoute({
+        isSettings: false,
+        section: 'drive',
+        folderId: 'root',
+        activeTagId: id,
+        fileType: 'all',
+        search: '',
+      });
+      clearSelection();
+    },
+    [navigateRoute, clearSelection]
   );
 
   const handleToggleProtect = useCallback(
@@ -1120,7 +1112,6 @@ function AuthenticatedApp() {
         }}
       />
 
-      {/* Subtle Finder-style drop ring (no blur or modal clutter) */}
       {draggingExternal && (
         <div
           className="fixed inset-0 z-50 pointer-events-none"
@@ -1135,33 +1126,11 @@ function AuthenticatedApp() {
         <Sidebar
           accounts={accounts}
           activeAccount={activeAccount}
-          onSelectAccount={(id) => {
-            setActiveAccountId(id);
-            localStorage.setItem('lvn-accountId', String(id));
-            navigateRoute({
-              isSettings: false,
-              section: 'drive',
-              folderId: 'root',
-              activeTagId: null,
-              fileType: 'all',
-              search: '',
-            });
-            clearSelection();
-          }}
+          onSelectAccount={handleSwitchAccount}
           section={section}
           activeTagId={activeTagId}
           onSelectSection={handleSelectSection}
-          onSelectTag={(id) => {
-            navigateRoute({
-              isSettings: false,
-              section: 'drive',
-              folderId: 'root',
-              activeTagId: id,
-              fileType: 'all',
-              search: '',
-            });
-            clearSelection();
-          }}
+          onSelectTag={handleSelectTag}
           counts={countsQuery.data}
           transferCount={pendingBadgeCount}
           tags={tags}
@@ -1174,39 +1143,16 @@ function AuthenticatedApp() {
           onDropToTrash={(ids) => void handleDropToTrash(ids)}
         />
 
-        {/* Native iOS Bottom Browse Sheet (replaces Android slide-out drawer on mobile) */}
         <MobileBrowseSheet
           open={sidebarOpen}
           onClose={() => setSidebarOpen(false)}
           accounts={accounts}
           activeAccount={activeAccount}
-          onSelectAccount={(id) => {
-            setActiveAccountId(id);
-            localStorage.setItem('lvn-accountId', String(id));
-            navigateRoute({
-              isSettings: false,
-              section: 'drive',
-              folderId: 'root',
-              activeTagId: null,
-              fileType: 'all',
-              search: '',
-            });
-            clearSelection();
-          }}
+          onSelectAccount={handleSwitchAccount}
           section={section}
           activeTagId={activeTagId}
           onSelectSection={handleSelectSection}
-          onSelectTag={(id) => {
-            navigateRoute({
-              isSettings: false,
-              section: 'drive',
-              folderId: 'root',
-              activeTagId: id,
-              fileType: 'all',
-              search: '',
-            });
-            clearSelection();
-          }}
+          onSelectTag={handleSelectTag}
           counts={countsQuery.data}
           transferCount={pendingBadgeCount}
           tags={tags}
@@ -1215,7 +1161,6 @@ function AuthenticatedApp() {
           onOpenSettings={openSettings}
         />
 
-        {/* Workspace Area: Center Column (Floating Header scoped ONLY here!) + Right Detail Inspector */}
         <div className="flex-1 flex min-h-0 min-w-0">
           <div className="flex-1 flex flex-col min-w-0 min-h-0 relative">
             <FloatingHeader
@@ -1303,7 +1248,6 @@ function AuthenticatedApp() {
                 </div>
               ) : (
                 <>
-                  {/* Mobile Pull-to-Refresh indicator */}
                   {(pullPx > 8 || pullRefreshing) && (
                     <div
                       style={{ height: Math.max(pullRefreshing ? 36 : 0, Math.min(pullPx, 48)) }}
@@ -1328,7 +1272,6 @@ function AuthenticatedApp() {
                     </div>
                   )}
 
-                  {/* Sync progress banner when initial full sync is running */}
                   {activeAccount.syncStatus === 'syncing' && (
                     <div
                       style={{ background: 'var(--card)' }}
@@ -1341,217 +1284,44 @@ function AuthenticatedApp() {
                     </div>
                   )}
 
-                  {/* Unified View Header: Title / Mobile Select Bar / Mobile Inline Breadcrumb + Compact Controls + Type Chips */}
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 mb-3.5">
-                    {selectMode ? (
-                      <div className="lg:hidden flex items-center justify-between gap-2 w-full">
-                        <div className="flex items-center gap-2.5 text-xs">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (selectedIds.size >= files.length) {
-                                setSelectedIds(new Set());
-                              } else {
-                                setSelectedIds(new Set(files.map((f) => f.id)));
-                              }
-                            }}
-                            style={{ color: 'var(--primary)' }}
-                            className="font-medium cursor-pointer"
-                          >
-                            {selectedIds.size >= files.length ? 'Deselect All' : 'Select All'}
-                          </button>
-                          <span className="mono" style={{ color: 'var(--ink-3)' }}>
-                            {selectedIds.size} selected
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={clearSelection}
-                          style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-                          className="h-7 px-3 rounded-full text-xs font-medium cursor-pointer"
-                        >
-                          Done
-                        </button>
-                      </div>
-                    ) : null}
+                  <WorkspaceHeader
+                    section={section}
+                    folderId={folderId}
+                    activeTagId={activeTagId}
+                    fileType={fileType}
+                    trimmedSearch={trimmedSearch}
+                    view={view}
+                    gridScale={gridScale}
+                    files={files}
+                    tags={tags}
+                    crumbs={crumbs}
+                    finderPathItems={finderPathItems}
+                    selectMode={selectMode}
+                    selectedIds={selectedIds}
+                    isViewLocked={isViewLocked}
+                    vaultUnlocked={vaultUnlocked}
+                    organizerConfigured={organizerConfigured}
+                    onEnterSelectMode={() => setSelectMode(true)}
+                    onToggleSelectAll={() => {
+                      if (selectedIds.size >= files.length) setSelectedIds(new Set());
+                      else setSelectedIds(new Set(files.map((f) => f.id)));
+                    }}
+                    onClearSelection={clearSelection}
+                    onOpenFolder={openFolder}
+                    onGridScaleChange={(next) => {
+                      setGridScale(next);
+                      localStorage.setItem('lvn-gridScale', String(next));
+                    }}
+                    onLockVault={() => void handleLockVault()}
+                    onEmptyTrash={() => setDeleteConfirmFiles(files)}
+                    onFilterTypeChange={(key) => {
+                      navigateRoute({ ...route, fileType: key });
+                      if (key === 'image') setView('grid');
+                      clearSelection();
+                    }}
+                    onOpenOrganize={(id, name) => setOrganizeTarget({ folderId: id, folderName: name })}
+                  />
 
-                    <div className={`${selectMode ? 'hidden lg:flex' : 'flex'} items-center justify-between gap-2 min-w-0`}>
-                      {/* Mobile inline clickable breadcrumb when inside a subfolder; otherwise clean title */}
-                      {section !== 'dashboard' && section !== 'shares' && section !== 'transfers' && finderPathItems.length > 1 ? (
-                        <div className="md:hidden flex items-center gap-0.5 overflow-x-auto no-scrollbar whitespace-nowrap min-w-0 text-[13px]">
-                          {finderPathItems.map((seg, idx) => {
-                            const isLast = idx === finderPathItems.length - 1;
-                            const clickable = seg.isFolder && (!isLast || finderPathItems.length > 1);
-                            return (
-                              <span key={`${seg.id}-${idx}`} className="inline-flex items-center gap-0.5 shrink-0">
-                                {idx > 0 && (
-                                  <ChevronRight size={12} className="shrink-0 opacity-45" style={{ color: 'var(--ink-3)' }} />
-                                )}
-                                <button
-                                  type="button"
-                                  disabled={!clickable}
-                                  onClick={() => clickable && openFolder(seg.id || 'root')}
-                                  style={{ color: isLast ? 'var(--ink)' : 'var(--ink-2)' }}
-                                  className={`max-w-[140px] truncate ${isLast ? 'font-semibold' : 'font-normal'} ${
-                                    clickable ? 'cursor-pointer' : 'cursor-default'
-                                  }`}
-                                >
-                                  {seg.name}
-                                </button>
-                              </span>
-                            );
-                          })}
-                        </div>
-                      ) : null}
-
-                      <div
-                        className={`${
-                          section !== 'dashboard' && section !== 'shares' && section !== 'transfers' && finderPathItems.length > 1
-                            ? 'hidden md:flex'
-                            : 'flex'
-                        } items-center gap-2 min-w-0 text-sm font-semibold tracking-[-0.01em] truncate`}
-                      >
-                        {trimmedSearch ? (
-                          <span className="truncate">Search: &ldquo;{trimmedSearch}&rdquo;</span>
-                        ) : activeTagId ? (
-                          <span className="truncate">#{tags.find((t) => t.id === activeTagId)?.name}</span>
-                        ) : section !== 'drive' ? (
-                          <span className="capitalize">
-                            {section === 'shares'
-                              ? 'Shared Links'
-                              : section === 'dashboard'
-                                ? 'Storage Analytics'
-                                : section === 'transfers'
-                                  ? 'Transfers'
-                                  : section}
-                          </span>
-                        ) : (
-                          <span className="truncate">{crumbs[crumbs.length - 1]?.name || 'My Drive'}</span>
-                        )}
-                      </div>
-
-                      {/* Mobile/tablet compact right controls flush on the exact same title line */}
-                      {section !== 'dashboard' && section !== 'shares' && section !== 'transfers' && (
-                        <div className="lg:hidden flex items-center gap-1.5 shrink-0">
-                          {files.length > 0 && !isViewLocked && (
-                            <button
-                              type="button"
-                              onClick={() => setSelectMode(true)}
-                              style={{ color: 'var(--primary)', background: 'var(--card)', borderColor: 'var(--border)' }}
-                              className="rounded-full h-7 px-2.5 border text-[11px] font-medium cursor-pointer"
-                            >
-                              Select
-                            </button>
-                          )}
-                          {view === 'grid' && (
-                            <div
-                              style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-                              className="md:hidden rounded-full h-7 px-1 border inline-flex items-center gap-0.5"
-                            >
-                              <button
-                                type="button"
-                                aria-label="Zoom out"
-                                disabled={gridScale <= 1}
-                                onClick={() => {
-                                  const next = Math.max(1, gridScale - 1);
-                                  setGridScale(next);
-                                  localStorage.setItem('lvn-gridScale', String(next));
-                                }}
-                                className="w-6 h-6 rounded-full flex items-center justify-center disabled:opacity-30 cursor-pointer"
-                                style={{ color: 'var(--ink-2)' }}
-                              >
-                                <Minus size={11} />
-                              </button>
-                              <button
-                                type="button"
-                                aria-label="Zoom in"
-                                disabled={gridScale >= 5}
-                                onClick={() => {
-                                  const next = Math.min(5, gridScale + 1);
-                                  setGridScale(next);
-                                  localStorage.setItem('lvn-gridScale', String(next));
-                                }}
-                                className="w-6 h-6 rounded-full flex items-center justify-center disabled:opacity-30 cursor-pointer"
-                                style={{ color: 'var(--ink-2)' }}
-                              >
-                                <Plus size={11} />
-                              </button>
-                            </div>
-                          )}
-                          {vaultUnlocked && (
-                            <button
-                              type="button"
-                              onClick={() => void handleLockVault()}
-                              style={{ color: 'var(--primary)', background: 'var(--card)', borderColor: 'var(--border)' }}
-                              className="md:hidden rounded-full h-7 px-2.5 border inline-flex items-center gap-1 text-[11px] font-medium cursor-pointer"
-                            >
-                              <Lock size={11} />
-                              <span>Lock</span>
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {section === 'trash' && !isViewLocked && files.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setDeleteConfirmFiles(files)}
-                        style={{ color: 'var(--error)', background: 'var(--card)' }}
-                        className="self-start sm:self-auto px-3 py-1.5 rounded-full b-all text-xs font-medium inline-flex items-center gap-1.5 hover:bg-red-500/10 whitespace-nowrap cursor-pointer"
-                      >
-                        <Trash2 size={13} />
-                        <span>Empty Trash</span>
-                      </button>
-                    )}
-
-                    {section !== 'shares' && section !== 'trash' && section !== 'dashboard' && section !== 'transfers' && (
-                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 -mx-2.5 px-2.5 sm:mx-0 sm:px-0">
-                        {TYPE_CHIPS.map(([key, label]) => {
-                          const active = fileType === key;
-                          return (
-                            <button
-                              key={key}
-                              type="button"
-                              onClick={() => {
-                                hapticTap();
-                                navigateRoute({ ...route, fileType: key });
-                                if (key === 'image') setView('grid');
-                                clearSelection();
-                              }}
-                              style={
-                                active
-                                  ? { background: 'var(--primary)', color: 'var(--primary-ink)', borderColor: 'var(--primary)' }
-                                  : { background: 'var(--card)', color: 'var(--ink-2)', borderColor: 'var(--border)' }
-                              }
-                              className="px-2.5 py-1 rounded-full text-[11px] border font-medium transition-colors cursor-pointer whitespace-nowrap"
-                            >
-                              {label}
-                            </button>
-                          );
-                        })}
-
-                        {organizerConfigured && section === 'drive' && !activeTagId && !trimmedSearch && !isViewLocked && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setOrganizeTarget({
-                                folderId,
-                                folderName: crumbs[crumbs.length - 1]?.name || 'My Drive',
-                              })
-                            }
-                            style={{ background: 'var(--card)', color: 'var(--primary)', borderColor: 'var(--border)' }}
-                            className="px-2.5 py-1 rounded-full text-[11px] border font-medium inline-flex items-center gap-1 hover:opacity-85 cursor-pointer whitespace-nowrap"
-                          >
-                            <FolderTree size={11} />
-                            <span>Organize</span>
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Main View */}
                   {section === 'transfers' && !trimmedSearch ? (
                     <TransfersView
                       transfers={transfers}
@@ -1668,7 +1438,6 @@ function AuthenticatedApp() {
               )}
             </main>
 
-            {/* Desktop-only macOS Finder Bottom Path + Status + Zoom Bar (hidden on Dashboard, Transfers & Mobile) */}
             {activeAccount && section !== 'dashboard' && section !== 'transfers' && (
               <FinderPathBar
                 items={finderPathItems}
@@ -1690,7 +1459,6 @@ function AuthenticatedApp() {
             )}
           </div>
 
-          {/* Desktop Right Detail Inspector (toggleable from macOS toolbar, hidden on Analytics & Transfers) */}
           {activeAccount && inspectorOpen && section !== 'dashboard' && section !== 'transfers' && (
             <aside
               style={{ background: 'var(--sidebar)' }}
@@ -1734,7 +1502,6 @@ function AuthenticatedApp() {
         </div>
       </div>
 
-      {/* Unified Floating iOS Dock Capsule */}
       <FloatingDock
         section={section}
         activeTagId={activeTagId}
@@ -1742,7 +1509,6 @@ function AuthenticatedApp() {
         onUploadClick={() => fileInputRef.current?.click()}
       />
 
-      {/* Mobile Bottom Sheet Detail Panel */}
       {mobileSheetOpen && selectedFile && activeAccount && (
         <div
           className="fixed inset-0 z-50 lg:hidden flex items-end justify-center bg-black/50 ios-backdrop-in"
@@ -1811,7 +1577,6 @@ function AuthenticatedApp() {
         </div>
       )}
 
-      {/* Lightbox & Modals */}
       {activeAccount && (
         <>
           <ContextMenu
@@ -2028,7 +1793,6 @@ function AuthenticatedApp() {
         </>
       )}
 
-      {/* Vault Unlock Modal (Trash & Protected Folders) */}
       <VaultUnlockModal
         open={Boolean(vaultModal)}
         title={vaultModal?.title || 'Vault Locked'}
@@ -2046,164 +1810,36 @@ function AuthenticatedApp() {
         }}
       />
 
-      {/* Floating Clipboard Paste Bar (works cleanly on both Mac & iPhone/iPad!) */}
-      {activeAccount &&
-        clipboard &&
-        clipboard.files.length > 0 &&
-        selectedFiles.length <= 1 &&
-        section !== 'trash' &&
-        section !== 'shares' &&
-        section !== 'dashboard' &&
-        section !== 'transfers' && (
-          <div className="fixed ios-above-dock md:bottom-12 left-1/2 -translate-x-1/2 z-30">
-            <div className="ios-glass pl-3 pr-1.5 py-1.5 rounded-full flex items-center gap-2 text-xs whitespace-nowrap">
-              <button
-                type="button"
-                onClick={() => void handlePasteInternal()}
-                style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-                className="px-3 py-1 rounded-full inline-flex items-center gap-1.5 font-medium hover:brightness-95 cursor-pointer"
-              >
-                <ClipboardPaste size={13} />
-                <span>
-                  {clipboard.mode === 'cut'
-                    ? `Move ${clipboard.files.length === 1 ? '1 item' : `${clipboard.files.length} items`} here`
-                    : `Paste ${clipboard.files.length === 1 ? '1 item' : `${clipboard.files.length} items`}`}
-                </span>
-              </button>
-              <button
-                type="button"
-                title="Clear clipboard"
-                onClick={() => setClipboard(null)}
-                style={{ color: 'var(--ink-3)' }}
-                className="p-1.5 rounded-full hover:bg-[var(--surface)] cursor-pointer"
-              >
-                <X size={13} />
-              </button>
-            </div>
-          </div>
-        )}
-
-      {/* Floating Multi-Select Bulk Action Bar (mobile/tablet only — desktop uses right inspector, zero duplicate bars!) */}
-      {activeAccount && ((selectMode && selectedFiles.length >= 1) || selectedFiles.length > 1) && (
-        <div className="lg:hidden fixed ios-above-dock md:bottom-12 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-20px)]">
-          <div className="ios-glass px-2.5 py-2 rounded-full flex items-center gap-1.5 text-xs whitespace-nowrap overflow-x-auto no-scrollbar">
-            <span className="font-semibold px-1.5 mono">{selectedFiles.length} selected</span>
-            <div className="h-4 w-px" style={{ background: 'var(--border)' }} />
-
-            {section === 'trash' ? (
-              <>
-                {selectedFiles.some((f) => f.canTrash) && (
-                  <button
-                    type="button"
-                    disabled={bulkBusy}
-                    onClick={() => {
-                      const targets = selectedFiles.filter((f) => f.canTrash);
-                      void runBatchAction(
-                        targets,
-                        (f) => api.updateFile(accId, f.id, { trashed: false }),
-                        `Restored ${targets.length} items`
-                      );
-                    }}
-                    className="px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] disabled:opacity-50 cursor-pointer"
-                  >
-                    <RotateCcw size={13} />
-                    <span>{bulkBusy ? 'Working...' : 'Restore'}</span>
-                  </button>
-                )}
-                {selectedFiles.some((f) => f.canDelete) && (
-                  <button
-                    type="button"
-                    disabled={bulkBusy}
-                    onClick={() => setDeleteConfirmFiles(selectedFiles.filter((f) => f.canDelete))}
-                    style={{ color: 'var(--error)' }}
-                    className="px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 hover:bg-red-500/10 disabled:opacity-50 cursor-pointer"
-                  >
-                    <Trash2 size={13} />
-                    <span>Delete</span>
-                  </button>
-                )}
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const shouldStar = selectedFiles.some((f) => !f.starred);
-                    await Promise.all(
-                      selectedFiles.map((f) => api.updateFile(accId, f.id, { starred: shouldStar }))
-                    );
-                    refreshData();
-                    showToast(
-                      shouldStar ? `Starred ${selectedFiles.length} items` : `Unstarred ${selectedFiles.length} items`
-                    );
-                  }}
-                  className="px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer"
-                >
-                  <Star size={13} />
-                  <span>Star</span>
-                </button>
-                {selectedFiles.some((f) => !f.isFolder) && (
-                  <button
-                    type="button"
-                    onClick={() => void handleNativeShare(selectedFiles)}
-                    className="px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer"
-                  >
-                    <Share size={13} />
-                    <span>Send</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => handleCopyFiles(selectedFiles)}
-                  className="px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer"
-                >
-                  <Copy size={13} />
-                  <span>Copy</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCompressFiles(selectedFiles)}
-                  className="px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer"
-                >
-                  <Archive size={13} />
-                  <span>Compress</span>
-                </button>
-                {selectedFiles.some((f) => f.canMove) && (
-                  <button
-                    type="button"
-                    onClick={() => setMoveFiles(selectedFiles.filter((f) => f.canMove))}
-                    className="px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer"
-                  >
-                    <FolderInput size={13} />
-                    <span>Move</span>
-                  </button>
-                )}
-                {selectedFiles.some((f) => f.canTrash) && (
-                  <button
-                    type="button"
-                    disabled={bulkBusy}
-                    onClick={() => requestTrashFiles(selectedFiles.filter((f) => f.canTrash))}
-                    style={{ color: 'var(--error)' }}
-                    className="px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 hover:bg-red-500/10 disabled:opacity-50 cursor-pointer"
-                  >
-                    <Trash2 size={13} />
-                    <span>{bulkBusy ? 'Working...' : 'Trash'}</span>
-                  </button>
-                )}
-              </>
-            )}
-
-            <button
-              type="button"
-              title="Clear selection (Esc)"
-              onClick={clearSelection}
-              style={{ color: 'var(--ink-3)' }}
-              className="p-1 rounded-full hover:bg-[var(--surface)] cursor-pointer"
-            >
-              <X size={14} />
-            </button>
-          </div>
-        </div>
+      {activeAccount && (
+        <MobileBulkBar
+          section={section}
+          clipboard={clipboard}
+          selectedFiles={selectedFiles}
+          selectMode={selectMode}
+          bulkBusy={bulkBusy}
+          onPaste={() => void handlePasteInternal()}
+          onClearClipboard={() => setClipboard(null)}
+          onRestoreSelected={(targets) =>
+            void runBatchAction(
+              targets,
+              (f) => api.updateFile(accId, f.id, { trashed: false }),
+              `Restored ${targets.length} items`
+            )
+          }
+          onDeletePermanentSelected={(targets) => setDeleteConfirmFiles(targets)}
+          onToggleStarSelected={async (targets) => {
+            const shouldStar = targets.some((f) => !f.starred);
+            await Promise.all(targets.map((f) => api.updateFile(accId, f.id, { starred: shouldStar })));
+            refreshData();
+            showToast(shouldStar ? `Starred ${targets.length} items` : `Unstarred ${targets.length} items`);
+          }}
+          onNativeShareSelected={(targets) => void handleNativeShare(targets)}
+          onCopySelected={handleCopyFiles}
+          onCompressSelected={(targets) => setCompressFiles(targets)}
+          onMoveSelected={(targets) => setMoveFiles(targets)}
+          onTrashSelected={requestTrashFiles}
+          onClearSelection={clearSelection}
+        />
       )}
 
       <TransferMiniPill

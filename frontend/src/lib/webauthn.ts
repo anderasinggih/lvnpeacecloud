@@ -1,4 +1,3 @@
-// Native browser WebAuthn / Passkey helpers (Face ID, Touch ID, Windows Hello) — zero external dependencies.
 
 function b64urlToBuf(input: string): ArrayBuffer {
   const pad = '='.repeat((4 - (input.length % 4)) % 4);

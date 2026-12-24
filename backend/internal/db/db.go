@@ -69,7 +69,6 @@ func (d *DB) Close() error {
 	return d.sql.Close()
 }
 
-// Migrate executes embedded numbered SQL files in lexicographical order and records them in schema_migrations.
 func (d *DB) Migrate(ctx context.Context) error {
 	if _, err := d.sql.ExecContext(ctx, `
 		CREATE TABLE IF NOT EXISTS schema_migrations (

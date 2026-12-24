@@ -106,8 +106,7 @@ export function FloatingHeader({
 
   return (
     <div className="fixed md:absolute top-0 inset-x-0 z-20 floating-top-wrap px-2.5 sm:px-5 pointer-events-none">
-      <header className="ios-glass pointer-events-auto h-12 md:h-11 rounded-full px-2 sm:px-2.5 flex items-center justify-between gap-1.5 max-w-full">
-        {/* Left: Native iOS Account Avatar (mobile) + Finder Back/Forward (desktop) + Seamless Search */}
+      <header className="ios-glass pointer-events-auto h-[52px] md:h-11 rounded-full px-2.5 flex items-center justify-between gap-1.5 max-w-full">
         <div className="flex items-center gap-1 flex-1 min-w-0">
           <button
             type="button"
@@ -141,7 +140,6 @@ export function FloatingHeader({
             )}
           </button>
 
-          {/* macOS Finder Back / Forward */}
           <div className="hidden sm:flex items-center shrink-0">
             <button
               type="button"
@@ -195,13 +193,11 @@ export function FloatingHeader({
           </div>
         </div>
 
-        {/* Right: Clean macOS Finder Toolbar Controls */}
         <div ref={menuWrapRef} className="relative flex items-center gap-0.5 shrink-0">
           {showFileControls && (
             <>
               <div className="h-4 w-px mx-1" style={{ background: 'var(--border)' }} />
 
-              {/* View Switch */}
               <button
                 type="button"
                 title="List view"
@@ -235,7 +231,6 @@ export function FloatingHeader({
                 <LayoutGrid size={15} />
               </button>
 
-              {/* Sort By Popover Button */}
               <button
                 type="button"
                 title="Sort by"
@@ -253,7 +248,6 @@ export function FloatingHeader({
                 <ArrowUpDown size={14.5} />
               </button>
 
-              {/* Desktop Inspector Toggle */}
               <button
                 type="button"
                 title={inspectorOpen ? 'Hide Inspector' : 'Show Inspector'}
@@ -268,7 +262,6 @@ export function FloatingHeader({
                 <PanelRight size={15} />
               </button>
 
-              {/* Finder Action Menu (...) */}
               <button
                 type="button"
                 title="Actions"
@@ -288,7 +281,6 @@ export function FloatingHeader({
             </>
           )}
 
-          {/* macOS Sort By Popover */}
           {openMenu === 'sort' && (
             <div
               style={{ background: 'var(--card)' }}
@@ -354,7 +346,6 @@ export function FloatingHeader({
             </div>
           )}
 
-          {/* macOS Finder More Actions Popover */}
           {openMenu === 'more' && (
             <div
               style={{ background: 'var(--card)' }}

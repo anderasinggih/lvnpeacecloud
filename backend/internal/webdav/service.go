@@ -28,7 +28,7 @@ import (
 const (
 	webdavChunkSize  = 4 * 1024 * 1024
 	authCacheTTL     = 60 * time.Second
-	maxWebDAVReadBuf = 24 * 1024 * 1024 // Buffer up to 24 MiB for instant macOS Finder seeking
+	maxWebDAVReadBuf = 24 * 1024 * 1024
 )
 
 type cachedAuth struct {
@@ -36,7 +36,6 @@ type cachedAuth struct {
 	expiresAt time.Time
 }
 
-// Service exposes a clean RFC 4918 Class 2 WebDAV mount for macOS Finder / Windows Explorer.
 type Service struct {
 	db       *db.DB
 	provider storage.Provider
@@ -121,8 +120,6 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	handler.ServeHTTP(w, r)
 }
 
-// isMacMetadataFile detects macOS Finder sidecar clutter (.DS_Store, ._*, .Spotlight-V100, etc.)
-// so Finder operations succeed smoothly without polluting Google Drive.
 func isMacMetadataFile(cleanPath string) bool {
 	base := path.Base(cleanPath)
 	return base == ".DS_Store" ||
@@ -150,7 +147,6 @@ func cleanWebDAVPath(name string) string {
 	return p
 }
 
-// resolvePath walks the MySQL index from My Drive root (excluding Trash and Protected Folders).
 func (dfs *driveFS) resolvePath(ctx context.Context, rawPath string) (*model.FileRecord, error) {
 	p := cleanWebDAVPath(rawPath)
 	if p == "/" {
@@ -313,7 +309,6 @@ func (dfs *driveFS) OpenFile(ctx context.Context, name string, flag int, _ os.Fi
 	p := cleanWebDAVPath(name)
 	isWrite := flag&(os.O_WRONLY|os.O_RDWR|os.O_CREATE|os.O_TRUNC) != 0
 
-	// Silently absorb macOS Finder .DS_Store & ._* writes so Drive stays spotless
 	if isMacMetadataFile(p) {
 		if isWrite {
 			return &discardFile{name: path.Base(p)}, nil
@@ -339,11 +334,11 @@ func (dfs *driveFS) OpenFile(ctx context.Context, name string, flag int, _ os.Fi
 			return nil, err
 		}
 		return &uploadFile{
-			ctx:        context.Background(),
-			provider:   dfs.provider,
-			accountID:  dfs.accountID,
-			parentID:   parent.ID,
-			name:       base,
+			ctx:       context.Background(),
+			provider:  dfs.provider,
+			accountID: dfs.accountID,
+			parentID:  parent.ID,
+			name:      base,
 			existingID: func() string {
 				if existing != nil {
 					return existing.ID
@@ -389,8 +384,6 @@ func (dfs *driveFS) OpenFile(ctx context.Context, name string, flag int, _ os.Fi
 	}, nil
 }
 
-// --- FileInfo ---
-
 type driveFileInfo struct {
 	rec model.FileRecord
 }
@@ -427,8 +420,6 @@ func (fi driveFileInfo) ContentType(_ context.Context) (string, error) {
 	return "application/octet-stream", nil
 }
 
-// --- Directory Handle ---
-
 type dirFile struct {
 	info    driveFileInfo
 	entries []os.FileInfo
@@ -457,8 +448,6 @@ func (d *dirFile) Readdir(count int) ([]fs.FileInfo, error) {
 	d.offset = end
 	return out, nil
 }
-
-// --- Streaming Download Handle (supports Seek for macOS Finder / Quick Look) ---
 
 type downloadFile struct {
 	ctx       context.Context
@@ -495,7 +484,6 @@ func (f *downloadFile) ensureOpen() error {
 		return err
 	}
 
-	// Small/medium files (<= 24 MiB) buffered once so Finder's multiple Seek calls are instant
 	if f.offset == 0 && f.rec.Size > 0 && f.rec.Size <= maxWebDAVReadBuf {
 		defer resp.Body.Close()
 		data, err := io.ReadAll(resp.Body)
@@ -562,8 +550,6 @@ func (f *downloadFile) Close() error {
 	return nil
 }
 
-// --- Upload Handle (buffers to temp file, then uploads in 4 MiB resumable chunks on Close) ---
-
 type uploadFile struct {
 	ctx        context.Context
 	provider   storage.Provider
@@ -610,7 +596,6 @@ func (u *uploadFile) Close() error {
 	uploadCtx, cancel := context.WithTimeout(u.ctx, 15*time.Minute)
 	defer cancel()
 
-	// If overwriting an existing file with the same name, safely trash the previous copy first
 	if u.existingID != "" {
 		trashed := true
 		_, _ = u.provider.UpdateFile(uploadCtx, u.accountID, u.existingID, storage.UpdatePatch{Trashed: &trashed})
@@ -657,8 +642,6 @@ func (u *uploadFile) Close() error {
 	}
 	return u.tmp.Close()
 }
-
-// --- Discard Handle for macOS Finder .DS_Store / ._* clutter ---
 
 type discardFile struct {
 	name string

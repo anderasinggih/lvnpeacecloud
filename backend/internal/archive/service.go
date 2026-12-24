@@ -23,8 +23,8 @@ import (
 )
 
 const (
-	uploadChunkSize = 4 * 1024 * 1024   // 4 MiB chunks for resumable upload
-	maxInspectBytes = 150 * 1024 * 1024 // 150 MiB cap for archive inspection
+	uploadChunkSize = 4 * 1024 * 1024
+	maxInspectBytes = 150 * 1024 * 1024
 	maxInspectItems = 500
 )
 
@@ -82,7 +82,6 @@ func IsExtractable(name string) bool {
 		strings.HasSuffix(lower, ".tar")
 }
 
-// CleanArchivePath defends against Zip-Slip path traversal and skips macOS metadata clutter.
 func CleanArchivePath(raw string) (string, bool) {
 	p := strings.ReplaceAll(raw, "\\", "/")
 	p = path.Clean("/" + p)
@@ -124,7 +123,6 @@ func (s *Service) Compress(ctx context.Context, accountID int64, req CompressReq
 		return nil, err
 	}
 
-	// Build archive filename
 	archiveName := strings.TrimSpace(req.ArchiveName)
 	if archiveName == "" {
 		first, err := s.db.GetFile(ctx, accountID, req.FileIDs[0])
@@ -143,7 +141,6 @@ func (s *Service) Compress(ctx context.Context, accountID int64, req CompressReq
 		parentID = acc.RootFolderID
 	}
 
-	// Create temporary zip file on disk (low RAM usage for shared hosting)
 	tmpFile, err := os.CreateTemp("", "lvn-zip-*.zip")
 	if err != nil {
 		return nil, err
@@ -211,7 +208,6 @@ func (s *Service) addRecordToZip(ctx context.Context, accountID int64, zw *zip.W
 		return nil
 	}
 
-	// Skip Google native Docs/Sheets/Slides (0-byte virtual files that cannot be alt=media streamed directly)
 	if strings.HasPrefix(rec.MimeType, "application/vnd.google-apps.") {
 		return nil
 	}
@@ -254,7 +250,6 @@ func (s *Service) Extract(ctx context.Context, accountID int64, req ExtractReque
 		destParent = acc.RootFolderID
 	}
 
-	// Download archive to temp file on disk
 	stream, err := s.provider.StreamFile(ctx, accountID, rec.ID, "")
 	if err != nil {
 		return nil, fmt.Errorf("download archive: %w", err)
@@ -274,7 +269,6 @@ func (s *Service) Extract(ctx context.Context, accountID int64, req ExtractReque
 		return nil, copyErr
 	}
 
-	// Create root destination subfolder (macOS Archive Utility behavior)
 	targetFolderID := destParent
 	targetFolderName := ""
 	if req.CreateSubfolder {
@@ -511,7 +505,6 @@ func (s *Service) uploadLocalFile(ctx context.Context, accountID int64, parentID
 	return nil, errors.New("upload ended without completion record")
 }
 
-// Inspect reads the contents table of a .zip, .tar.gz, .tgz, or .tar archive without extracting it.
 func (s *Service) Inspect(ctx context.Context, accountID int64, fileID string) (*InspectResult, error) {
 	meta, err := s.db.GetFile(ctx, accountID, fileID)
 	if err != nil {

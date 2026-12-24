@@ -79,7 +79,6 @@ export function Sidebar({
       className="hidden md:flex static w-60 shrink-0 b-r flex-col justify-between"
     >
         <div className="px-3.5 pb-3.5 pt-safe-sidebar space-y-5 overflow-y-auto">
-          {/* Brand + Account Switcher */}
           <div className="flex items-center justify-between px-1.5 pt-0.5">
             <div className="flex items-center gap-2.5 min-w-0">
               <div
@@ -113,7 +112,6 @@ export function Sidebar({
             </div>
           </div>
 
-          {/* Primary Actions */}
           <div className="grid grid-cols-2 gap-2 px-0.5">
             <button
               type="button"
@@ -137,7 +135,6 @@ export function Sidebar({
             </button>
           </div>
 
-          {/* Main Navigation */}
           <nav className="space-y-0.5 text-[13px]">
             {navItems.map(({ id, label, icon: Icon, count }) => {
               const active = !activeTagId && section === id;
@@ -190,7 +187,6 @@ export function Sidebar({
             })}
           </nav>
 
-          {/* Local Custom Tags */}
           <div className="pt-3 b-t space-y-2">
             <div className="flex items-center justify-between px-2">
               <span className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
@@ -239,7 +235,6 @@ export function Sidebar({
           </div>
         </div>
 
-        {/* Footer: Storage & Settings */}
         <div className="p-3.5 b-t space-y-3 text-xs pb-safe">
           {activeAccount && (
             <div className="space-y-1.5">

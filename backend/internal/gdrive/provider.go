@@ -144,7 +144,6 @@ func (p *Provider) UpdateFile(ctx context.Context, accountID int64, fileID strin
 	return rec, nil
 }
 
-// CopyFile performs a fast server-side Google Drive copy (recursive for folders, guarding against self-nesting).
 func (p *Provider) CopyFile(ctx context.Context, accountID int64, fileID, destParentID string) (model.FileRecord, error) {
 	srv, err := p.oauth.DriveService(ctx, accountID)
 	if err != nil {
@@ -163,7 +162,6 @@ func (p *Provider) CopyFile(ctx context.Context, accountID int64, fileID, destPa
 		return model.FileRecord{}, err
 	}
 
-	// Prevent infinite recursion when copying a folder into itself or one of its descendants
 	if src.IsFolder {
 		if inside, err := p.db.IsDescendantOf(ctx, accountID, destParentID, src.ID); err == nil && inside {
 			return model.FileRecord{}, errors.New("cannot copy a folder inside itself")
@@ -206,7 +204,6 @@ func (p *Provider) copyRecursive(ctx context.Context, srv *drive.Service, accoun
 		return rec, nil
 	}
 
-	// Create destination folder then copy all non-trashed children inside it
 	created, err := srv.Files.Create(&drive.File{
 		Name:     name,
 		MimeType: model.FolderMimeType,
@@ -260,7 +257,7 @@ func (p *Provider) DeleteFile(ctx context.Context, accountID int64, fileID strin
 	}
 	if err := srv.Files.Delete(fileID).Context(ctx).Do(); err != nil {
 		var gErr *googleapi.Error
-		// Treat 404 as already deleted on Drive (e.g. child deleted along with its parent folder)
+
 		if !errors.As(err, &gErr) || gErr.Code != http.StatusNotFound {
 			return err
 		}
@@ -427,14 +424,12 @@ func (p *Provider) FetchThumbnail(ctx context.Context, accountID int64, fileID s
 		return "", lastErr
 	}
 
-	// 1. Try existing thumbnailLink stored in MySQL
 	if rec.ThumbnailLink != "" {
 		if ct, err := downloadToCache(rec.ThumbnailLink); err == nil {
 			return cachePath, ct, nil
 		}
 	}
 
-	// 2. Refresh thumbnailLink live from Google Drive (handles expired URLs & newly uploaded videos)
 	srv, err := p.oauth.DriveService(ctx, accountID)
 	if err != nil {
 		return "", "", err
@@ -531,7 +526,6 @@ func (p *Provider) InitUpload(ctx context.Context, accountID int64, req storage.
 	return uploadID, nil
 }
 
-// parseDriveRangeEnd extracts the next byte offset from Google Drive's "Range: bytes=0-<end>" header.
 func parseDriveRangeEnd(rangeHdr string) (int64, bool) {
 	rangeHdr = strings.TrimSpace(rangeHdr)
 	if rangeHdr == "" {
@@ -578,7 +572,6 @@ func (p *Provider) QueryUploadStatus(ctx context.Context, uploadID string) (*sto
 	}
 	defer resp.Body.Close()
 
-	// 308 Resume Incomplete -> exact confirmed offset from Google Drive
 	if resp.StatusCode == http.StatusPermanentRedirect {
 		var offset int64
 		if next, ok := parseDriveRangeEnd(resp.Header.Get("Range")); ok {
@@ -594,7 +587,6 @@ func (p *Provider) QueryUploadStatus(ctx context.Context, uploadID string) (*sto
 		}, nil
 	}
 
-	// Already completed on Drive before browser saw response
 	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusCreated {
 		var df drive.File
 		var recPtr *model.FileRecord
@@ -617,7 +609,6 @@ func (p *Provider) QueryUploadStatus(ctx context.Context, uploadID string) (*sto
 		}, nil
 	}
 
-	// 404 / 410 -> expired Google Drive resumable session
 	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
 		_ = p.db.DeleteUploadSession(ctx, uploadID)
 		return &storage.UploadStatus{UploadID: uploadID, Expired: true}, nil
@@ -631,9 +622,6 @@ func (p *Provider) QueryUploadStatus(ctx context.Context, uploadID string) (*sto
 	}, nil
 }
 
-// FinalizeUpload verifies a completed direct-to-Drive upload, upserts metadata into MySQL, and broadcasts SSE.
-// When the browser forwards Google Drive's own completed drive.File JSON, it upserts immediately in <2ms
-// with zero extra Google Drive API round-trip (falling back to Files.Get only when omitted).
 func (p *Provider) FinalizeUpload(ctx context.Context, uploadID, driveFileID string, fileMetaJSON []byte) (*model.FileRecord, error) {
 	sess, err := p.db.GetUploadSession(ctx, uploadID)
 	if errors.Is(err, db.ErrNotFound) {
@@ -709,8 +697,6 @@ func (p *Provider) UploadChunk(ctx context.Context, uploadID, contentRange strin
 		return nil, err
 	}
 
-	// Buffer the <= 4 MiB chunk in memory so Go always sends an exact Content-Length
-	// (even behind chunked dev/nginx proxies) and populates GetBody for safe HTTP/2 retries.
 	data, err := io.ReadAll(body)
 	if err != nil {
 		return nil, fmt.Errorf("read upload chunk: %w", err)
@@ -735,7 +721,6 @@ func (p *Provider) UploadChunk(ctx context.Context, uploadID, contentRange strin
 	}
 	defer resp.Body.Close()
 
-	// 308 Resume Incomplete -> intermediate chunk accepted
 	if resp.StatusCode == http.StatusPermanentRedirect {
 		var uploaded int64
 		if next, ok := parseDriveRangeEnd(resp.Header.Get("Range")); ok {

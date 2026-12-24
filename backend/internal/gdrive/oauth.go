@@ -20,13 +20,13 @@ import (
 )
 
 type OAuthManager struct {
-	driveCfg  *oauth2.Config
-	loginCfg  *oauth2.Config
-	encKey    []byte
-	db        *db.DB
-	baseHTTP  *http.Client
-	clientMu  sync.RWMutex
-	clients   map[int64]*http.Client
+	driveCfg *oauth2.Config
+	loginCfg *oauth2.Config
+	encKey   []byte
+	db       *db.DB
+	baseHTTP *http.Client
+	clientMu sync.RWMutex
+	clients  map[int64]*http.Client
 }
 
 type GoogleUserInfo struct {
@@ -145,7 +145,7 @@ func (m *OAuthManager) HTTPClientForAccount(ctx context.Context, accountID int64
 	if err := json.Unmarshal(plain, &tok); err != nil {
 		return nil, fmt.Errorf("unmarshal account token: %w", err)
 	}
-	// Use context.Background() + pooled HTTP/2 client so cached client stays valid across requests
+
 	bgCtx := context.WithValue(context.Background(), oauth2.HTTPClient, m.baseHTTP)
 	baseTS := m.driveCfg.TokenSource(bgCtx, &tok)
 	ts := &persistingTokenSource{

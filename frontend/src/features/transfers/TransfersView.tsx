@@ -14,6 +14,7 @@ import {
 import type { BatchProgress } from '../../hooks/useTransferManager';
 import { formatBytes, formatDate, formatEta, formatEtaSeconds } from '../../lib/format';
 import type { TransferItem } from '../../lib/types';
+import { TransferProgressFill } from './TransferProgressFill';
 
 interface TransfersViewProps {
   transfers: TransferItem[];
@@ -70,22 +71,10 @@ function TransferRow({
   return (
     <div className="relative overflow-hidden px-4 py-3">
       {(isRunning || item.status === 'paused') && (
-        <div
-          aria-hidden="true"
-          className="absolute inset-y-0 left-0 pointer-events-none transition-[width] duration-200 ease-out"
-          style={{
-            width: item.totalBytes > 0 ? `${Math.max(3, item.progress)}%` : '100%',
-            background:
-              item.status === 'paused'
-                ? 'rgba(255, 159, 10, 0.11)'
-                : 'rgba(10, 132, 255, 0.12)',
-            borderRight:
-              item.totalBytes > 0 && item.progress > 0 && item.progress < 100
-                ? item.status === 'paused'
-                  ? '1px solid rgba(255, 159, 10, 0.28)'
-                  : '1px solid rgba(10, 132, 255, 0.25)'
-                : 'none',
-          }}
+        <TransferProgressFill
+          progress={item.progress}
+          paused={item.status === 'paused'}
+          indeterminate={item.totalBytes <= 0}
         />
       )}
 
@@ -257,7 +246,6 @@ export function TransfersView({
 
   return (
     <div className="w-full space-y-5 pb-6">
-      {/* Top Filter Chips + Batch Summary + Clear Logs (Full Desktop Width) */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-1.5 flex-wrap">
           {(

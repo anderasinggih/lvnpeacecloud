@@ -162,7 +162,6 @@ func (s *Service) resolveFolder(ctx context.Context, accountID int64, folderID s
 	return f.ID, f.Name, nil
 }
 
-// Plan proposes a move-only folder organization plan using metadata only (never reads file contents, never deletes).
 func (s *Service) Plan(ctx context.Context, accountID int64, folderID, instruction string) (*PlanResult, error) {
 	cfg, err := s.db.GetOrganizerConfig(ctx)
 	if errors.Is(err, db.ErrNotFound) || len(cfg.EncryptedAPIKey) == 0 || strings.TrimSpace(cfg.Model) == "" {
@@ -198,7 +197,7 @@ func (s *Service) Plan(ctx context.Context, accountID int64, folderID, instructi
 		return nil, err
 	}
 
-	existingFolders := make(map[string]string) // lower -> canonical name
+	existingFolders := make(map[string]string)
 	movableByID := make(map[string]model.FileRecord)
 
 	type itemMeta struct {
@@ -273,7 +272,7 @@ Rules:
 	}
 
 	seenFile := make(map[string]bool)
-	newFolderSet := make(map[string]string) // lower -> display name
+	newFolderSet := make(map[string]string)
 	validMoves := make([]PlannedMove, 0, len(rawMoves))
 
 	for _, m := range rawMoves {
@@ -323,7 +322,6 @@ Rules:
 	}, nil
 }
 
-// Apply executes ONLY user-approved folder creations and file moves (zero delete/trash capability).
 func (s *Service) Apply(ctx context.Context, accountID int64, folderID string, moves []ApplyMove) (*ApplyResult, error) {
 	resolvedID, _, err := s.resolveFolder(ctx, accountID, folderID)
 	if err != nil {
@@ -345,7 +343,7 @@ func (s *Service) Apply(ctx context.Context, accountID int64, folderID string, m
 		return nil, err
 	}
 
-	folderByLower := make(map[string]string) // lower name -> folderID
+	folderByLower := make(map[string]string)
 	validFiles := make(map[string]bool)
 	for _, f := range children {
 		if f.Protected || f.Trashed || !f.OwnedByMe {

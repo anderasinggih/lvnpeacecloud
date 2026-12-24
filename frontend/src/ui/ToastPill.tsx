@@ -2,10 +2,6 @@ interface ToastPillProps {
   message: string;
 }
 
-/**
- * Minimal, non-blocking floating toast positioned cleanly below the top bar
- * (top-right on desktop, top-center on mobile) with no status-dot clutter.
- */
 export function ToastPill({ message }: ToastPillProps) {
   if (!message) return null;
   return (

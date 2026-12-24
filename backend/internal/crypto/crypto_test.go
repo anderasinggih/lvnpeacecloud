@@ -27,7 +27,6 @@ func TestEncryptDecryptRoundTrip(t *testing.T) {
 		t.Fatalf("round-trip mismatch: got %q", string(dec))
 	}
 
-	// Tamper detection
 	enc[len(enc)-1] ^= 0xff
 	if _, err := Decrypt(key, enc); err == nil {
 		t.Fatal("expected tampered ciphertext to fail decryption")

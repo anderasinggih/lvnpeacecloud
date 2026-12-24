@@ -244,7 +244,7 @@ func (s *Server) handlePublicShareThumbnail(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	// For folder shares without explicit fileId (e.g. OG image), pick first image inside the folder
+
 	if targetID == link.FileID && link.IsFolder {
 		items, err := s.db.ListPublicFolderChildren(r.Context(), link.AccountID, link.FileID)
 		if err != nil {
@@ -267,7 +267,7 @@ func (s *Server) handlePublicShareThumbnail(w http.ResponseWriter, r *http.Reque
 
 	thumbPath, ct, err := s.provider.FetchThumbnail(r.Context(), link.AccountID, targetID)
 	if err != nil {
-		// Fall back to direct image stream when Drive thumbnail isn't present
+
 		if f, err2 := s.db.GetFile(r.Context(), link.AccountID, targetID); err2 == nil && f.FileType == "image" {
 			s.streamFileDirect(w, r, link.AccountID, targetID, false)
 			return
@@ -299,7 +299,6 @@ func (s *Server) servePublicShare(w http.ResponseWriter, r *http.Request, asAtta
 		return
 	}
 
-	// Downloading a shared folder (no specific fileId) streams a live .zip directly to the client!
 	if link.IsFolder && targetID == link.FileID && asAttachment {
 		_ = s.db.IncrementShareDownload(r.Context(), link.ID)
 		s.streamFolderZip(w, r, link.AccountID, link.FileID, link.FileName, false)
@@ -372,7 +371,6 @@ func (s *Server) streamFolderZip(w http.ResponseWriter, r *http.Request, account
 	addFolder(r.Context(), folderID, "", 0)
 }
 
-// buildShareOGTags generates Open Graph / Twitter Card HTML meta tags for rich WhatsApp, Telegram, and iMessage previews.
 func (s *Server) buildShareOGTags(ctx context.Context, slug string) string {
 	link, err := s.db.GetShareBySlug(ctx, slug)
 	if err != nil {
@@ -391,7 +389,6 @@ func (s *Server) buildShareOGTags(ctx context.Context, slug string) string {
 
 	shareURL := strings.TrimRight(s.cfg.BaseURL, "/") + "/s/" + slug
 
-	// Never leak filename or thumbnail when share link is PIN-protected
 	if link.HasPassword {
 		return fmt.Sprintf(`
     <meta property="og:type" content="website" />

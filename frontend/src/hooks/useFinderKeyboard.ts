@@ -26,9 +26,6 @@ interface UseFinderKeyboardArgs {
   onDeleteSelected: (files: FileRecord[]) => void;
 }
 
-/**
- * Full macOS Finder keyboard + OS Clipboard (Copy/Cut/Paste) controller.
- */
 export function useFinderKeyboard({
   enabled,
   section,
@@ -53,7 +50,6 @@ export function useFinderKeyboard({
 }: UseFinderKeyboardArgs) {
   const blurredSinceCopyRef = useRef(false);
 
-  // Reset blur tracker whenever a fresh internal copy/cut occurs
   useEffect(() => {
     blurredSinceCopyRef.current = false;
   }, [clipboard?.createdAt]);
@@ -66,7 +62,6 @@ export function useFinderKeyboard({
     return () => window.removeEventListener('blur', onBlur);
   }, []);
 
-  // Global OS Paste (Cmd+V from macOS Finder, Screenshots, or internal LVN Drive clipboard)
   useEffect(() => {
     if (!enabled) return;
     const onPaste = (e: ClipboardEvent) => {
@@ -85,7 +80,6 @@ export function useFinderKeyboard({
           osFiles.some((item) => item.file.lastModified > clipboard.createdAt + 250)
       );
 
-      // Prefer OS file upload when there's no internal clipboard, or user switched to Finder/took a new screenshot
       if (osFiles.length > 0 && !isOwnOSSync && (!hasInternal || blurredSinceCopyRef.current || isFreshScreenshot)) {
         e.preventDefault();
         onPasteOSFiles(osFiles);
@@ -101,7 +95,6 @@ export function useFinderKeyboard({
     return () => window.removeEventListener('paste', onPaste);
   }, [enabled, section, clipboard, onPasteOSFiles, onPasteInternal]);
 
-  // macOS Finder Keyboard Shortcuts
   useEffect(() => {
     if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {

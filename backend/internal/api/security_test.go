@@ -19,7 +19,7 @@ func TestIPRateLimiter(t *testing.T) {
 	if ok, retry := lim.allow("1.2.3.4"); ok || retry <= 0 {
 		t.Fatalf("4th attempt should be blocked with positive retryAfter, got ok=%v retry=%v", ok, retry)
 	}
-	// Separate IP remains unaffected
+
 	if ok, _ := lim.allow("5.6.7.8"); !ok {
 		t.Fatal("different IP should be allowed")
 	}
@@ -37,7 +37,6 @@ func TestSecurityMiddlewareCSRFAndHeaders(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
-	// Evil cross-origin POST must be blocked with 403
 	req := httptest.NewRequest(http.MethodPost, "/api/folders", nil)
 	req.Header.Set("Origin", "https://evil.attacker.test")
 	w := httptest.NewRecorder()
@@ -46,7 +45,6 @@ func TestSecurityMiddlewareCSRFAndHeaders(t *testing.T) {
 		t.Fatalf("expected 403 for cross-origin POST, got %d", w.Code)
 	}
 
-	// Valid same-origin POST must succeed and include security headers
 	req2 := httptest.NewRequest(http.MethodPost, "/api/folders", nil)
 	req2.Header.Set("Origin", "https://drive.example.com")
 	req2.Header.Set("Sec-Fetch-Site", "same-origin")

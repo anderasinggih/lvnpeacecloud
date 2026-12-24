@@ -43,7 +43,6 @@ type Config struct {
 	CookieSecure        bool
 }
 
-// Load reads environment variables (with optional .env file) and enforces strict validation (zero silent fallbacks).
 func Load() (Config, error) {
 	_ = godotenv.Load(".env")
 	_ = godotenv.Load("../.env")

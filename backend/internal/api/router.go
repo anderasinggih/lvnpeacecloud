@@ -65,12 +65,10 @@ func NewServer(
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
-	// Health
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 
-	// Auth (Public ceremony & owner login endpoints — brute-force rate limited)
 	mux.HandleFunc("GET /auth/status", s.handleAuthStatus)
 	mux.HandleFunc("POST /auth/setup", s.withRateLimit(s.authLimiter, s.handleAuthSetup))
 	mux.HandleFunc("POST /auth/passphrase", s.withRateLimit(s.authLimiter, s.handlePassphraseLogin))
@@ -80,7 +78,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /auth/google/callback", s.handleGoogleCallback)
 	mux.HandleFunc("POST /auth/logout", s.handleLogout)
 
-	// Authenticated Owner Security Management & Vault Lock (Trash + Protected Folders)
 	mux.HandleFunc("POST /api/auth/recovery-phrase/regenerate", s.requireAuth(s.handleRegenerateRecoveryPhrase))
 	mux.HandleFunc("GET /api/auth/passkeys", s.requireAuth(s.handleListPasskeys))
 	mux.HandleFunc("POST /api/auth/passkeys/register/begin", s.requireAuth(s.handleBeginPasskeyRegister))
@@ -91,12 +88,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/vault/unlock/passkey/finish", s.requireAuth(s.withRateLimit(s.authLimiter, s.handleVaultUnlockPasskeyFinish)))
 	mux.HandleFunc("POST /api/vault/lock", s.requireAuth(s.handleVaultLock))
 
-	// Connected Storage Accounts (Multi-Account)
 	mux.HandleFunc("GET /api/accounts", s.requireAuth(s.handleListAccounts))
 	mux.HandleFunc("GET /api/accounts/connect/google", s.requireAuth(s.handleGoogleConnectDrive))
 	mux.HandleFunc("DELETE /api/accounts/{id}", s.requireAuth(s.handleDeleteAccount))
 
-	// Files, Search, Streaming & CRUD
 	mux.HandleFunc("GET /api/analytics", s.requireAuth(s.handleAnalytics))
 	mux.HandleFunc("GET /api/files", s.requireAuth(s.handleListFiles))
 	mux.HandleFunc("GET /api/files/counts", s.requireAuth(s.handleFolderCounts))
@@ -117,7 +112,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/files/batch-delete", s.requireAuth(s.handleBatchDeleteFiles))
 	mux.HandleFunc("POST /api/trash/empty", s.requireAuth(s.handleEmptyTrash))
 
-	// 4MB Chunked Resumable Upload (100% direct browser -> Google Drive + persisted auto-resume)
 	mux.HandleFunc("POST /api/uploads/check-conflicts", s.requireAuth(s.handleCheckUploadConflicts))
 	mux.HandleFunc("POST /api/uploads/init", s.requireAuth(s.handleUploadInit))
 	mux.HandleFunc("GET /api/uploads/{uploadId}/status", s.requireAuth(s.handleUploadStatus))
@@ -125,18 +119,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/uploads/{uploadId}/complete", s.requireAuth(s.handleUploadComplete))
 	mux.HandleFunc("DELETE /api/uploads/{uploadId}", s.requireAuth(s.handleUploadCancel))
 
-	// Cloud Archive Compress (.zip), Extract & Inspect (.zip, .tar.gz, .tgz, .tar)
 	mux.HandleFunc("POST /api/archive/compress", s.requireAuth(s.handleCompress))
 	mux.HandleFunc("POST /api/archive/extract", s.requireAuth(s.handleExtract))
 	mux.HandleFunc("GET /api/archive/{id}/inspect", s.requireAuth(s.handleInspectArchive))
 
-	// Local Custom Tags
 	mux.HandleFunc("GET /api/tags", s.requireAuth(s.handleListTags))
 	mux.HandleFunc("POST /api/tags", s.requireAuth(s.handleCreateTag))
 	mux.HandleFunc("DELETE /api/tags/{id}", s.requireAuth(s.handleDeleteTag))
 	mux.HandleFunc("PUT /api/files/{id}/tags", s.requireAuth(s.handleSetFileTags))
 
-	// Custom Share Links (Authenticated + Public)
 	mux.HandleFunc("GET /api/shares", s.requireAuth(s.handleListShares))
 	mux.HandleFunc("POST /api/shares", s.requireAuth(s.handleCreateShare))
 	mux.HandleFunc("DELETE /api/shares/{id}", s.requireAuth(s.handleDeleteShare))
@@ -146,19 +137,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /s/{slug}/download", s.handlePublicShareDownload)
 	mux.HandleFunc("GET /s/{slug}/thumbnail", s.handlePublicShareThumbnail)
 
-	// Realtime Sync, SSE & Webhook
 	mux.HandleFunc("POST /api/sync", s.requireAuth(s.handleManualSync))
 	mux.HandleFunc("GET /api/events", s.requireAuth(s.handleSSEEvents))
 	mux.HandleFunc("POST /api/webhook/gdrive", s.handleGDriveWebhook)
 
-	// Folder Organizer (Move-only, user-configured model, preview -> approve -> apply)
 	mux.HandleFunc("GET /api/organizer/config", s.requireAuth(s.handleGetOrganizerConfig))
 	mux.HandleFunc("PUT /api/organizer/config", s.requireAuth(s.handleSaveOrganizerConfig))
 	mux.HandleFunc("DELETE /api/organizer/config", s.requireAuth(s.handleDeleteOrganizerConfig))
 	mux.HandleFunc("POST /api/organize/plan", s.requireAuth(s.handleOrganizePlan))
 	mux.HandleFunc("POST /api/organize/apply", s.requireAuth(s.handleOrganizeApply))
 
-	// WebDAV (macOS Finder / Windows Explorer native mount)
 	mux.HandleFunc("GET /api/webdav", s.requireAuth(s.handleGetWebDAV))
 	mux.HandleFunc("POST /api/webdav/generate", s.requireAuth(s.handleGenerateWebDAV))
 	mux.HandleFunc("DELETE /api/webdav", s.requireAuth(s.handleDeleteWebDAV))
@@ -167,7 +155,6 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("/webdav/", s.webdav)
 	}
 
-	// Production Embedded or Static Frontend SPA
 	mux.Handle("/", s.spaHandler())
 
 	return s.corsMiddleware(s.securityMiddleware(mux))
@@ -200,14 +187,14 @@ func (s *Server) spaHandler() http.Handler {
 			fileServer.ServeHTTP(w, r)
 			return
 		}
-		// SPA fallback to index.html for client routes (e.g. /s/{slug}, /folder/{id}, /dashboard)
+
 		indexBytes, err := fs.ReadFile(staticFS, "index.html")
 		if err != nil {
 			http.NotFound(w, r)
 			return
 		}
 		htmlBody := string(indexBytes)
-		// Inject Open Graph preview meta tags for WhatsApp / Telegram / iMessage on /s/{slug}
+
 		if strings.HasPrefix(cleanPath, "s/") {
 			slug := strings.TrimPrefix(cleanPath, "s/")
 			if slug != "" && !strings.Contains(slug, "/") {

@@ -19,7 +19,7 @@ export function FloatingDock({ section, activeTagId, onSelectSection, onUploadCl
     <div className="md:hidden fixed inset-x-0 z-20 ios-floating-bottom px-2.5 pointer-events-none">
       <nav
         aria-label="Mobile Navigation"
-        className="ios-glass pointer-events-auto max-w-[404px] mx-auto grid grid-cols-5 items-center h-[64px] px-1.5 rounded-full"
+        className="ios-glass pointer-events-auto max-w-[420px] mx-auto grid grid-cols-5 items-center h-[66px] px-1.5 rounded-full"
       >
         <button
           type="button"

@@ -9,11 +9,6 @@ interface UseMobileEdgeSwipeArgs {
 const EDGE_PX = 26;
 const TRIGGER_DX = 56;
 
-/**
- * Intercepts iOS Safari / PWA left & right screen-edge swipes so iOS doesn't slide
- * a full-page WebView snapshot (keeping FloatingDock & FloatingHeader 100% stationary),
- * while still supporting smooth swipe-back and swipe-forward navigation.
- */
 export function useMobileEdgeSwipe({ enabled, onBack, onForward }: UseMobileEdgeSwipeArgs) {
   useEffect(() => {
     if (!enabled) return;
@@ -56,7 +51,6 @@ export function useMobileEdgeSwipe({ enabled, onBack, onForward }: UseMobileEdge
         lockedHorizontal = true;
       }
 
-      // Block iOS WebView snapshot transition so bottom dock stays rock-solid
       if (e.cancelable) e.preventDefault();
 
       if (!triggered) {

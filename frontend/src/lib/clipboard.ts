@@ -40,10 +40,6 @@ function blobToPng(blob: Blob): Promise<Blob> {
   });
 }
 
-/**
- * Writes an image (as PNG ClipboardItem) or text file to the macOS/iOS system clipboard
- * so the user can immediately Cmd+V into WhatsApp, Notes, Figma, Mail, or Telegram.
- */
 export async function copyFileToOSClipboard(
   accountId: number,
   file: FileRecord
@@ -67,15 +63,11 @@ export async function copyFileToOSClipboard(
       return { kind: 'text' };
     }
   } catch {
-    // Browser clipboard write permission denied or unsupported format — internal clipboard still works
   }
 
   return { kind: 'internal' };
 }
 
-/**
- * Extracts files or screenshots pasted from macOS Finder / Screenshot (Cmd+V).
- */
 export function extractPastedFiles(e: ClipboardEvent): QueuedUploadItem[] {
   const dt = e.clipboardData;
   if (!dt) return [];

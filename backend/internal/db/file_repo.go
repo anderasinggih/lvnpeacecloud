@@ -95,7 +95,6 @@ func ClassifyFileType(mimeType, name string) string {
 	return "other"
 }
 
-// SearchStrategy deterministically selects FULLTEXT or LIKE based on token grammar (no hidden retry fallbacks).
 func SearchStrategy(query string) (mode string, expr string) {
 	fields := strings.Fields(strings.TrimSpace(query))
 	if len(fields) == 0 {
@@ -143,7 +142,6 @@ func (d *DB) ListFiles(ctx context.Context, p ListFilesParams) ([]model.FileReco
 		ctePrefix string
 	)
 
-	// In cross-folder views (recent, starred, tags, type filters), hide items inside protected folders while vault is locked.
 	isCrossFolderView := p.TagID > 0 || (p.Section != "" && p.Section != "drive") || (p.FileType != "" && p.FileType != "all")
 	excludeProtected := !p.IncludeProtected && isCrossFolderView && p.Section != "trash"
 	if excludeProtected {
@@ -226,7 +224,7 @@ func (d *DB) ListFiles(ctx context.Context, p ListFilesParams) ([]model.FileReco
 	if err := d.AttachFolderSizes(ctx, p.AccountID, items, p.Section == "trash"); err != nil {
 		return nil, err
 	}
-	// When sorting by size, re-order folders using their computed recursive sizes (keeping folders grouped first)
+
 	if strings.EqualFold(p.SortBy, "size") {
 		desc := strings.EqualFold(p.SortDir, "desc")
 		sort.SliceStable(items, func(i, j int) bool {
@@ -343,7 +341,6 @@ func (d *DB) GetFile(ctx context.Context, accountID int64, fileID string) (*mode
 	return &f, nil
 }
 
-// FindChildFolder looks up an existing non-trashed owned subfolder by name under parentID.
 func (d *DB) FindChildFolder(ctx context.Context, accountID int64, parentID, name string) (*model.FileRecord, error) {
 	row := d.sql.QueryRowContext(ctx, fmt.Sprintf(`
 		SELECT %s
@@ -365,7 +362,6 @@ func (d *DB) FindChildFolder(ctx context.Context, accountID int64, parentID, nam
 	return &f, nil
 }
 
-// ListDirectChildrenFast returns direct non-trashed owned children of parentID without heavy recursive size CTEs.
 func (d *DB) ListDirectChildrenFast(ctx context.Context, accountID int64, parentID string) ([]model.FileRecord, error) {
 	rows, err := d.sql.QueryContext(ctx, fmt.Sprintf(`
 		SELECT %s
@@ -382,7 +378,6 @@ func (d *DB) ListDirectChildrenFast(ctx context.Context, accountID int64, parent
 	return scanFiles(rows)
 }
 
-// AttachFolderSizes computes exact recursive byte totals & descendant item counts for all folders in items in one CTE.
 func (d *DB) AttachFolderSizes(ctx context.Context, accountID int64, items []model.FileRecord, includeTrashed bool) error {
 	folderIDs := make([]string, 0)
 	for i := range items {
@@ -545,7 +540,6 @@ func (d *DB) SetFolderProtected(ctx context.Context, accountID int64, folderID s
 	return err
 }
 
-// IsPathProtected returns true if itemID itself or any ancestor folder is in protected_folders.
 func (d *DB) IsPathProtected(ctx context.Context, accountID int64, itemID string) (bool, error) {
 	if itemID == "" || itemID == "root" {
 		return false, nil
@@ -574,8 +568,6 @@ func (d *DB) IsPathProtected(ctx context.Context, accountID int64, itemID string
 	return hit == 1, nil
 }
 
-// IsDescendantOf verifies that itemID equals ancestorID or lives strictly beneath ancestorID
-// (and is non-trashed and owned by accountID), preventing unauthorized traversal on public folder shares.
 func (d *DB) IsDescendantOf(ctx context.Context, accountID int64, itemID, ancestorID string) (bool, error) {
 	if itemID == "" || ancestorID == "" {
 		return false, nil
@@ -603,7 +595,6 @@ func (d *DB) IsDescendantOf(ctx context.Context, accountID int64, itemID, ancest
 	return hit == 1, nil
 }
 
-// ListPublicFolderChildren lists non-trashed, non-protected children of a publicly shared folder.
 func (d *DB) ListPublicFolderChildren(ctx context.Context, accountID int64, folderID string) ([]model.FileRecord, error) {
 	rows, err := d.sql.QueryContext(ctx, fmt.Sprintf(`
 		SELECT %s
@@ -621,7 +612,6 @@ func (d *DB) ListPublicFolderChildren(ctx context.Context, accountID int64, fold
 	return scanFiles(rows)
 }
 
-// GetScopedBreadcrumbs builds a breadcrumb trail starting strictly at rootFolderID (never leaking parent folders above a public share).
 func (d *DB) GetScopedBreadcrumbs(ctx context.Context, accountID int64, rootFolderID, rootName, targetID string) ([]model.Breadcrumb, error) {
 	result := []model.Breadcrumb{{ID: rootFolderID, Name: rootName, IsFolder: true, FileType: "folder"}}
 	if targetID == "" || targetID == rootFolderID {
@@ -749,7 +739,7 @@ func (d *DB) UpsertFilesBatch(ctx context.Context, items []model.FileRecord) err
 }
 
 func (d *DB) DeleteFile(ctx context.Context, accountID int64, fileID string) error {
-	// Also remove any nested children if fileID is a folder
+
 	rows, err := d.sql.QueryContext(ctx, `
 		WITH RECURSIVE sub AS (
 			SELECT id, 0 AS depth FROM files WHERE account_id = ? AND id = ?
@@ -794,8 +784,6 @@ func (d *DB) ClearAccountFiles(ctx context.Context, accountID int64) error {
 	return err
 }
 
-// PruneNonMyDriveFiles removes indexed files whose ancestor chain does not reach the account's My Drive root
-// (e.g. files owned by the user that live inside folders shared by someone else).
 func (d *DB) PruneNonMyDriveFiles(ctx context.Context, accountID int64, rootID string) (int, error) {
 	if rootID == "" {
 		var count int

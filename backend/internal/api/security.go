@@ -10,12 +10,11 @@ import (
 )
 
 const (
-	maxJSONBodyBytes   = 1 << 20   // 1 MiB for JSON API payloads
-	maxUploadChunkBody = 16 << 20  // 16 MiB safety cap per 4 MiB upload chunk
-	maxWebDAVBodyBytes = 512 << 20 // 512 MiB cap for WebDAV Finder PUT uploads
+	maxJSONBodyBytes   = 1 << 20
+	maxUploadChunkBody = 16 << 20
+	maxWebDAVBodyBytes = 512 << 20
 )
 
-// ipRateLimiter enforces a fixed-window attempt cap per client IP to block brute-force attacks.
 type ipRateLimiter struct {
 	mu      sync.Mutex
 	buckets map[string]*rateBucket
@@ -41,7 +40,6 @@ func (l *ipRateLimiter) allow(ip string) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	// Opportunistic cleanup so memory stays bounded over long uptimes
 	if len(l.buckets) > 512 {
 		for k, b := range l.buckets {
 			if now.After(b.resetAt) {
@@ -63,7 +61,7 @@ func (l *ipRateLimiter) allow(ip string) (bool, time.Duration) {
 }
 
 func clientIP(r *http.Request) string {
-	// Respect reverse proxy header only if present (e.g. Cloudflare / cPanel nginx), taking first hop
+
 	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
 		if idx := strings.IndexByte(xff, ','); idx > 0 {
 			xff = strings.TrimSpace(xff[:idx])
@@ -93,7 +91,7 @@ func (s *Server) withRateLimit(limiter *ipRateLimiter, next http.HandlerFunc) ht
 
 func (s *Server) securityMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Baseline browser hardening headers (SAMEORIGIN protects against external clickjacking while allowing our own PDF preview iframe)
+
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 		w.Header().Set("Referrer-Policy", "no-referrer")
@@ -102,14 +100,12 @@ func (s *Server) securityMiddleware(next http.Handler) http.Handler {
 			w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		}
 
-		// Prevent caching on sensitive auth & vault endpoints
 		if strings.HasPrefix(r.URL.Path, "/auth/") ||
 			strings.HasPrefix(r.URL.Path, "/api/auth/") ||
 			strings.HasPrefix(r.URL.Path, "/api/vault/") {
 			w.Header().Set("Cache-Control", "no-store")
 		}
 
-		// CSRF origin / Sec-Fetch-Site verification on state-changing requests (except external webhook & Basic-Auth WebDAV)
 		isWebDAV := r.URL.Path == "/webdav" || strings.HasPrefix(r.URL.Path, "/webdav/")
 		if isMutatingMethod(r.Method) && r.URL.Path != "/api/webhook/gdrive" && !isWebDAV {
 			fetchSite := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")))
@@ -129,7 +125,6 @@ func (s *Server) securityMiddleware(next http.Handler) http.Handler {
 			}
 		}
 
-		// Enforce strict request body cap to prevent memory exhaustion DoS
 		if r.Body != nil {
 			limit := int64(maxJSONBodyBytes)
 			if strings.HasPrefix(r.URL.Path, "/api/uploads/") {
@@ -148,7 +143,6 @@ func isMutatingMethod(m string) bool {
 	return m == http.MethodPost || m == http.MethodPut || m == http.MethodPatch || m == http.MethodDelete
 }
 
-// isUnsafeInlineMime returns true for active document types that could execute scripts if rendered inline on our origin.
 func isUnsafeInlineMime(mimeType string) bool {
 	m := strings.ToLower(strings.TrimSpace(mimeType))
 	if idx := strings.IndexByte(m, ';'); idx >= 0 {

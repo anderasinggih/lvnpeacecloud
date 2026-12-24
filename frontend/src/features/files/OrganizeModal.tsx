@@ -78,7 +78,6 @@ export function OrganizeModal({ accountId, target, onClose, onApplied }: Organiz
   return (
     <Modal open={Boolean(target)} onClose={() => !busy && onClose()} maxWidth="sm:max-w-lg">
       <div className="p-5 space-y-4">
-        {/* Header */}
         <div className="flex items-start gap-3">
           <div
             className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
@@ -94,7 +93,6 @@ export function OrganizeModal({ accountId, target, onClose, onApplied }: Organiz
           </div>
         </div>
 
-        {/* Instruction form */}
         <form onSubmit={handlePlan} className="flex gap-2">
           <input
             type="text"
@@ -118,7 +116,6 @@ export function OrganizeModal({ accountId, target, onClose, onApplied }: Organiz
 
         {err && <div className="text-xs px-3 py-2 rounded-lg bg-red-500/10 text-red-500">{err}</div>}
 
-        {/* Proposed Plan Preview */}
         {plan && (
           <div className="space-y-3">
             {plan.moves.length === 0 ? (
@@ -209,7 +206,6 @@ export function OrganizeModal({ accountId, target, onClose, onApplied }: Organiz
           </div>
         )}
 
-        {/* Explicit Confirmation Footer */}
         <div className="flex items-center justify-end gap-2 text-xs pt-1">
           <button
             type="button"

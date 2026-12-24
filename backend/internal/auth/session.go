@@ -168,7 +168,6 @@ func (m *SessionManager) ConsumeOAuthState(w http.ResponseWriter, r *http.Reques
 	return c.Value
 }
 
-// ceremonyStore keeps ephemeral WebAuthn challenge state in memory with automatic expiry.
 type ceremonyEntry struct {
 	data      webauthn.SessionData
 	expiresAt time.Time

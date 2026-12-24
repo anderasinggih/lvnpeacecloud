@@ -19,8 +19,6 @@ export function getDraggedFileIds(dt: DataTransfer | null): string[] {
   }
 }
 
-// Lightweight DOM File System Access types (Chrome/Edge/Arc/Brave) so 8,000+ queued files
-// persist in IndexedDB as ~200-byte OS handles instead of copying gigabytes of blobs!
 export interface FSHandleLike {
   kind: 'file' | 'directory';
   name: string;
@@ -40,7 +38,7 @@ export interface FSDirHandleLike extends FSHandleLike {
 
 export interface QueuedUploadItem {
   file: File;
-  relativeDir: string; // e.g. "" or "Vacation/Day 1"
+  relativeDir: string;
   fileHandle?: FSFileHandleLike;
   rootDirHandle?: FSDirHandleLike;
 }

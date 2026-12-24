@@ -14,6 +14,7 @@ import {
 import type { BatchProgress, PreparingStatus } from '../../hooks/useTransferManager';
 import { formatBytes, formatEta, formatEtaSeconds } from '../../lib/format';
 import type { TransferItem } from '../../lib/types';
+import { TransferProgressFill } from './TransferProgressFill';
 
 interface TransferMiniPillProps {
   transfers: TransferItem[];
@@ -26,10 +27,6 @@ interface TransferMiniPillProps {
   onResumeAllPaused: () => void;
 }
 
-/**
- * Compact bottom-right transfer pill that expands inline on click (with live ETA & per-file progress).
- * Clicking "Details" opens the full /transfers page.
- */
 export function TransferMiniPill({
   transfers,
   batchProgress,
@@ -166,20 +163,12 @@ export function TransferMiniPill({
       style={{ background: 'var(--card)' }}
       className="fixed ios-above-dock md:bottom-11 right-3 sm:right-4 z-40 w-[calc(100vw-24px)] max-w-[348px] rounded-2xl b-all shadow-2xl overflow-hidden flex flex-col"
     >
-      {/* Header with soft overall batch fill */}
       <div className="relative overflow-hidden px-3.5 py-2.5 b-b flex items-center justify-between gap-2">
         {activeItems.length > 0 && (
-          <div
-            aria-hidden="true"
-            className="absolute inset-y-0 left-0 pointer-events-none transition-[width] duration-300 ease-out"
-            style={{
-              width: totalBatchBytes > 0 ? `${Math.max(3, overallPct)}%` : '100%',
-              background: 'rgba(10, 132, 255, 0.10)',
-              borderRight:
-                totalBatchBytes > 0 && overallPct > 0 && overallPct < 100
-                  ? '1px solid rgba(10, 132, 255, 0.22)'
-                  : 'none',
-            }}
+          <TransferProgressFill
+            progress={overallPct}
+            indeterminate={totalBatchBytes <= 0}
+            subtle
           />
         )}
         <div className="relative z-10 min-w-0 flex-1">
@@ -243,7 +232,6 @@ export function TransferMiniPill({
         </div>
       </div>
 
-      {/* Compact scrollable list of live items */}
       <div className="max-h-60 overflow-y-auto divide-y divide-[var(--border)]">
         {liveItems.slice(0, 30).map((item) => {
           const isRunning = item.status === 'active' || item.status === 'resuming';
@@ -254,22 +242,10 @@ export function TransferMiniPill({
           return (
             <div key={item.id} className="relative overflow-hidden px-3.5 py-2.5">
               {(isRunning || item.status === 'paused') && (
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-y-0 left-0 pointer-events-none transition-[width] duration-200 ease-out"
-                  style={{
-                    width: item.totalBytes > 0 ? `${Math.max(3, item.progress)}%` : '100%',
-                    background:
-                      item.status === 'paused'
-                        ? 'rgba(255, 159, 10, 0.11)'
-                        : 'rgba(10, 132, 255, 0.12)',
-                    borderRight:
-                      item.totalBytes > 0 && item.progress > 0 && item.progress < 100
-                        ? item.status === 'paused'
-                          ? '1px solid rgba(255, 159, 10, 0.28)'
-                          : '1px solid rgba(10, 132, 255, 0.25)'
-                        : 'none',
-                  }}
+                <TransferProgressFill
+                  progress={item.progress}
+                  paused={item.status === 'paused'}
+                  indeterminate={item.totalBytes <= 0}
                 />
               )}
               <div className="relative z-10 flex items-center justify-between gap-2">

@@ -263,7 +263,6 @@ export function SettingsPage({
     { id: 'security', label: 'Security', desc: 'Face ID & recovery', icon: Shield },
   ];
 
-  // Shared deck components so desktop shows tabbed decks & mobile stacks all decks cleanly like Instagram/iOS
   const preferencesDeck = (
     <div className="space-y-5">
       <div className="space-y-2">
@@ -758,7 +757,6 @@ export function SettingsPage({
 
   const securityDeck = (
     <div className="space-y-5">
-      {/* Passkeys / Face ID Deck */}
       <div className="space-y-2">
         <div className="px-1 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
           Face ID &amp; Touch ID (Passkeys)
@@ -824,7 +822,6 @@ export function SettingsPage({
         </div>
       </div>
 
-      {/* 12-Word BIP-39 Recovery Phrase Deck */}
       <div className="space-y-2">
         <div className="px-1 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
           Backup Recovery Phrase
@@ -897,7 +894,6 @@ export function SettingsPage({
         </div>
       </div>
 
-      {/* Session & Auto-Lock Deck (Instagram / iOS Style) */}
       <div className="space-y-2">
         <div className="px-1 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
           Session
@@ -938,7 +934,6 @@ export function SettingsPage({
 
   return (
     <div className="min-h-[100svh] md:h-full flex flex-col md:overflow-hidden" style={{ background: 'var(--bg)' }}>
-      {/* Notch-safe Top Header blended seamlessly with Safari status bar */}
       <header
         style={{ background: 'var(--bg)' }}
         className="sticky top-0 z-20 md:static shrink-0 b-b px-4 sm:px-6 pb-3 pt-safe-sidebar flex items-center justify-between"
@@ -961,11 +956,9 @@ export function SettingsPage({
         </div>
       </header>
 
-      {/* Body: Instagram-style 2-column on desktop, stacked grouped decks on mobile */}
       <div className="flex-1 md:overflow-y-auto">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-5 pb-safe-sheet">
           <div className="grid grid-cols-1 md:grid-cols-[230px_1fr] gap-6 items-start">
-            {/* Desktop Category Deck Sidebar */}
             <aside
               style={{ background: 'var(--card)' }}
               className="hidden md:block rounded-2xl b-all p-2 space-y-1 sticky top-6"
@@ -999,14 +992,12 @@ export function SettingsPage({
               })}
             </aside>
 
-            {/* Desktop Tabbed Deck Panel */}
             <div className="hidden md:block">
               {tab === 'preferences' && preferencesDeck}
               {tab === 'storage' && storageDeck}
               {tab === 'security' && securityDeck}
             </div>
 
-            {/* Mobile: All Grouped Decks Stacked Cleanly (Instagram / iOS native feel) */}
             <div className="md:hidden space-y-7">
               {preferencesDeck}
               {storageDeck}

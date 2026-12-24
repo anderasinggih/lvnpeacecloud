@@ -16,7 +16,7 @@ import (
 func (p *Provider) FullSync(ctx context.Context, accountID int64) error {
 	mu := p.lockFor(accountID)
 	if !mu.TryLock() {
-		return nil // Sync already running for this account
+		return nil
 	}
 	defer mu.Unlock()
 
@@ -48,7 +48,6 @@ func (p *Provider) FullSync(ctx context.Context, accountID int64) error {
 		return err
 	}
 
-	// Capture startPageToken BEFORE listing so concurrent changes during full sync are never missed
 	tokResp, err := srv.Changes.GetStartPageToken().Context(ctx).Do()
 	if err != nil {
 		_ = p.db.SetAccountSyncError(ctx, accountID, err.Error())
@@ -97,7 +96,6 @@ func (p *Provider) FullSync(ctx context.Context, accountID int64) error {
 		pageToken = res.NextPageToken
 	}
 
-	// Remove items created/uploaded inside folders shared by other people (not reachable from My Drive root)
 	if prunedCount, err := p.db.PruneNonMyDriveFiles(ctx, accountID, rootFile.Id); err == nil {
 		total = prunedCount
 	}
@@ -202,8 +200,6 @@ func (p *Provider) DeltaSync(ctx context.Context, accountID int64) error {
 	return nil
 }
 
-// RefreshQuotaAsync reconciles accounts.storage_used against Google Drive's authoritative About.StorageQuota
-// at most once per 30s (or immediately when force=true, e.g. EmptyTrash).
 func (p *Provider) RefreshQuotaAsync(accountID int64, force bool) {
 	nowUnix := time.Now().Unix()
 	if !force {
@@ -241,7 +237,7 @@ func (p *Provider) EnsureWebhook(ctx context.Context, accountID int64) error {
 	if acc.StartPageToken == "" {
 		return nil
 	}
-	// Skip if existing channel still has > 24h validity
+
 	if acc.WebhookChannelID != "" && acc.WebhookExpiresAt != nil && time.Until(*acc.WebhookExpiresAt) > 24*time.Hour {
 		return nil
 	}
@@ -285,7 +281,6 @@ func (p *Provider) StopWebhook(ctx context.Context, accountID int64) error {
 	return p.db.UpdateAccountWebhook(ctx, accountID, "", "", nil)
 }
 
-// StartScheduler runs explicit realtime synchronization according to SYNC_MODE (zero silent fallback).
 func (p *Provider) StartScheduler(ctx context.Context) {
 	if p.cfg.SyncMode == config.SyncModeWebhook {
 		log.Printf("[sync] mode=webhook (endpoint: %s/api/webhook/gdrive)", p.cfg.BaseURL)

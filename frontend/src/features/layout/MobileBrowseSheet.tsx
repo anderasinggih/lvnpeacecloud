@@ -31,11 +31,6 @@ interface MobileBrowseSheetProps {
   onOpenSettings: () => void;
 }
 
-/**
- * Native iOS Bottom Sheet replacing the Android-style slide-out drawer on mobile.
- * Houses Account/Storage, Secondary Locations (Transfers, Shared Links, Trash), Tags & Settings
- * without duplicating the primary tabs already in the bottom FloatingDock.
- */
 export function MobileBrowseSheet({
   open,
   onClose,
@@ -112,10 +107,8 @@ export function MobileBrowseSheet({
         style={{ background: 'var(--bg)' }}
         className="w-full rounded-t-[26px] b-t px-4 pt-2.5 pb-safe-sheet space-y-4 max-h-[85vh] overflow-y-auto shadow-2xl ios-sheet-up"
       >
-        {/* iOS grabber */}
         <div className="w-10 h-1 rounded-full mx-auto" style={{ background: 'var(--border)' }} />
 
-        {/* Account & Storage Grouped Card */}
         <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all p-3.5 space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
@@ -193,7 +186,6 @@ export function MobileBrowseSheet({
           )}
         </div>
 
-        {/* Locations Inset List */}
         <div className="space-y-1.5">
           <div className="px-1 text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
             Locations
@@ -234,7 +226,6 @@ export function MobileBrowseSheet({
           </div>
         </div>
 
-        {/* Tags Section */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between px-1">
             <span className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>

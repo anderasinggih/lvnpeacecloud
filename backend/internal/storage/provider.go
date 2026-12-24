@@ -47,8 +47,6 @@ type UploadStatus struct {
 	File          *model.FileRecord `json:"file,omitempty"`
 }
 
-// Provider defines the modular storage contract so additional backends (R2, S3, VPS, SFTP)
-// can be added cleanly without modifying HTTP handlers or the frontend.
 type Provider interface {
 	Name() string
 	FullSync(ctx context.Context, accountID int64) error

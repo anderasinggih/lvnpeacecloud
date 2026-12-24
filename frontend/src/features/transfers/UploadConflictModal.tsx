@@ -55,7 +55,6 @@ export function UploadConflictModal({
           </div>
         </div>
 
-        {/* Compact preview of conflicting files */}
         <div
           style={{ background: 'var(--surface)' }}
           className="rounded-xl b-all max-h-44 overflow-y-auto divide-y divide-[var(--border)]"
@@ -89,7 +88,6 @@ export function UploadConflictModal({
           )}
         </div>
 
-        {/* 3 Finder-style resolution actions */}
         <div className="space-y-2 pt-0.5">
           <button
             type="button"

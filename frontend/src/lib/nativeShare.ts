@@ -1,7 +1,7 @@
 import { api } from './api';
 import type { FileRecord } from './types';
 
-const MAX_NATIVE_SHARE_BYTES = 100 * 1024 * 1024; // 100 MiB safety cap per native file share batch
+const MAX_NATIVE_SHARE_BYTES = 100 * 1024 * 1024;
 
 export interface NativeShareOutcome {
   ok: boolean;

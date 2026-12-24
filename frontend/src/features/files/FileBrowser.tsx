@@ -473,7 +473,6 @@ export function FileBrowser({
           </div>
         )}
 
-        {/* Frameless hover-only scrim */}
         <div className="photo-scrim absolute inset-x-0 bottom-0 px-2.5 pt-8 pb-2 text-white opacity-0 group-hover:opacity-100 transition-opacity duration-150 pointer-events-none">
           <div className="text-xs font-medium truncate">{f.name}</div>
           <div className="mono text-[10px] text-white/75">{formatBytes(f.size)}</div>

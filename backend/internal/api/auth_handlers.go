@@ -62,7 +62,6 @@ func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Immediately prepare WebAuthn Face ID / Touch ID registration ceremony
 	opts, cid, _ := s.auth.BeginPasskeyRegistration(r.Context())
 
 	writeJSON(w, http.StatusCreated, map[string]any{
@@ -299,7 +298,6 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Backup Owner Google Sign-In
 	owner, err := s.db.GetOwner(r.Context())
 	if err != nil {
 		http.Redirect(w, r, s.cfg.FrontendURL+"/?error=setup_required", http.StatusFound)
