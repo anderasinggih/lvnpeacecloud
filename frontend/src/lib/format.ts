@@ -10,6 +10,18 @@ export function formatBytes(bytes: number): string {
   return `${val >= 10 || i === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[i]}`;
 }
 
+export function formatEta(remainingBytes: number, speedBps?: number): string {
+  if (!speedBps || speedBps <= 0 || remainingBytes <= 0) return '';
+  const secs = Math.ceil(remainingBytes / speedBps);
+  if (secs < 60) return `${secs}s`;
+  const mins = Math.floor(secs / 60);
+  const remSecs = secs % 60;
+  if (mins < 60) return remSecs > 0 ? `${mins}m ${remSecs}s` : `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  return remMins > 0 ? `${hrs}h ${remMins}m` : `${hrs}h`;
+}
+
 export function formatDate(iso?: string | null): string {
   if (!iso) return '—';
   const d = new Date(iso);

@@ -2125,6 +2125,8 @@ function AuthenticatedApp() {
         transfers={transfers}
         hidden={section === 'transfers'}
         onOpenTransfers={() => handleSelectSection('transfers')}
+        onCancel={(id) => void cancelTransfer(id)}
+        onResumePaused={resumePausedJob}
       />
 
       {swUpdateReg && (

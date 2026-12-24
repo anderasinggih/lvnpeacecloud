@@ -1,62 +1,334 @@
-import { ArrowDown, ArrowUp, ChevronRight, PauseCircle } from 'lucide-react';
-import { formatBytes } from '../../lib/format';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  ExternalLink,
+  PauseCircle,
+  RotateCw,
+  X,
+} from 'lucide-react';
+import { formatBytes, formatEta } from '../../lib/format';
 import type { TransferItem } from '../../lib/types';
 
 interface TransferMiniPillProps {
   transfers: TransferItem[];
   hidden: boolean;
   onOpenTransfers: () => void;
+  onCancel: (id: string) => void;
+  onResumePaused: (id: string) => void;
 }
 
 /**
- * Compact 1-line floating pill while uploads/downloads are running (click to open /transfers).
+ * Compact bottom-right transfer pill that expands inline on click (with live ETA & per-file progress).
+ * Clicking "Details" opens the full /transfers page.
  */
-export function TransferMiniPill({ transfers, hidden, onOpenTransfers }: TransferMiniPillProps) {
-  if (hidden) return null;
-  const active = transfers.find((t) => t.status === 'active' || t.status === 'resuming');
-  const waitingCount = transfers.filter((t) => t.status === 'waiting').length;
-  const pausedCount = transfers.filter((t) => t.status === 'paused').length;
+export function TransferMiniPill({
+  transfers,
+  hidden,
+  onOpenTransfers,
+  onCancel,
+  onResumePaused,
+}: TransferMiniPillProps) {
+  const [expanded, setExpanded] = useState(false);
+  const lastSpeedRef = useRef<number>(0);
 
-  if (!active && waitingCount === 0 && pausedCount === 0) return null;
+  const activeItems = transfers.filter((t) => t.status === 'active' || t.status === 'resuming');
+  const waitingItems = transfers.filter((t) => t.status === 'waiting');
+  const pausedItems = transfers.filter((t) => t.status === 'paused');
+  const liveItems = [...activeItems, ...waitingItems, ...pausedItems];
+  const hasLive = liveItems.length > 0;
+
+  // Smooth combined speed across concurrent workers so ETA doesn't flicker between small files
+  const liveSpeedSum = activeItems.reduce((acc, t) => acc + (t.speedBps || 0), 0);
+  if (liveSpeedSum > 0) {
+    lastSpeedRef.current = liveSpeedSum;
+  } else if (!hasLive) {
+    lastSpeedRef.current = 0;
+  }
+  const effectiveSpeed = liveSpeedSum > 0 ? liveSpeedSum : activeItems.length > 0 ? lastSpeedRef.current : 0;
+
+  useEffect(() => {
+    if (!hasLive || hidden) setExpanded(false);
+  }, [hasLive, hidden]);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExpanded(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [expanded]);
+
+  if (hidden || !hasLive) return null;
+
+  const primary = activeItems[0] || pausedItems[0] || waitingItems[0];
+  const queueItems = [...activeItems, ...waitingItems];
+  const totalBatchBytes = queueItems.reduce((acc, t) => acc + (t.totalBytes || 0), 0);
+  const transferredBatchBytes = queueItems.reduce(
+    (acc, t) => acc + Math.min(t.transferredBytes || 0, t.totalBytes || t.transferredBytes || 0),
+    0
+  );
+  const remainingBatchBytes = Math.max(0, totalBatchBytes - transferredBatchBytes);
+  const overallPct =
+    totalBatchBytes > 0 ? Math.min(99, Math.round((transferredBatchBytes / totalBatchBytes) * 100)) : 0;
+  const batchEta = activeItems.length > 0 ? formatEta(remainingBatchBytes, effectiveSpeed) : '';
+
+  const uploadingCount = liveItems.filter((t) => t.direction === 'upload').length;
+  const downloadingCount = liveItems.filter((t) => t.direction === 'download').length;
+
+  const headerTitle =
+    activeItems.length > 0
+      ? uploadingCount > 0 && downloadingCount === 0
+        ? queueItems.length === 1
+          ? 'Uploading 1 file'
+          : `Uploading ${queueItems.length} files`
+        : downloadingCount > 0 && uploadingCount === 0
+          ? queueItems.length === 1
+            ? 'Downloading 1 file'
+            : `Downloading ${queueItems.length} files`
+          : `${queueItems.length} transfers`
+      : pausedItems.length > 0
+        ? `${pausedItems.length} paused`
+        : `${waitingItems.length} waiting`;
+
+  if (!expanded) {
+    return (
+      <button
+        type="button"
+        onClick={() => setExpanded(true)}
+        className="ios-glass fixed bottom-24 md:bottom-11 right-3 sm:right-4 z-40 h-9 pl-2.5 pr-2.5 rounded-full flex items-center gap-2 text-xs hover:brightness-95 active:scale-[0.98] transition-all cursor-pointer max-w-[calc(100vw-24px)]"
+      >
+        <span
+          className="w-5 h-5 rounded-full flex items-center justify-center shrink-0"
+          style={{
+            background: activeItems.length > 0 ? 'var(--primary-soft)' : 'rgba(255, 159, 10, 0.16)',
+            color: activeItems.length > 0 ? 'var(--primary)' : 'var(--warning)',
+          }}
+        >
+          {activeItems.length > 0 ? (
+            primary.direction === 'upload' ? (
+              <ArrowUp size={12} />
+            ) : (
+              <ArrowDown size={12} />
+            )
+          ) : (
+            <PauseCircle size={12} />
+          )}
+        </span>
+
+        {activeItems.length > 0 ? (
+          <span className="truncate mono text-[11px] font-medium flex items-center gap-1.5">
+            <span>
+              {totalBatchBytes > 0
+                ? `${formatBytes(transferredBatchBytes)} / ${formatBytes(totalBatchBytes)}`
+                : formatBytes(transferredBatchBytes)}
+            </span>
+            {batchEta && (
+              <span style={{ color: 'var(--ink-3)' }}>· ~{batchEta}</span>
+            )}
+            {queueItems.length > 1 && (
+              <span style={{ color: 'var(--ink-3)' }}>· {queueItems.length}</span>
+            )}
+          </span>
+        ) : (
+          <span className="text-[11px] font-medium">
+            {pausedItems.length > 0 ? `${pausedItems.length} paused` : `${waitingItems.length} waiting`}
+          </span>
+        )}
+
+        <ChevronUp size={13} style={{ color: 'var(--ink-3)' }} className="shrink-0" />
+      </button>
+    );
+  }
 
   return (
-    <button
-      type="button"
-      onClick={onOpenTransfers}
-      className="ios-glass fixed bottom-24 md:bottom-11 right-3 sm:right-4 z-40 h-9 pl-3 pr-2.5 rounded-full flex items-center gap-2 text-xs hover:brightness-95 active:scale-[0.98] transition-all cursor-pointer max-w-[calc(100vw-24px)]"
+    <div
+      style={{ background: 'var(--card)' }}
+      className="fixed bottom-24 md:bottom-11 right-3 sm:right-4 z-40 w-[calc(100vw-24px)] max-w-[348px] rounded-2xl b-all shadow-2xl overflow-hidden flex flex-col"
     >
-      <span
-        className="w-5 h-5 rounded-full flex items-center justify-center shrink-0"
-        style={{
-          background: active ? 'var(--primary-soft)' : 'rgba(255, 159, 10, 0.16)',
-          color: active ? 'var(--primary)' : 'var(--warning)',
-        }}
-      >
-        {active ? (
-          active.direction === 'upload' ? (
-            <ArrowUp size={12} />
-          ) : (
-            <ArrowDown size={12} />
-          )
-        ) : (
-          <PauseCircle size={12} />
-        )}
-      </span>
+      {/* Header */}
+      <div className="px-3.5 py-2.5 b-b flex items-center justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="text-xs font-semibold truncate">{headerTitle}</div>
+          <div className="mono text-[10.5px] truncate flex items-center gap-1" style={{ color: 'var(--ink-3)' }}>
+            {totalBatchBytes > 0 ? (
+              <span>
+                {formatBytes(transferredBatchBytes)} / {formatBytes(totalBatchBytes)}
+              </span>
+            ) : (
+              <span>{formatBytes(transferredBatchBytes)}</span>
+            )}
+            {effectiveSpeed > 0 && (
+              <>
+                <span>·</span>
+                <span>{formatBytes(effectiveSpeed)}/s</span>
+              </>
+            )}
+            {batchEta && (
+              <>
+                <span>·</span>
+                <span style={{ color: 'var(--ink-2)' }}>~{batchEta} left</span>
+              </>
+            )}
+          </div>
+        </div>
 
-      {active ? (
-        <span className="truncate mono text-[11px] font-medium">
-          {active.totalBytes > 0
-            ? `${formatBytes(active.transferredBytes)} / ${formatBytes(active.totalBytes)}`
-            : formatBytes(active.transferredBytes)}
-          {waitingCount > 0 ? ` · +${waitingCount}` : ''}
-        </span>
-      ) : (
-        <span className="text-[11px] font-medium">
-          {pausedCount > 0 ? `${pausedCount} paused` : `${waitingCount} waiting`}
-        </span>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setExpanded(false);
+              onOpenTransfers();
+            }}
+            style={{ background: 'var(--surface)', color: 'var(--primary)' }}
+            className="h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 hover:brightness-95 cursor-pointer"
+          >
+            <span>Details</span>
+            <ExternalLink size={10.5} />
+          </button>
+          <button
+            type="button"
+            title="Minimize"
+            onClick={() => setExpanded(false)}
+            style={{ color: 'var(--ink-3)' }}
+            className="w-7 h-7 rounded-full hover:bg-[var(--hover)] flex items-center justify-center cursor-pointer"
+          >
+            <ChevronDown size={15} />
+          </button>
+        </div>
+      </div>
+
+      {/* Overall batch progress bar */}
+      {activeItems.length > 0 && (
+        <div className="w-full h-1" style={{ background: 'var(--surface)' }}>
+          <div
+            className="h-full transition-all duration-150"
+            style={{
+              width: totalBatchBytes > 0 ? `${Math.max(4, overallPct)}%` : '100%',
+              background: 'var(--primary)',
+              opacity: totalBatchBytes > 0 ? 1 : 0.65,
+            }}
+          />
+        </div>
       )}
 
-      <ChevronRight size={13} style={{ color: 'var(--ink-3)' }} className="shrink-0" />
-    </button>
+      {/* Compact scrollable list of live items */}
+      <div className="max-h-60 overflow-y-auto divide-y divide-[var(--border)]">
+        {liveItems.slice(0, 30).map((item) => {
+          const isRunning = item.status === 'active' || item.status === 'resuming';
+          const isUp = item.direction === 'upload';
+          const itemRemaining = Math.max(0, item.totalBytes - item.transferredBytes);
+          const itemEta = isRunning ? formatEta(itemRemaining, item.speedBps) : '';
+
+          return (
+            <div key={item.id} className="px-3.5 py-2.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <span
+                    className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
+                    style={{
+                      background:
+                        item.status === 'paused' ? 'rgba(255, 159, 10, 0.14)' : 'var(--primary-soft)',
+                      color: item.status === 'paused' ? 'var(--warning)' : 'var(--primary)',
+                    }}
+                  >
+                    {item.status === 'waiting' ? (
+                      <Clock size={11.5} />
+                    ) : item.status === 'paused' ? (
+                      <PauseCircle size={11.5} />
+                    ) : isUp ? (
+                      <ArrowUp size={11.5} />
+                    ) : (
+                      <ArrowDown size={11.5} />
+                    )}
+                  </span>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[12px] font-medium truncate">{item.name}</div>
+                    <div className="mono text-[10.5px] truncate" style={{ color: 'var(--ink-3)' }}>
+                      {item.status === 'waiting' ? (
+                        <>Waiting{item.totalBytes > 0 ? ` · ${formatBytes(item.totalBytes)}` : ''}</>
+                      ) : item.status === 'paused' ? (
+                        <>
+                          Paused · {item.progress}%
+                          {item.totalBytes > 0 ? ` (${formatBytes(item.totalBytes)})` : ''}
+                        </>
+                      ) : (
+                        <>
+                          {item.totalBytes > 0
+                            ? `${formatBytes(item.transferredBytes)} / ${formatBytes(item.totalBytes)}`
+                            : formatBytes(item.transferredBytes)}
+                          {item.speedBps && item.speedBps > 0 ? ` · ${formatBytes(item.speedBps)}/s` : ''}
+                          {itemEta ? ` · ~${itemEta}` : ''}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  {isRunning && item.totalBytes > 0 && (
+                    <span className="mono text-[10.5px] font-medium" style={{ color: 'var(--ink-2)' }}>
+                      {item.progress}%
+                    </span>
+                  )}
+                  {item.status === 'paused' && (
+                    <button
+                      type="button"
+                      onClick={() => onResumePaused(item.id)}
+                      style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
+                      className="h-6 px-2 rounded-full text-[10.5px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <RotateCw size={10} />
+                      <span>Resume</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    title="Cancel"
+                    onClick={() => onCancel(item.id)}
+                    style={{ color: 'var(--ink-3)' }}
+                    className="w-6 h-6 rounded-full hover:bg-[var(--hover)] flex items-center justify-center cursor-pointer"
+                  >
+                    <X size={12.5} />
+                  </button>
+                </div>
+              </div>
+
+              {(isRunning || item.status === 'paused') && (
+                <div className="w-full h-1 rounded-full overflow-hidden" style={{ background: 'var(--surface)' }}>
+                  <div
+                    className="h-full rounded-full transition-all duration-150"
+                    style={{
+                      width: item.totalBytes > 0 ? `${Math.max(4, item.progress)}%` : '100%',
+                      background: item.status === 'paused' ? 'var(--warning)' : 'var(--primary)',
+                      opacity: item.totalBytes > 0 ? 1 : 0.65,
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+          );
+        })}
+
+        {liveItems.length > 30 && (
+          <button
+            type="button"
+            onClick={() => {
+              setExpanded(false);
+              onOpenTransfers();
+            }}
+            style={{ color: 'var(--primary)' }}
+            className="w-full py-2 text-[11px] font-medium text-center hover:bg-[var(--hover)] cursor-pointer"
+          >
+            +{liveItems.length - 30} more — open Details
+          </button>
+        )}
+      </div>
+    </div>
   );
 }

@@ -11,7 +11,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { formatBytes, formatDate } from '../../lib/format';
+import { formatBytes, formatDate, formatEta } from '../../lib/format';
 import type { TransferItem } from '../../lib/types';
 
 interface TransfersViewProps {
@@ -23,15 +23,6 @@ interface TransfersViewProps {
 
 type ViewFilter = 'all' | 'upload' | 'download' | 'failed';
 
-function formatEta(remainingBytes: number, speedBps?: number): string {
-  if (!speedBps || speedBps <= 0 || remainingBytes <= 0) return '';
-  const secs = Math.ceil(remainingBytes / speedBps);
-  if (secs < 60) return `${secs}s`;
-  const mins = Math.floor(secs / 60);
-  const rem = secs % 60;
-  return rem > 0 ? `${mins}m ${rem}s` : `${mins}m`;
-}
-
 function TransferRow({
   item,
   onCancel,
@@ -42,9 +33,9 @@ function TransferRow({
   onResumePaused: (id: string) => void;
 }) {
   const isUp = item.direction === 'upload';
-  const remaining = Math.max(0, item.totalBytes - item.transferredBytes);
-  const eta = item.status === 'active' ? formatEta(remaining, item.speedBps) : '';
   const isRunning = item.status === 'active' || item.status === 'resuming';
+  const remaining = Math.max(0, item.totalBytes - item.transferredBytes);
+  const eta = isRunning ? formatEta(remaining, item.speedBps) : '';
   const isLogEntry = item.status === 'done' || item.status === 'error' || item.status === 'skipped';
   const timestamp = isLogEntry ? formatDate(new Date(item.finishedAt ?? item.createdAt).toISOString()) : '';
 
@@ -117,7 +108,7 @@ function TransferRow({
                 <>
                   <span>·</span>
                   <span>
-                    {formatBytes(item.speedBps)}/s{eta ? ` · ${eta}` : ''}
+                    {formatBytes(item.speedBps)}/s{eta ? ` · ~${eta} left` : ''}
                   </span>
                 </>
               )}
@@ -201,6 +192,14 @@ export function TransfersView({
   const failed = filtered.filter((t) => t.status === 'error');
   const history = filtered.filter((t) => t.status === 'done' || t.status === 'skipped');
 
+  const queueItems = [...active, ...waiting];
+  const combinedSpeed = active.reduce((acc, t) => acc + (t.speedBps || 0), 0);
+  const remainingBatchBytes = queueItems.reduce(
+    (acc, t) => acc + Math.max(0, (t.totalBytes || 0) - (t.transferredBytes || 0)),
+    0
+  );
+  const totalEta = active.length > 0 ? formatEta(remainingBatchBytes, combinedSpeed) : '';
+
   const sectionLabel = 'px-1 text-[11px] font-medium uppercase tracking-wider';
 
   return (
@@ -270,8 +269,17 @@ export function TransfersView({
         <div className="space-y-5">
           {active.length > 0 && (
             <section className="space-y-2">
-              <div className={sectionLabel} style={{ color: 'var(--ink-3)' }}>
-                Active ({active.length})
+              <div className="flex items-center justify-between gap-2 px-1">
+                <div className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+                  Active ({active.length})
+                </div>
+                {(combinedSpeed > 0 || totalEta) && (
+                  <div className="mono text-[11px]" style={{ color: 'var(--ink-2)' }}>
+                    {combinedSpeed > 0 ? `${formatBytes(combinedSpeed)}/s` : ''}
+                    {combinedSpeed > 0 && totalEta ? ' · ' : ''}
+                    {totalEta ? `~${totalEta} left` : ''}
+                  </div>
+                )}
               </div>
               <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">
                 {active.map((item) => (
