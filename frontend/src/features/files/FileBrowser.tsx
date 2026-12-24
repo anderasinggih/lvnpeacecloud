@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, MoreVertical, Play, Star } from 'lucide-react';
 import { api } from '../../lib/api';
 import { getDraggedFileIds, isInternalDrag, LVN_DRAG_MIME } from '../../lib/folderUpload';
@@ -30,11 +30,11 @@ const SCALE_PRESETS: Record<
   number,
   { folderIcon: number; folderCol: number; mediaCol: number; docCol: number; docPreviewH: string }
 > = {
-  1: { folderIcon: 44, folderCol: 88, mediaCol: 112, docCol: 136, docPreviewH: 'h-16' },
-  2: { folderIcon: 52, folderCol: 102, mediaCol: 148, docCol: 162, docPreviewH: 'h-20' },
-  3: { folderIcon: 60, folderCol: 116, mediaCol: 186, docCol: 188, docPreviewH: 'h-24' },
-  4: { folderIcon: 72, folderCol: 136, mediaCol: 232, docCol: 220, docPreviewH: 'h-28' },
-  5: { folderIcon: 86, folderCol: 158, mediaCol: 288, docCol: 256, docPreviewH: 'h-32' },
+  1: { folderIcon: 48, folderCol: 88, mediaCol: 112, docCol: 136, docPreviewH: 'h-16' },
+  2: { folderIcon: 58, folderCol: 102, mediaCol: 148, docCol: 162, docPreviewH: 'h-20' },
+  3: { folderIcon: 68, folderCol: 112, mediaCol: 186, docCol: 188, docPreviewH: 'h-24' },
+  4: { folderIcon: 78, folderCol: 132, mediaCol: 232, docCol: 220, docPreviewH: 'h-28' },
+  5: { folderIcon: 90, folderCol: 156, mediaCol: 288, docCol: 256, docPreviewH: 'h-32' },
 };
 
 function monthGroupKey(f: FileRecord): { key: string; label: string; sortTs: number } {
@@ -67,6 +67,42 @@ export function FileBrowser({
   onContextMenu,
 }: FileBrowserProps) {
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  const longPressTimer = useRef<number | undefined>(undefined);
+  const longPressTriggered = useRef(false);
+  const touchStartPos = useRef<{ x: number; y: number } | null>(null);
+
+  // Native iOS-style long-press (450ms) opens mobile detail sheet cleanly without cluttering grid tiles
+  const touchLongPressProps = (f: FileRecord) => ({
+    onTouchStart: (e: React.TouchEvent) => {
+      if (window.innerWidth >= 1024 || e.touches.length !== 1) return;
+      longPressTriggered.current = false;
+      const t = e.touches[0];
+      touchStartPos.current = { x: t.clientX, y: t.clientY };
+      window.clearTimeout(longPressTimer.current);
+      longPressTimer.current = window.setTimeout(() => {
+        longPressTriggered.current = true;
+        onSelect(f, null, true);
+      }, 450);
+    },
+    onTouchMove: (e: React.TouchEvent) => {
+      if (!touchStartPos.current || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      if (
+        Math.abs(t.clientX - touchStartPos.current.x) > 8 ||
+        Math.abs(t.clientY - touchStartPos.current.y) > 8
+      ) {
+        window.clearTimeout(longPressTimer.current);
+      }
+    },
+    onTouchEnd: () => {
+      window.clearTimeout(longPressTimer.current);
+      touchStartPos.current = null;
+    },
+    onTouchCancel: () => {
+      window.clearTimeout(longPressTimer.current);
+      touchStartPos.current = null;
+    },
+  });
 
   const toggleSortColumn = (col: 'name' | 'modified' | 'size') => {
     if (sortBy === col) {
@@ -162,6 +198,10 @@ export function FileBrowser({
 
   const handleClick = (f: FileRecord, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (longPressTriggered.current) {
+      longPressTriggered.current = false;
+      return;
+    }
     if (window.innerWidth < 1024) {
       if (f.isFolder && !f.trashed) {
         onOpenFolder(f.id);
@@ -349,10 +389,18 @@ export function FileBrowser({
         key={f.id}
         draggable={!f.trashed && f.canMove}
         onDragStart={(e) => handleDragStart(e, f)}
+        {...touchLongPressProps(f)}
         data-selected={selectedIds.has(f.id)}
         onClick={(e) => handleClick(f, e)}
         onDoubleClick={() => handleDoubleClick(f)}
-        onContextMenu={(e) => onContextMenu(e, f)}
+        onContextMenu={(e) => {
+          if (window.innerWidth < 1024) {
+            e.preventDefault();
+            onSelect(f, null, true);
+            return;
+          }
+          onContextMenu(e, f);
+        }}
         className="photo-tile group bg-zinc-900"
       >
         {hasThumb ? (
@@ -371,24 +419,13 @@ export function FileBrowser({
           </div>
         )}
 
-        <div className="absolute top-2 right-2 flex items-center gap-1">
-          {f.starred && (
+        {f.starred && (
+          <div className="absolute top-2 right-2">
             <span className="w-6 h-6 rounded-full bg-black/45 text-amber-400 flex items-center justify-center text-xs">
               ★
             </span>
-          )}
-          <button
-            type="button"
-            aria-label="Details"
-            onClick={(e) => {
-              e.stopPropagation();
-              onSelect(f, null, true);
-            }}
-            className="lg:hidden w-7 h-7 rounded-full bg-black/50 text-white flex items-center justify-center cursor-pointer"
-          >
-            <MoreVertical size={14} />
-          </button>
-        </div>
+          </div>
+        )}
 
         {/* Frameless hover-only scrim */}
         <div className="photo-scrim absolute inset-x-0 bottom-0 px-2.5 pt-8 pb-2 text-white opacity-0 group-hover:opacity-100 transition-opacity duration-150 pointer-events-none">
@@ -439,7 +476,7 @@ export function FileBrowser({
             </div>
           )}
           <div
-            className="grid gap-1.5 sm:gap-2.5"
+            className="grid gap-1 sm:gap-2.5"
             style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.folderCol}px, 28vw), 1fr))` }}
           >
             {folders.map((f) => {
@@ -451,35 +488,31 @@ export function FileBrowser({
                   draggable={!f.trashed && f.canMove}
                   onDragStart={(e) => handleDragStart(e, f)}
                   {...folderDropProps(f)}
+                  {...touchLongPressProps(f)}
                   onClick={(e) => handleClick(f, e)}
                   onDoubleClick={() => handleDoubleClick(f)}
-                  onContextMenu={(e) => onContextMenu(e, f)}
+                  onContextMenu={(e) => {
+                    if (window.innerWidth < 1024) {
+                      e.preventDefault();
+                      onSelect(f, null, true);
+                      return;
+                    }
+                    onContextMenu(e, f);
+                  }}
                   onMouseEnter={() => onHoverFolder?.(f.id)}
                   style={{
                     background: isDrop ? 'var(--primary-soft)' : undefined,
                     outline: isDrop ? '2px solid var(--primary)' : undefined,
                   }}
-                  className="group relative flex flex-col items-center gap-1 p-2 rounded-xl cursor-pointer transition-colors hover:bg-[var(--hover)]"
+                  className="group flex flex-col items-center gap-1 px-1 py-1.5 sm:p-2 rounded-xl cursor-pointer transition-colors hover:bg-[var(--hover)]"
                 >
                   <div
-                    className="relative inline-flex p-1.5 rounded-xl transition-transform duration-150 group-active:scale-95"
+                    className="p-0.5 sm:p-1 rounded-xl transition-transform duration-150 group-active:scale-95"
                     style={{
                       background: selected ? 'var(--selected)' : 'transparent',
                     }}
                   >
                     <MacFolderIcon size={scale.folderIcon} locked={f.protected} />
-                    <button
-                      type="button"
-                      aria-label="Details"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelect(f, null, true);
-                      }}
-                      className="lg:hidden absolute -top-1 -right-1 w-6 h-6 rounded-full flex items-center justify-center cursor-pointer opacity-75 hover:opacity-100"
-                      style={{ color: 'var(--ink-3)' }}
-                    >
-                      <MoreVertical size={13} />
-                    </button>
                   </div>
 
                   <span
@@ -532,9 +565,17 @@ export function FileBrowser({
                 key={f.id}
                 draggable={!f.trashed && f.canMove}
                 onDragStart={(e) => handleDragStart(e, f)}
+                {...touchLongPressProps(f)}
                 onClick={(e) => handleClick(f, e)}
                 onDoubleClick={() => handleDoubleClick(f)}
-                onContextMenu={(e) => onContextMenu(e, f)}
+                onContextMenu={(e) => {
+                  if (window.innerWidth < 1024) {
+                    e.preventDefault();
+                    onSelect(f, null, true);
+                    return;
+                  }
+                  onContextMenu(e, f);
+                }}
                 style={{
                   background: selectedIds.has(f.id) ? 'var(--selected)' : 'var(--card)',
                   borderColor: selectedIds.has(f.id) ? 'var(--primary)' : 'var(--border)',

@@ -1129,7 +1129,7 @@ function AuthenticatedApp() {
             />
 
             <main
-              className="flex-1 min-w-0 overflow-y-auto mobile-no-scrollbar px-4 sm:px-5 canvas-scroll-pad pb-24 md:pb-6"
+              className="flex-1 min-w-0 overflow-y-auto mobile-no-scrollbar px-2.5 sm:px-5 canvas-scroll-pad pb-24 md:pb-6"
               onClick={() => {
                 if (selectedIds.size > 0) clearSelection();
               }}
@@ -1297,7 +1297,7 @@ function AuthenticatedApp() {
                     )}
 
                     {section !== 'shares' && section !== 'trash' && section !== 'dashboard' && (
-                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 -mx-4 px-4 sm:mx-0 sm:px-0">
+                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 -mx-2.5 px-2.5 sm:mx-0 sm:px-0">
                         {TYPE_CHIPS.map(([key, label]) => {
                           const active = fileType === key;
                           return (

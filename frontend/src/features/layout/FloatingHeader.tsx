@@ -31,7 +31,7 @@ export function FloatingHeader({
   }, []);
 
   return (
-    <div className="absolute top-0 inset-x-0 z-20 floating-top-wrap px-4 sm:px-5 pointer-events-none">
+    <div className="absolute top-0 inset-x-0 z-20 floating-top-wrap px-2.5 sm:px-5 pointer-events-none">
       <header className="ios-glass pointer-events-auto h-11 rounded-full px-2 sm:px-3 flex items-center justify-between gap-2 max-w-full">
         {/* Left: Menu (mobile) + Seamless Search (zero nested boxes) */}
         <div className="flex items-center gap-1 flex-1 min-w-0">
