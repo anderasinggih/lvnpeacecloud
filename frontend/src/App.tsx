@@ -826,6 +826,7 @@ function AuthenticatedApp() {
     folderInputRef,
     resumeInputRef,
     uploadItems,
+    openFolderPicker,
     resolveConflict,
     cancelConflict,
     startDownload,
@@ -1826,7 +1827,7 @@ function AuthenticatedApp() {
             }}
             onNewFolder={() => setNewFolderOpen(true)}
             onUpload={() => fileInputRef.current?.click()}
-            onUploadFolder={() => folderInputRef.current?.click()}
+            onUploadFolder={() => void openFolderPicker()}
             onSync={async () => {
               await api.triggerSync(accId, false);
               showToast('Syncing changes...');

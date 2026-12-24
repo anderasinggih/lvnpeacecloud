@@ -151,24 +151,36 @@ async function walkFSHandle(
 export async function extractDroppedEntries(dt: DataTransfer): Promise<QueuedUploadItem[]> {
   const items = dt.items ? Array.from(dt.items) : [];
 
-  // Snapshot BOTH handle promises & legacy entries synchronously before any await (DataTransfer clears after tick)
+  // Snapshot handle promises OR legacy entries synchronously before any await (never call both on the same item in Chrome!)
+  const hasHandleApi = items.some(
+    (item) =>
+      typeof (
+        item as DataTransferItem & {
+          getAsFileSystemHandle?: () => Promise<FSFileHandleLike | FSDirHandleLike | null>;
+        }
+      ).getAsFileSystemHandle === 'function'
+  );
+
   const handlePromises: Array<Promise<FSFileHandleLike | FSDirHandleLike | null>> = [];
   const legacyEntries: FSEntry[] = [];
   const fallbackFiles = dt.files ? Array.from(dt.files) : [];
 
   for (const item of items) {
-    const asHandle = (
-      item as DataTransferItem & {
-        getAsFileSystemHandle?: () => Promise<FSFileHandleLike | FSDirHandleLike | null>;
+    if (hasHandleApi) {
+      const asHandle = (
+        item as DataTransferItem & {
+          getAsFileSystemHandle?: () => Promise<FSFileHandleLike | FSDirHandleLike | null>;
+        }
+      ).getAsFileSystemHandle;
+      if (typeof asHandle === 'function') {
+        handlePromises.push(asHandle.call(item).catch(() => null));
       }
-    ).getAsFileSystemHandle;
-    if (typeof asHandle === 'function') {
-      handlePromises.push(asHandle.call(item).catch(() => null));
-    }
-    const getEntry = (item as DataTransferItem & { webkitGetAsEntry?: () => FSEntry | null }).webkitGetAsEntry;
-    if (typeof getEntry === 'function') {
-      const entry = getEntry.call(item);
-      if (entry) legacyEntries.push(entry);
+    } else {
+      const getEntry = (item as DataTransferItem & { webkitGetAsEntry?: () => FSEntry | null }).webkitGetAsEntry;
+      if (typeof getEntry === 'function') {
+        const entry = getEntry.call(item);
+        if (entry) legacyEntries.push(entry);
+      }
     }
   }
 
@@ -199,6 +211,33 @@ export async function extractDroppedEntries(dt: DataTransfer): Promise<QueuedUpl
     out.push({ file, relativeDir: '' });
   }
   return out;
+}
+
+/**
+ * Walks a FileSystemDirectoryHandle returned by showDirectoryPicker() so folder uploads
+ * retain persistent OS handles (enabling 1-click Resume All after page reloads).
+ */
+export async function walkDirectoryHandle(dirHandle: FSDirHandleLike): Promise<QueuedUploadItem[]> {
+  const out: QueuedUploadItem[] = [];
+  await walkFSHandle(dirHandle, '', undefined, out);
+  return out;
+}
+
+export async function pickFolderWithHandles(): Promise<QueuedUploadItem[] | null> {
+  const picker = (
+    window as unknown as {
+      showDirectoryPicker?: (opts?: { mode?: 'read' | 'readwrite' }) => Promise<FSDirHandleLike>;
+    }
+  ).showDirectoryPicker;
+  if (typeof picker !== 'function') return null;
+  try {
+    const dirHandle = await picker({ mode: 'read' });
+    return await walkDirectoryHandle(dirHandle);
+  } catch (err) {
+    // AbortError means user cancelled picker -> return [] so caller does NOT fall back to <input>
+    if (err instanceof DOMException && err.name === 'AbortError') return [];
+    return null;
+  }
 }
 
 /**

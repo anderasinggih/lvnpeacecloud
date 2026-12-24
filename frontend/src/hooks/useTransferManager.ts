@@ -5,6 +5,7 @@ import {
   ensureFolderPath,
   extractDroppedEntries,
   isInternalDrag,
+  pickFolderWithHandles,
   type FSDirHandleLike,
   type FSFileHandleLike,
   type FSHandleLike,
@@ -1123,14 +1124,43 @@ export function useTransferManager({
     [drainUploadQueue, onToast]
   );
 
-  // 1-click resume for ALL paused queued files (requests permission once per root folder handle!)
+  // 1-click resume for ALL paused queued files:
+  // 1) If saved OS FileSystemHandles exist -> requests permission once per root folder & resumes immediately.
+  // 2) Otherwise (legacy paused items / Safari / <input webkitdirectory>) -> opens folder picker right away
+  //    to re-attach files & auto-skip anything already uploaded!
   const resumeAllPaused = useCallback(async () => {
     const allPaused = Array.from(pausedUploadsRef.current.values());
     if (allPaused.length === 0) return;
 
     const handleItems = allPaused.filter((r) => Boolean(r.fileHandle));
     if (handleItems.length === 0) {
-      onToast('Drop the folder again to continue — existing files will be skipped automatically');
+      const hasNestedFolder = allPaused.some((r) => Boolean(r.relativeDir) || r.displayName.includes('/'));
+      if (hasNestedFolder) {
+        const picked = await pickFolderWithHandles();
+        if (picked === null) {
+          // Browser doesn't support showDirectoryPicker -> trigger native folder picker input
+          folderInputRef.current?.click();
+          return;
+        }
+        if (picked.length === 0) return; // user cancelled picker
+
+        // Clear stale handle-less paused entries before queuing fresh handle-backed batch
+        const staleIds = allPaused.map((r) => r.id);
+        for (const id of staleIds) {
+          pausedUploadsRef.current.delete(id);
+          savePromisesRef.current.delete(id);
+        }
+        await deletePendingUploadsBatch(staleIds);
+        const staleSet = new Set(staleIds);
+        setTransfers((prev) => prev.filter((t) => !staleSet.has(t.id)));
+
+        void uploadItems(picked);
+        return;
+      }
+
+      // Single/flat paused file(s): open file picker for the first paused item directly
+      resumingRecordRef.current = allPaused[0];
+      resumeInputRef.current?.click();
       return;
     }
 
@@ -1176,7 +1206,7 @@ export function useTransferManager({
     }
 
     if (entries.length === 0) {
-      onToast('Permission denied — drop the folder again to continue');
+      onToast('Permission denied — click Resume to allow folder access');
       return;
     }
 
@@ -1186,7 +1216,18 @@ export function useTransferManager({
     uploadQueueRef.current.push(...entries);
     drainUploadQueue();
     onToast(`Resuming ${entries.length.toLocaleString()} queued uploads`);
-  }, [drainUploadQueue, onToast]);
+  }, [drainUploadQueue, onToast, uploadItems]);
+
+  const openFolderPicker = useCallback(async () => {
+    const picked = await pickFolderWithHandles();
+    if (picked === null) {
+      folderInputRef.current?.click();
+      return;
+    }
+    if (picked.length > 0) {
+      void uploadItems(picked);
+    }
+  }, [uploadItems]);
 
   const cancelAllQueued = useCallback(async () => {
     const liveIds: string[] = [];
@@ -1489,6 +1530,7 @@ export function useTransferManager({
     folderInputRef,
     resumeInputRef,
     uploadItems,
+    openFolderPicker,
     resolveConflict,
     cancelConflict,
     startDownload,
