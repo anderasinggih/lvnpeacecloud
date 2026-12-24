@@ -36,7 +36,7 @@ func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Content-Range, X-Account-ID")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		}
-		if r.Method == http.MethodOptions {
+		if r.Method == http.MethodOptions && r.URL.Path != "/webdav" && !strings.HasPrefix(r.URL.Path, "/webdav/") {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
