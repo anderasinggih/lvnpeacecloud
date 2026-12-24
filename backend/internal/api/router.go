@@ -89,6 +89,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/accounts/{id}", s.requireAuth(s.handleDeleteAccount))
 
 	// Files, Search, Streaming & CRUD
+	mux.HandleFunc("GET /api/analytics", s.requireAuth(s.handleAnalytics))
 	mux.HandleFunc("GET /api/files", s.requireAuth(s.handleListFiles))
 	mux.HandleFunc("GET /api/files/counts", s.requireAuth(s.handleFolderCounts))
 	mux.HandleFunc("GET /api/files/folders", s.requireAuth(s.handleListFolders))

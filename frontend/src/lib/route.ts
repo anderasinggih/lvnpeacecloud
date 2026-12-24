@@ -54,7 +54,13 @@ export function parseRoute(pathname: string, searchStr: string): AppRoute {
     };
   }
 
-  if (cleanPath === '/recent' || cleanPath === '/starred' || cleanPath === '/shares' || cleanPath === '/trash') {
+  if (
+    cleanPath === '/dashboard' ||
+    cleanPath === '/recent' ||
+    cleanPath === '/starred' ||
+    cleanPath === '/shares' ||
+    cleanPath === '/trash'
+  ) {
     return {
       isSettings: false,
       section: cleanPath.slice(1) as Section,

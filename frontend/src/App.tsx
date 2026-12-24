@@ -11,7 +11,8 @@ import { Sidebar } from './features/layout/Sidebar';
 import { FloatingHeader } from './features/layout/FloatingHeader';
 import { FloatingDock } from './features/layout/FloatingDock';
 import { FileBrowser } from './features/files/FileBrowser';
-import { FinderPathBar } from './features/files/FinderPathBar';
+import { FinderPathBar, MobileFloatingPathPill } from './features/files/FinderPathBar';
+import { DashboardView } from './features/dashboard/DashboardView';
 import { ContextMenu, type ContextMenuState } from './features/files/ContextMenu';
 import { FileDetailContent } from './features/files/FileDetailPanel';
 import {
@@ -234,7 +235,7 @@ function AuthenticatedApp() {
 
   const filesQuery = useQuery({
     queryKey: ['files', accId, section, folderId, activeTagId, fileType, sortBy, sortDir, trimmedSearch, vaultUnlocked],
-    enabled: authenticated && accId > 0 && section !== 'shares',
+    enabled: authenticated && accId > 0 && section !== 'shares' && section !== 'dashboard',
     retry: (failureCount, err) => !(err instanceof ApiError && err.status === 423) && failureCount < 2,
     queryFn: async () => {
       if (trimmedSearch) {
@@ -272,6 +273,12 @@ function AuthenticatedApp() {
     queryKey: ['shares', accId],
     queryFn: () => api.listShares(accId),
     enabled: authenticated && accId > 0 && section === 'shares',
+  });
+
+  const analyticsQuery = useQuery({
+    queryKey: ['analytics', accId, vaultUnlocked],
+    queryFn: () => api.analytics(accId),
+    enabled: authenticated && accId > 0 && section === 'dashboard',
   });
 
   const crumbsQuery = useQuery({
@@ -370,6 +377,7 @@ function AuthenticatedApp() {
     void qc.invalidateQueries({ queryKey: ['counts'] });
     void qc.invalidateQueries({ queryKey: ['tags'] });
     void qc.invalidateQueries({ queryKey: ['shares'] });
+    void qc.invalidateQueries({ queryKey: ['analytics'] });
     void qc.invalidateQueries({ queryKey: ['accounts'] });
   }, [qc]);
 
@@ -856,12 +864,12 @@ function AuthenticatedApp() {
             />
 
             <main
-              className="flex-1 min-w-0 overflow-y-auto px-3 sm:px-5 canvas-scroll-pad pb-6"
+              className="flex-1 min-w-0 overflow-y-auto px-3 sm:px-5 canvas-scroll-pad pb-24 md:pb-6"
               onClick={() => {
                 if (selectedIds.size > 0) clearSelection();
               }}
               onContextMenu={(e) => {
-                if (!activeAccount || section === 'shares') return;
+                if (!activeAccount || section === 'shares' || section === 'dashboard') return;
                 e.preventDefault();
                 setContextMenu({ x: e.clientX, y: e.clientY, file: null });
               }}
@@ -903,7 +911,23 @@ function AuthenticatedApp() {
                     </div>
                   )}
 
-                  {/* Current View Title + Type Filter Chips (Full path lives cleanly in bottom macOS Finder Path Bar) */}
+                  {/* Mobile-only floating compact Path + Zoom pill right under search bar (keeps bottom 100% fullscreen) */}
+                  {section !== 'dashboard' && section !== 'shares' && (
+                    <MobileFloatingPathPill
+                      items={finderPathItems}
+                      view={view}
+                      gridScale={gridScale}
+                      vaultUnlocked={vaultUnlocked}
+                      onGridScaleChange={(scale) => {
+                        setGridScale(scale);
+                        localStorage.setItem('lvn-gridScale', String(scale));
+                      }}
+                      onNavigateFolder={openFolder}
+                      onLockVault={() => void handleLockVault()}
+                    />
+                  )}
+
+                  {/* Current View Title + Type Filter Chips (Full path lives cleanly in desktop bottom Finder Path Bar) */}
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
                     <div className="flex items-center gap-2 min-w-0 text-sm font-semibold tracking-[-0.01em] truncate">
                       {trimmedSearch ? (
@@ -911,13 +935,19 @@ function AuthenticatedApp() {
                       ) : activeTagId ? (
                         <span className="truncate">#{tags.find((t) => t.id === activeTagId)?.name}</span>
                       ) : section !== 'drive' ? (
-                        <span className="capitalize">{section === 'shares' ? 'Shared Links' : section}</span>
+                        <span className="capitalize">
+                          {section === 'shares'
+                            ? 'Shared Links'
+                            : section === 'dashboard'
+                              ? 'Storage Analytics'
+                              : section}
+                        </span>
                       ) : (
                         <span className="truncate">{crumbs[crumbs.length - 1]?.name || 'My Drive'}</span>
                       )}
                     </div>
 
-                    {section !== 'shares' && section !== 'trash' && (
+                    {section !== 'shares' && section !== 'trash' && section !== 'dashboard' && (
                       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
                         {TYPE_CHIPS.map(([key, label]) => {
                           const active = fileType === key;
@@ -946,7 +976,29 @@ function AuthenticatedApp() {
                   </div>
 
                   {/* Main View */}
-                  {section === 'shares' && !trimmedSearch ? (
+                  {section === 'dashboard' && !trimmedSearch ? (
+                    <DashboardView
+                      report={analyticsQuery.data}
+                      loading={analyticsQuery.isLoading}
+                      onOpenFolder={openFolder}
+                      onFilterByType={(type) => {
+                        navigateRoute({
+                          isSettings: false,
+                          section: 'drive',
+                          folderId: 'root',
+                          activeTagId: null,
+                          fileType: type,
+                          search: '',
+                        });
+                        if (type === 'image') setView('grid');
+                        clearSelection();
+                      }}
+                      onOpenTrash={() => handleSelectSection('trash')}
+                      onOpenShares={() => handleSelectSection('shares')}
+                      onPreviewFile={(f) => setPreviewFile(f)}
+                      onTrashFile={(f) => void handleTrashFile(f)}
+                    />
+                  ) : section === 'shares' && !trimmedSearch ? (
                     <SharesView
                       shares={sharesQuery.data?.shares || []}
                       onRevoke={async (id) => {
@@ -1018,8 +1070,8 @@ function AuthenticatedApp() {
               )}
             </main>
 
-            {/* macOS Finder Bottom Path + Status + Zoom Bar */}
-            {activeAccount && (
+            {/* Desktop-only macOS Finder Bottom Path + Status + Zoom Bar (hidden on Dashboard & Mobile) */}
+            {activeAccount && section !== 'dashboard' && (
               <FinderPathBar
                 items={finderPathItems}
                 totalCount={files.length}
@@ -1037,8 +1089,8 @@ function AuthenticatedApp() {
             )}
           </div>
 
-          {/* Desktop Right Detail Inspector (sits cleanly beside Floating Header — zero overlap!) */}
-          {activeAccount && (
+          {/* Desktop Right Detail Inspector (hidden on Analytics Dashboard so full canvas breathes) */}
+          {activeAccount && section !== 'dashboard' && (
             <aside
               style={{ background: 'var(--sidebar)' }}
               className="hidden lg:flex w-72 shrink-0 b-l flex-col overflow-y-auto p-4 text-sm"

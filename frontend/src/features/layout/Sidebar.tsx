@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   Clock,
   Cloud,
   Folder,
@@ -59,6 +60,7 @@ export function Sidebar({
 
   const navItems: Array<{ id: Section; label: string; icon: typeof Folder; count?: number }> = [
     { id: 'drive', label: 'My Drive', icon: Folder, count: counts?.all },
+    { id: 'dashboard', label: 'Analytics', icon: BarChart3 },
     { id: 'recent', label: 'Recent', icon: Clock, count: counts?.recent },
     { id: 'starred', label: 'Starred', icon: Star, count: counts?.starred },
     { id: 'shares', label: 'Shared Links', icon: Link2, count: counts?.shares },

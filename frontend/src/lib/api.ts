@@ -1,5 +1,6 @@
 import type {
   Account,
+  AnalyticsReport,
   ArchiveInspectResult,
   AuthStatus,
   Breadcrumb,
@@ -118,7 +119,9 @@ export const api = {
       headers: withAccount(accountId),
     }),
 
-  // Files & Search
+  // Files, Analytics & Search
+  analytics: (accountId: number) =>
+    request<AnalyticsReport>('/api/analytics', { headers: withAccount(accountId) }),
   listFiles: (
     accountId: number,
     params: {

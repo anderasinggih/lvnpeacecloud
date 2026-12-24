@@ -1,6 +1,6 @@
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type ViewMode = 'grid' | 'list';
-export type Section = 'drive' | 'recent' | 'starred' | 'shares' | 'trash';
+export type Section = 'drive' | 'dashboard' | 'recent' | 'starred' | 'shares' | 'trash';
 export type FileTypeFilter = 'all' | 'image' | 'video' | 'audio' | 'pdf' | 'code' | 'doc' | 'archive';
 
 export interface OwnerProfile {
@@ -158,4 +158,58 @@ export interface ArchiveInspectResult {
   totalSize: number;
   truncated?: boolean;
   entries: ArchiveEntry[];
+}
+
+export interface TypeBreakdown {
+  fileType: string;
+  count: number;
+  bytes: number;
+}
+
+export interface FolderUsage {
+  id: string;
+  name: string;
+  fileCount: number;
+  totalBytes: number;
+  protected: boolean;
+}
+
+export interface DuplicateGroup {
+  md5: string;
+  size: number;
+  count: number;
+  wastedBytes: number;
+  files: FileRecord[];
+}
+
+export interface MonthlyBucket {
+  month: string;
+  count: number;
+  bytes: number;
+}
+
+export interface AnalyticsOverview {
+  storageUsed: number;
+  storageLimit: number;
+  indexedBytes: number;
+  totalFiles: number;
+  totalFolders: number;
+  starredCount: number;
+  trashCount: number;
+  trashBytes: number;
+  protectedFoldersCount: number;
+  shareLinksCount: number;
+  totalShareDownloads: number;
+  duplicateWastedBytes: number;
+  duplicateGroupsCount: number;
+}
+
+export interface AnalyticsReport {
+  overview: AnalyticsOverview;
+  byType: TypeBreakdown[];
+  largestFiles: FileRecord[];
+  topFolders: FolderUsage[];
+  duplicates: DuplicateGroup[];
+  monthlyActivity: MonthlyBucket[];
+  topShares: ShareLink[];
 }
