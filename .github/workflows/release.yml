@@ -3,7 +3,16 @@ name: Build Production Binary
 on:
   push:
     branches: [main]
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - 'Makefile'
+      - '.github/workflows/release.yml'
   workflow_dispatch:
+
+concurrency:
+  group: release-latest
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -32,16 +41,19 @@ jobs:
         run: cd backend && go test ./...
 
       - name: Build single static Linux binary (with embedded PWA)
-        run: make build-linux
+        run: |
+          make build-linux
+          gzip -9 -c bin/lvn-drive-linux-amd64 > bin/lvn-drive-linux-amd64.gz
+          ls -lh bin/lvn-drive-linux-amd64 bin/lvn-drive-linux-amd64.gz
 
       - name: Publish rolling latest release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest bin/lvn-drive-linux-amd64 --clobber
+            gh release upload latest bin/lvn-drive-linux-amd64.gz --clobber
           else
-            gh release create latest bin/lvn-drive-linux-amd64 \
+            gh release create latest bin/lvn-drive-linux-amd64.gz \
               --title "Latest Production Build" \
-              --notes "Auto-built Linux amd64 binary with embedded React PWA from main."
+              --notes "Auto-built gzipped Linux amd64 binary with embedded React PWA from main."
           fi

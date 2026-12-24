@@ -18,7 +18,7 @@ build-frontend:
 
 build-linux: build-frontend
 	mkdir -p bin
-	cd backend && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags embedweb -ldflags="-s -w" -o ../bin/lvn-drive-linux-amd64 ./cmd/server
+	cd backend && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -tags embedweb -ldflags="-s -w" -o ../bin/lvn-drive-linux-amd64 ./cmd/server
 	@echo "Built single Linux binary: bin/lvn-drive-linux-amd64"
 
 build-local: build-frontend
