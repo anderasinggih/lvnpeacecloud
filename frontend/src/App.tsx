@@ -1075,24 +1075,15 @@ function AuthenticatedApp() {
         }}
       />
 
-      {/* Drag & Drop Overlay */}
+      {/* Subtle Finder-style drop ring (no blur or modal clutter) */}
       {draggingExternal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-6 pointer-events-none"
-          style={{ background: 'rgba(10,132,255,0.08)', backdropFilter: 'blur(3px)' }}
-        >
-          <div
-            style={{ background: 'var(--card)', border: '2px dashed var(--primary)' }}
-            className="px-8 py-6 rounded-2xl text-center space-y-1.5 shadow-xl"
-          >
-            <div className="text-sm font-semibold" style={{ color: 'var(--primary)' }}>
-              Drop to upload
-            </div>
-            <div className="text-xs" style={{ color: 'var(--ink-2)' }}>
-              Files and folders supported
-            </div>
-          </div>
-        </div>
+          className="fixed inset-0 z-50 pointer-events-none"
+          style={{
+            boxShadow: 'inset 0 0 0 2.5px var(--primary)',
+            background: 'rgba(10, 132, 255, 0.04)',
+          }}
+        />
       )}
 
       <div className="flex flex-1 min-h-0 relative">
