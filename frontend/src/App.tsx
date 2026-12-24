@@ -26,6 +26,7 @@ import { shareNativeFiles } from './lib/nativeShare';
 import { buildRouteUrl, parseRoute, type AppRoute } from './lib/route';
 import type { Breadcrumb, FileRecord, FileTypeFilter, Section, ThemeMode, ViewMode } from './lib/types';
 import { useFinderKeyboard } from './hooks/useFinderKeyboard';
+import { usePullToRefresh } from './hooks/usePullToRefresh';
 import { useUploadManager } from './hooks/useUploadManager';
 import { SetupScreen, UnlockScreen } from './features/auth/AuthScreens';
 import { VaultUnlockModal } from './features/auth/VaultUnlockModal';
@@ -111,6 +112,7 @@ function AuthenticatedApp() {
 
   // UI overlays
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [lastSelectedId, setLastSelectedId] = useState<string | null>(null);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
@@ -134,6 +136,7 @@ function AuthenticatedApp() {
   const [clipboard, setClipboard] = useState<ClipboardBuffer | null>(null);
   const [toastMsg, setToastMsg] = useState('');
 
+  const mainScrollRef = useRef<HTMLElement>(null);
   const toastTimer = useRef<number | undefined>(undefined);
 
   const showToast = useCallback((msg: string) => {
@@ -362,6 +365,17 @@ function AuthenticatedApp() {
   const clearSelection = useCallback(() => {
     setSelectedIds(new Set());
     setLastSelectedId(null);
+    setSelectMode(false);
+  }, []);
+
+  const handleToggleSelect = useCallback((f: FileRecord) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(f.id)) next.delete(f.id);
+      else next.add(f.id);
+      return next;
+    });
+    setLastSelectedId(f.id);
   }, []);
 
   const selectedFiles = useMemo(
@@ -874,6 +888,18 @@ function AuthenticatedApp() {
     }
   }, [accId, activeAccount?.rootFolderId, clipboard, crumbs, folderId, handleMoveFilesToFolder, refreshData, section, showToast]);
 
+  // Mobile PWA pull-to-refresh sync
+  const { pullPx, refreshing: pullRefreshing, readyToRelease } = usePullToRefresh({
+    enabled: authenticated && Boolean(activeAccount) && !isSettingsRoute && !selectMode,
+    containerRef: mainScrollRef,
+    onRefresh: async () => {
+      if (!accId) return;
+      await api.triggerSync(accId, false).catch(() => {});
+      refreshData();
+      showToast('Synced');
+    },
+  });
+
   // Modular macOS Finder keyboard & OS Clipboard (Cmd+C/X/V, Cmd+A, Arrows, Space, Cmd+O, Cmd+Backspace)
   useFinderKeyboard({
     enabled: authenticated && !isSettingsRoute && Boolean(activeAccount),
@@ -1129,9 +1155,10 @@ function AuthenticatedApp() {
             />
 
             <main
+              ref={mainScrollRef}
               className="flex-1 min-w-0 overflow-y-auto mobile-no-scrollbar px-2.5 sm:px-5 canvas-scroll-pad pb-24 md:pb-6"
               onClick={() => {
-                if (selectedIds.size > 0) clearSelection();
+                if (!selectMode && selectedIds.size > 0) clearSelection();
               }}
               onContextMenu={(e) => {
                 if (!activeAccount || section === 'shares' || section === 'dashboard') return;
@@ -1163,6 +1190,31 @@ function AuthenticatedApp() {
                 </div>
               ) : (
                 <>
+                  {/* Mobile Pull-to-Refresh indicator */}
+                  {(pullPx > 8 || pullRefreshing) && (
+                    <div
+                      style={{ height: Math.max(pullRefreshing ? 36 : 0, Math.min(pullPx, 48)) }}
+                      className="md:hidden flex items-center justify-center overflow-hidden transition-all duration-150 mb-1"
+                    >
+                      <span
+                        style={{ background: 'var(--card)', color: 'var(--ink-2)', borderColor: 'var(--border)' }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-medium"
+                      >
+                        <RefreshCw
+                          size={12}
+                          className={pullRefreshing ? 'animate-spin' : ''}
+                          style={{
+                            color: 'var(--primary)',
+                            transform: pullRefreshing ? undefined : `rotate(${Math.min(180, pullPx * 2.5)}deg)`,
+                          }}
+                        />
+                        <span>
+                          {pullRefreshing ? 'Syncing...' : readyToRelease ? 'Release to sync' : 'Pull to sync'}
+                        </span>
+                      </span>
+                    </div>
+                  )}
+
                   {/* Sync progress banner when initial full sync is running */}
                   {activeAccount.syncStatus === 'syncing' && (
                     <div
@@ -1176,9 +1228,41 @@ function AuthenticatedApp() {
                     </div>
                   )}
 
-                  {/* Unified View Header: Title / Mobile Inline Breadcrumb + Compact Mobile Controls + Type Chips */}
+                  {/* Unified View Header: Title / Mobile Select Bar / Mobile Inline Breadcrumb + Compact Controls + Type Chips */}
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 mb-3.5">
-                    <div className="flex items-center justify-between gap-2 min-w-0">
+                    {selectMode ? (
+                      <div className="lg:hidden flex items-center justify-between gap-2 w-full">
+                        <div className="flex items-center gap-2.5 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (selectedIds.size >= files.length) {
+                                setSelectedIds(new Set());
+                              } else {
+                                setSelectedIds(new Set(files.map((f) => f.id)));
+                              }
+                            }}
+                            style={{ color: 'var(--primary)' }}
+                            className="font-medium cursor-pointer"
+                          >
+                            {selectedIds.size >= files.length ? 'Deselect All' : 'Select All'}
+                          </button>
+                          <span className="mono" style={{ color: 'var(--ink-3)' }}>
+                            {selectedIds.size} selected
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={clearSelection}
+                          style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+                          className="h-7 px-3 rounded-full text-xs font-medium cursor-pointer"
+                        >
+                          Done
+                        </button>
+                      </div>
+                    ) : null}
+
+                    <div className={`${selectMode ? 'hidden lg:flex' : 'flex'} items-center justify-between gap-2 min-w-0`}>
                       {/* Mobile inline clickable breadcrumb when inside a subfolder; otherwise clean title */}
                       {section !== 'dashboard' && section !== 'shares' && finderPathItems.length > 1 ? (
                         <div className="md:hidden flex items-center gap-0.5 overflow-x-auto no-scrollbar whitespace-nowrap min-w-0 text-[13px]">
@@ -1231,13 +1315,23 @@ function AuthenticatedApp() {
                         )}
                       </div>
 
-                      {/* Mobile-only compact right controls flush on the exact same title line (zero blank gap!) */}
+                      {/* Mobile/tablet compact right controls flush on the exact same title line */}
                       {section !== 'dashboard' && section !== 'shares' && (
-                        <div className="md:hidden flex items-center gap-1.5 shrink-0">
+                        <div className="lg:hidden flex items-center gap-1.5 shrink-0">
+                          {files.length > 0 && !isViewLocked && (
+                            <button
+                              type="button"
+                              onClick={() => setSelectMode(true)}
+                              style={{ color: 'var(--primary)', background: 'var(--card)', borderColor: 'var(--border)' }}
+                              className="rounded-full h-7 px-2.5 border text-[11px] font-medium cursor-pointer"
+                            >
+                              Select
+                            </button>
+                          )}
                           {view === 'grid' && (
                             <div
                               style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-                              className="rounded-full h-7 px-1 border inline-flex items-center gap-0.5"
+                              className="md:hidden rounded-full h-7 px-1 border inline-flex items-center gap-0.5"
                             >
                               <button
                                 type="button"
@@ -1274,7 +1368,7 @@ function AuthenticatedApp() {
                               type="button"
                               onClick={() => void handleLockVault()}
                               style={{ color: 'var(--primary)', background: 'var(--card)', borderColor: 'var(--border)' }}
-                              className="rounded-full h-7 px-2.5 border inline-flex items-center gap-1 text-[11px] font-medium cursor-pointer"
+                              className="md:hidden rounded-full h-7 px-2.5 border inline-flex items-center gap-1 text-[11px] font-medium cursor-pointer"
                             >
                               <Lock size={11} />
                               <span>Lock</span>
@@ -1426,8 +1520,10 @@ function AuthenticatedApp() {
                       sortDir={sortDir}
                       onSortChange={handleSortChange}
                       loading={filesQuery.isLoading}
+                      selectMode={selectMode}
                       selectedIds={selectedIds}
                       onSelect={handleSelectFile}
+                      onToggleSelect={handleToggleSelect}
                       onOpenFolder={openFolder}
                       onPreview={(f) => setPreviewFile(f)}
                       onToggleStar={handleToggleStar}
@@ -1836,9 +1932,9 @@ function AuthenticatedApp() {
         )}
 
       {/* Floating Multi-Select Bulk Action Bar (mobile/tablet only — desktop uses right inspector, zero duplicate bars!) */}
-      {activeAccount && selectedFiles.length > 1 && (
-        <div className="lg:hidden fixed bottom-24 md:bottom-12 left-1/2 -translate-x-1/2 z-30">
-          <div className="ios-glass px-3 py-2 rounded-full flex items-center gap-2 text-xs whitespace-nowrap">
+      {activeAccount && ((selectMode && selectedFiles.length >= 1) || selectedFiles.length > 1) && (
+        <div className="lg:hidden fixed bottom-24 md:bottom-12 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-20px)]">
+          <div className="ios-glass px-2.5 py-2 rounded-full flex items-center gap-1.5 text-xs whitespace-nowrap overflow-x-auto no-scrollbar">
             <span className="font-semibold px-1.5 mono">{selectedFiles.length} selected</span>
             <div className="h-4 w-px" style={{ background: 'var(--border)' }} />
 

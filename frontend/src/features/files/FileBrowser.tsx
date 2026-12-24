@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, MoreVertical, Play, Star } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, MoreVertical, Play, Star } from 'lucide-react';
 import { api } from '../../lib/api';
 import { getDraggedFileIds, isInternalDrag, LVN_DRAG_MIME } from '../../lib/folderUpload';
 import { formatBytes, formatDate, getExt } from '../../lib/format';
@@ -16,8 +16,10 @@ interface FileBrowserProps {
   sortDir: string;
   onSortChange: (by: string, dir: string) => void;
   loading: boolean;
+  selectMode?: boolean;
   selectedIds: Set<string>;
   onSelect: (file: FileRecord, e: React.MouseEvent | null, openSheet: boolean) => void;
+  onToggleSelect?: (file: FileRecord) => void;
   onOpenFolder: (folderId: string) => void;
   onPreview: (file: FileRecord) => void;
   onToggleStar: (file: FileRecord) => void;
@@ -47,6 +49,23 @@ function monthGroupKey(f: FileRecord): { key: string; label: string; sortTs: num
   return { key, label, sortTs: d.getTime() };
 }
 
+function SelectBadge({ checked, overlay = false }: { checked: boolean; overlay?: boolean }) {
+  return (
+    <span
+      style={
+        checked
+          ? { background: 'var(--primary)', borderColor: 'var(--primary)', color: '#ffffff' }
+          : overlay
+            ? { background: 'rgba(0,0,0,0.35)', borderColor: 'rgba(255,255,255,0.85)' }
+            : { background: 'var(--card)', borderColor: 'var(--ink-3)' }
+      }
+      className="w-5 h-5 rounded-full border-[1.5px] inline-flex items-center justify-center shrink-0 transition-colors shadow-xs"
+    >
+      {checked && <Check size={12} strokeWidth={3} />}
+    </span>
+  );
+}
+
 export function FileBrowser({
   accountId,
   files,
@@ -57,8 +76,10 @@ export function FileBrowser({
   sortDir,
   onSortChange,
   loading,
+  selectMode = false,
   selectedIds,
   onSelect,
+  onToggleSelect,
   onOpenFolder,
   onPreview,
   onToggleStar,
@@ -74,7 +95,7 @@ export function FileBrowser({
   // Native iOS-style long-press (450ms) opens mobile detail sheet cleanly without cluttering grid tiles
   const touchLongPressProps = (f: FileRecord) => ({
     onTouchStart: (e: React.TouchEvent) => {
-      if (window.innerWidth >= 1024 || e.touches.length !== 1) return;
+      if (selectMode || window.innerWidth >= 1024 || e.touches.length !== 1) return;
       longPressTriggered.current = false;
       const t = e.touches[0];
       touchStartPos.current = { x: t.clientX, y: t.clientY };
@@ -202,6 +223,10 @@ export function FileBrowser({
       longPressTriggered.current = false;
       return;
     }
+    if (selectMode) {
+      onToggleSelect?.(f);
+      return;
+    }
     if (window.innerWidth < 1024) {
       if (f.isFolder && !f.trashed) {
         onOpenFolder(f.id);
@@ -295,6 +320,7 @@ export function FileBrowser({
                 >
                   <td className="py-2.5 px-3.5 min-w-0">
                     <div className="flex items-center gap-2.5 min-w-0">
+                      {selectMode && <SelectBadge checked={selectedIds.has(f.id)} />}
                       {!f.isFolder && (f.thumbnailLink || f.fileType === 'image') ? (
                         <div className="relative w-8 h-8 rounded-md overflow-hidden shrink-0 bg-zinc-900">
                           <img
@@ -419,6 +445,12 @@ export function FileBrowser({
           </div>
         )}
 
+        {selectMode && (
+          <div className="absolute top-2 left-2 z-10 pointer-events-none">
+            <SelectBadge checked={selectedIds.has(f.id)} overlay />
+          </div>
+        )}
+
         {f.starred && (
           <div className="absolute top-2 right-2">
             <span className="w-6 h-6 rounded-full bg-black/45 text-amber-400 flex items-center justify-center text-xs">
@@ -507,12 +539,17 @@ export function FileBrowser({
                   className="group flex flex-col items-center gap-1 px-1 py-1.5 sm:p-2 rounded-xl cursor-pointer transition-colors hover:bg-[var(--hover)]"
                 >
                   <div
-                    className="p-0.5 sm:p-1 rounded-xl transition-transform duration-150 group-active:scale-95"
+                    className="relative p-0.5 sm:p-1 rounded-xl transition-transform duration-150 group-active:scale-95"
                     style={{
                       background: selected ? 'var(--selected)' : 'transparent',
                     }}
                   >
                     <MacFolderIcon size={scale.folderIcon} locked={f.protected} />
+                    {selectMode && (
+                      <div className="absolute -top-0.5 -right-0.5 pointer-events-none">
+                        <SelectBadge checked={selected} />
+                      </div>
+                    )}
                   </div>
 
                   <span
@@ -600,6 +637,11 @@ export function FileBrowser({
                         {getExt(f.name)}
                       </span>
                     </>
+                  )}
+                  {selectMode && (
+                    <div className="absolute top-2 left-2 z-10 pointer-events-none">
+                      <SelectBadge checked={selectedIds.has(f.id)} />
+                    </div>
                   )}
                   {f.starred && (
                     <span className="absolute top-2 right-2.5 text-xs" style={{ color: 'var(--warning)' }}>

@@ -63,9 +63,30 @@ export function MediaPreviewModal({
   const [activeSheet, setActiveSheet] = useState(0);
   const [archiveInfo, setArchiveInfo] = useState<ArchiveInspectResult | null>(null);
   const [imgZoom, setImgZoom] = useState(1);
+  const [imgPan, setImgPan] = useState({ x: 0, y: 0 });
+  const [imgInteracting, setImgInteracting] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadErr, setLoadErr] = useState('');
   const swipeX = useRef(0);
+  const lastTapRef = useRef(0);
+  const pinchStartDist = useRef<number | null>(null);
+  const pinchStartZoom = useRef(1);
+  const dragOrigin = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+
+  const setZoomClamped = (next: number) => {
+    const clamped = Math.max(1, Math.min(4, +next.toFixed(2)));
+    setImgZoom(clamped);
+    if (clamped <= 1) setImgPan({ x: 0, y: 0 });
+  };
+
+  const toggleDoubleZoom = () => {
+    if (imgZoom > 1.05) {
+      setImgZoom(1);
+      setImgPan({ x: 0, y: 0 });
+    } else {
+      setImgZoom(2.5);
+    }
+  };
 
   useEffect(() => {
     if (!file) return;
@@ -84,6 +105,8 @@ export function MediaPreviewModal({
     setActiveSheet(0);
     setArchiveInfo(null);
     setImgZoom(1);
+    setImgPan({ x: 0, y: 0 });
+    setImgInteracting(false);
     setLoadErr('');
     setLoading(false);
     if (!file) return;
@@ -186,28 +209,30 @@ export function MediaPreviewModal({
             <ChevronRight size={16} />
           </button>
           {file.fileType === 'image' && (
-            <div className="hidden sm:inline-flex items-center h-8 rounded-full bg-white/10 px-1 gap-0.5">
+            <div className="inline-flex items-center h-8 rounded-full bg-white/10 px-1 gap-0.5">
               <button
                 type="button"
                 title="Zoom out"
-                onClick={() => setImgZoom((z) => Math.max(0.5, +(z - 0.25).toFixed(2)))}
-                className="h-6 w-6 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer"
+                disabled={imgZoom <= 1}
+                onClick={() => setZoomClamped(imgZoom - 0.5)}
+                className="h-6 w-6 rounded-full hover:bg-white/15 disabled:opacity-35 flex items-center justify-center cursor-pointer"
               >
                 <Minus size={13} />
               </button>
               <button
                 type="button"
                 title="Reset zoom"
-                onClick={() => setImgZoom(1)}
-                className="mono text-[11px] px-1.5 text-white/85 hover:text-white cursor-pointer"
+                onClick={() => setZoomClamped(1)}
+                className="mono text-[11px] px-1 text-white/85 hover:text-white cursor-pointer"
               >
                 {Math.round(imgZoom * 100)}%
               </button>
               <button
                 type="button"
                 title="Zoom in"
-                onClick={() => setImgZoom((z) => Math.min(3, +(z + 0.25).toFixed(2)))}
-                className="h-6 w-6 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer"
+                disabled={imgZoom >= 4}
+                onClick={() => setZoomClamped(imgZoom + 0.5)}
+                className="h-6 w-6 rounded-full hover:bg-white/15 disabled:opacity-35 flex items-center justify-center cursor-pointer"
               >
                 <Plus size={13} />
               </button>
@@ -216,22 +241,12 @@ export function MediaPreviewModal({
           {onNativeShare && (
             <button
               type="button"
-              title="Send File (AirDrop / WhatsApp / Apps)"
+              title="Send"
               onClick={() => onNativeShare(file)}
               className="h-8 px-3 rounded-full text-xs font-medium bg-[#0a84ff] text-white inline-flex items-center gap-1.5 hover:brightness-110 cursor-pointer"
             >
               <Share size={13} />
-              <span className="hidden sm:inline">Send File</span>
-            </button>
-          )}
-          {isArchive && onExtract && (
-            <button
-              type="button"
-              onClick={() => onExtract(file)}
-              className="h-8 px-3 rounded-full text-xs font-medium bg-blue-600 text-white inline-flex items-center gap-1.5 hover:brightness-110 cursor-pointer"
-            >
-              <PackageOpen size={13} />
-              <span className="hidden sm:inline">Extract Here</span>
+              <span className="hidden sm:inline">Send</span>
             </button>
           )}
           {file.webViewLink && (isOffice || GOOGLE_PDF_MIMES.has(file.mimeType)) && (
@@ -264,13 +279,106 @@ export function MediaPreviewModal({
         </div>
       </div>
 
-      {/* Swipeable Stage */}
+      {/* Swipeable Stage (supports pinch-to-zoom, double-tap zoom, wheel zoom & drag pan on images) */}
       <div
-        className="flex-1 flex items-center justify-center p-3 sm:p-6 pb-safe overflow-auto"
+        className={`flex-1 flex items-center justify-center p-3 sm:p-6 pb-safe ${
+          file.fileType === 'image' ? 'overflow-hidden touch-none' : 'overflow-auto'
+        }`}
+        onWheel={(e) => {
+          if (file.fileType !== 'image') return;
+          if (e.ctrlKey || imgZoom > 1 || Math.abs(e.deltaY) > 0) {
+            e.preventDefault();
+            const step = e.deltaY < 0 ? 0.25 : -0.25;
+            setZoomClamped(imgZoom + step);
+          }
+        }}
+        onMouseDown={(e) => {
+          if (file.fileType !== 'image' || imgZoom <= 1) return;
+          e.preventDefault();
+          setImgInteracting(true);
+          dragOrigin.current = { x: e.clientX, y: e.clientY, panX: imgPan.x, panY: imgPan.y };
+        }}
+        onMouseMove={(e) => {
+          if (!dragOrigin.current) return;
+          setImgPan({
+            x: dragOrigin.current.panX + (e.clientX - dragOrigin.current.x),
+            y: dragOrigin.current.panY + (e.clientY - dragOrigin.current.y),
+          });
+        }}
+        onMouseUp={() => {
+          dragOrigin.current = null;
+          setImgInteracting(false);
+        }}
+        onMouseLeave={() => {
+          dragOrigin.current = null;
+          setImgInteracting(false);
+        }}
         onTouchStart={(e) => {
+          if (file.fileType === 'image' && e.touches.length === 2) {
+            const dx = e.touches[0].clientX - e.touches[1].clientX;
+            const dy = e.touches[0].clientY - e.touches[1].clientY;
+            pinchStartDist.current = Math.hypot(dx, dy);
+            pinchStartZoom.current = imgZoom;
+            dragOrigin.current = null;
+            setImgInteracting(true);
+            return;
+          }
+          if (file.fileType === 'image' && e.touches.length === 1) {
+            const t = e.touches[0];
+            if (imgZoom > 1) {
+              setImgInteracting(true);
+              dragOrigin.current = { x: t.clientX, y: t.clientY, panX: imgPan.x, panY: imgPan.y };
+            } else {
+              swipeX.current = t.screenX;
+            }
+            return;
+          }
           swipeX.current = e.changedTouches[0].screenX;
         }}
+        onTouchMove={(e) => {
+          if (file.fileType === 'image' && e.touches.length === 2 && pinchStartDist.current) {
+            const dx = e.touches[0].clientX - e.touches[1].clientX;
+            const dy = e.touches[0].clientY - e.touches[1].clientY;
+            const ratio = Math.hypot(dx, dy) / pinchStartDist.current;
+            setZoomClamped(pinchStartZoom.current * ratio);
+            return;
+          }
+          if (file.fileType === 'image' && e.touches.length === 1 && dragOrigin.current) {
+            const t = e.touches[0];
+            setImgPan({
+              x: dragOrigin.current.panX + (t.clientX - dragOrigin.current.x),
+              y: dragOrigin.current.panY + (t.clientY - dragOrigin.current.y),
+            });
+          }
+        }}
         onTouchEnd={(e) => {
+          if (pinchStartDist.current && e.touches.length < 2) {
+            pinchStartDist.current = null;
+            setImgInteracting(false);
+            return;
+          }
+          if (dragOrigin.current) {
+            dragOrigin.current = null;
+            setImgInteracting(false);
+            return;
+          }
+          if (file.fileType === 'image' && e.changedTouches.length === 1) {
+            const diff = e.changedTouches[0].screenX - swipeX.current;
+            if (Math.abs(diff) < 12) {
+              const now = Date.now();
+              if (now - lastTapRef.current < 280) {
+                lastTapRef.current = 0;
+                toggleDoubleZoom();
+                return;
+              }
+              lastTapRef.current = now;
+              return;
+            }
+            if (imgZoom <= 1 && Math.abs(diff) > 60) {
+              onStep(diff < 0 ? 1 : -1);
+            }
+            return;
+          }
           const diff = e.changedTouches[0].screenX - swipeX.current;
           if (Math.abs(diff) > 60 && !isOffice && !isArchive) onStep(diff < 0 ? 1 : -1);
         }}
@@ -279,11 +387,12 @@ export function MediaPreviewModal({
           <img
             src={streamUrl}
             alt={file.name}
-            onDoubleClick={() => setImgZoom((z) => (z === 1 ? 2 : 1))}
+            draggable={false}
+            onDoubleClick={toggleDoubleZoom}
             style={{
-              transform: `scale(${imgZoom})`,
-              transition: 'transform 160ms ease-out',
-              cursor: imgZoom > 1 ? 'zoom-out' : 'zoom-in',
+              transform: `translate3d(${imgPan.x}px, ${imgPan.y}px, 0) scale(${imgZoom})`,
+              transition: imgInteracting ? 'none' : 'transform 160ms ease-out',
+              cursor: imgZoom > 1 ? (imgInteracting ? 'grabbing' : 'grab') : 'zoom-in',
             }}
             className="max-h-[82dvh] max-w-full rounded-lg shadow-2xl object-contain select-none"
           />
