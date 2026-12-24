@@ -45,6 +45,9 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "fileId is required")
 		return
 	}
+	if !s.requireVaultForItem(w, r, accountID, body.FileID) {
+		return
+	}
 
 	slug := strings.ToLower(strings.TrimSpace(body.Slug))
 	if slug == "" {
@@ -190,8 +193,17 @@ func (s *Server) servePublicShare(w http.ResponseWriter, r *http.Request, asAtta
 		writeError(w, http.StatusUnauthorized, "PIN required")
 		return
 	}
+	// Refuse to serve trashed or protected files over public share links
+	if f, err := s.db.GetFile(r.Context(), link.AccountID, link.FileID); err != nil || f.Trashed {
+		writeError(w, http.StatusNotFound, "shared file unavailable")
+		return
+	}
+	if protected, err := s.db.IsPathProtected(r.Context(), link.AccountID, link.FileID); err == nil && protected {
+		writeError(w, http.StatusForbidden, "shared file is protected")
+		return
+	}
 	if asAttachment {
 		_ = s.db.IncrementShareDownload(r.Context(), link.ID)
 	}
-	s.proxyStream(w, r, link.AccountID, link.FileID, asAttachment)
+	s.streamFileDirect(w, r, link.AccountID, link.FileID, asAttachment)
 }

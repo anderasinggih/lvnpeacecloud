@@ -67,6 +67,10 @@ func (s *Server) handleSetFileTags(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "account required")
 		return
 	}
+	fileID := r.PathValue("id")
+	if !s.requireVaultForItem(w, r, accountID, fileID) {
+		return
+	}
 	var body struct {
 		TagIDs []int64 `json:"tagIds"`
 	}
@@ -74,7 +78,7 @@ func (s *Server) handleSetFileTags(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid tagIds payload")
 		return
 	}
-	if err := s.db.SetFileTags(r.Context(), accountID, r.PathValue("id"), body.TagIDs); err != nil {
+	if err := s.db.SetFileTags(r.Context(), accountID, fileID, body.TagIDs); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

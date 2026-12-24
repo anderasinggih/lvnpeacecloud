@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"lvnpeace/backend/internal/archive"
 	"lvnpeace/backend/internal/auth"
@@ -18,13 +19,14 @@ import (
 )
 
 type Server struct {
-	cfg      config.Config
-	db       *db.DB
-	auth     *auth.Service
-	oauth    *gdrive.OAuthManager
-	provider storage.Provider
-	archive  *archive.Service
-	broker   *realtime.Broker
+	cfg         config.Config
+	db          *db.DB
+	auth        *auth.Service
+	oauth       *gdrive.OAuthManager
+	provider    storage.Provider
+	archive     *archive.Service
+	broker      *realtime.Broker
+	authLimiter *ipRateLimiter
 }
 
 func NewServer(
@@ -37,13 +39,14 @@ func NewServer(
 	broker *realtime.Broker,
 ) *Server {
 	return &Server{
-		cfg:      cfg,
-		db:       database,
-		auth:     authSvc,
-		oauth:    oauthMgr,
-		provider: provider,
-		archive:  archiveSvc,
-		broker:   broker,
+		cfg:         cfg,
+		db:          database,
+		auth:        authSvc,
+		oauth:       oauthMgr,
+		provider:    provider,
+		archive:     archiveSvc,
+		broker:      broker,
+		authLimiter: newIPRateLimiter(10, time.Minute),
 	}
 }
 
@@ -55,12 +58,12 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 
-	// Auth (Public ceremony & owner login endpoints)
+	// Auth (Public ceremony & owner login endpoints — brute-force rate limited)
 	mux.HandleFunc("GET /auth/status", s.handleAuthStatus)
-	mux.HandleFunc("POST /auth/setup", s.handleAuthSetup)
-	mux.HandleFunc("POST /auth/passphrase", s.handlePassphraseLogin)
-	mux.HandleFunc("POST /auth/passkey/login/begin", s.handleBeginPasskeyLogin)
-	mux.HandleFunc("POST /auth/passkey/login/finish", s.handleFinishPasskeyLogin)
+	mux.HandleFunc("POST /auth/setup", s.withRateLimit(s.authLimiter, s.handleAuthSetup))
+	mux.HandleFunc("POST /auth/passphrase", s.withRateLimit(s.authLimiter, s.handlePassphraseLogin))
+	mux.HandleFunc("POST /auth/passkey/login/begin", s.withRateLimit(s.authLimiter, s.handleBeginPasskeyLogin))
+	mux.HandleFunc("POST /auth/passkey/login/finish", s.withRateLimit(s.authLimiter, s.handleFinishPasskeyLogin))
 	mux.HandleFunc("GET /auth/google/login", s.handleGoogleOwnerLogin)
 	mux.HandleFunc("GET /auth/google/callback", s.handleGoogleCallback)
 	mux.HandleFunc("POST /auth/logout", s.handleLogout)
@@ -71,9 +74,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/passkeys/register/begin", s.requireAuth(s.handleBeginPasskeyRegister))
 	mux.HandleFunc("POST /api/auth/passkeys/register/finish", s.requireAuth(s.handleFinishPasskeyRegister))
 	mux.HandleFunc("DELETE /api/auth/passkeys/{id}", s.requireAuth(s.handleDeletePasskey))
-	mux.HandleFunc("POST /api/vault/unlock/passphrase", s.requireAuth(s.handleVaultUnlockPassphrase))
-	mux.HandleFunc("POST /api/vault/unlock/passkey/begin", s.requireAuth(s.handleVaultUnlockPasskeyBegin))
-	mux.HandleFunc("POST /api/vault/unlock/passkey/finish", s.requireAuth(s.handleVaultUnlockPasskeyFinish))
+	mux.HandleFunc("POST /api/vault/unlock/passphrase", s.requireAuth(s.withRateLimit(s.authLimiter, s.handleVaultUnlockPassphrase)))
+	mux.HandleFunc("POST /api/vault/unlock/passkey/begin", s.requireAuth(s.withRateLimit(s.authLimiter, s.handleVaultUnlockPasskeyBegin)))
+	mux.HandleFunc("POST /api/vault/unlock/passkey/finish", s.requireAuth(s.withRateLimit(s.authLimiter, s.handleVaultUnlockPasskeyFinish)))
 	mux.HandleFunc("POST /api/vault/lock", s.requireAuth(s.handleVaultLock))
 
 	// Connected Storage Accounts (Multi-Account)
@@ -116,7 +119,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/shares", s.requireAuth(s.handleCreateShare))
 	mux.HandleFunc("DELETE /api/shares/{id}", s.requireAuth(s.handleDeleteShare))
 	mux.HandleFunc("GET /api/public/shares/{slug}", s.handlePublicShareMeta)
-	mux.HandleFunc("POST /api/public/shares/{slug}/unlock", s.handlePublicShareUnlock)
+	mux.HandleFunc("POST /api/public/shares/{slug}/unlock", s.withRateLimit(s.authLimiter, s.handlePublicShareUnlock))
 	mux.HandleFunc("GET /s/{slug}/stream", s.handlePublicShareStream)
 	mux.HandleFunc("GET /s/{slug}/download", s.handlePublicShareDownload)
 
@@ -128,7 +131,7 @@ func (s *Server) Handler() http.Handler {
 	// Production Embedded or Static Frontend SPA
 	mux.Handle("/", s.spaHandler())
 
-	return s.corsMiddleware(mux)
+	return s.corsMiddleware(s.securityMiddleware(mux))
 }
 
 func (s *Server) spaHandler() http.Handler {

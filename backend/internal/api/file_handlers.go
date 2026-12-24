@@ -334,6 +334,10 @@ func (s *Server) proxyStream(w http.ResponseWriter, r *http.Request, accountID i
 	if !s.requireVaultForItem(w, r, accountID, fileID) {
 		return
 	}
+	s.streamFileDirect(w, r, accountID, fileID, asAttachment)
+}
+
+func (s *Server) streamFileDirect(w http.ResponseWriter, r *http.Request, accountID int64, fileID string, asAttachment bool) {
 	meta, err := s.db.GetFile(r.Context(), accountID, fileID)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "file not found")
@@ -349,6 +353,13 @@ func (s *Server) proxyStream(w http.ResponseWriter, r *http.Request, accountID i
 	ct := stream.ContentType
 	if ct == "" {
 		ct = meta.MimeType
+	}
+	// Neutralize Stored XSS on user-uploaded HTML/SVG/JS files when viewed inline (keep PDF viewer functional)
+	if !asAttachment && isUnsafeInlineMime(ct) {
+		w.Header().Set("Content-Security-Policy", "sandbox")
+		ct = "text/plain; charset=utf-8"
+	} else if !strings.EqualFold(ct, "application/pdf") {
+		w.Header().Set("Content-Security-Policy", "sandbox")
 	}
 	if ct != "" {
 		w.Header().Set("Content-Type", ct)

@@ -34,23 +34,23 @@ export function FloatingHeader({
 
   return (
     <div className="absolute top-0 inset-x-0 z-20 floating-top-wrap px-3 sm:px-5 pointer-events-none">
-      <header className="ios-glass pointer-events-auto h-[52px] rounded-full px-2.5 sm:px-3 flex items-center justify-between gap-2 max-w-full">
-        {/* Left: Menu (mobile) + Search */}
-        <div className="flex items-center gap-1.5 flex-1 min-w-0">
+      <header className="ios-glass pointer-events-auto h-11 rounded-full px-2 sm:px-3 flex items-center justify-between gap-2 max-w-full">
+        {/* Left: Menu (mobile) + Seamless Search (zero nested boxes) */}
+        <div className="flex items-center gap-1 flex-1 min-w-0">
           <button
             type="button"
             aria-label="Open menu"
             onClick={onOpenSidebar}
-            className="md:hidden h-9 w-9 rounded-full flex items-center justify-center shrink-0 hover:opacity-75 cursor-pointer"
+            className="md:hidden h-8 w-8 rounded-full flex items-center justify-center shrink-0 hover:bg-[var(--hover)] cursor-pointer"
             style={{ color: 'var(--ink-2)' }}
           >
-            <Menu size={17} />
+            <Menu size={16} />
           </button>
 
-          <div className="relative flex-1 min-w-0 max-w-md">
+          <div className="relative flex-1 min-w-0 flex items-center">
             <Search
               size={15}
-              className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              className="ml-1.5 mr-2 shrink-0 pointer-events-none"
               style={{ color: 'var(--ink-3)' }}
             />
             <input
@@ -59,15 +59,15 @@ export function FloatingHeader({
               value={search}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search Drive..."
-              style={{ background: 'var(--bg)', color: 'var(--ink)' }}
-              className="w-full h-9 pl-9 pr-8 text-[13px] rounded-full b-all focus:outline-none focus:border-[var(--primary)]"
+              style={{ background: 'transparent', color: 'var(--ink)' }}
+              className="w-full h-9 pr-7 text-[13px] border-0 bg-transparent focus:outline-none"
             />
             {search && (
               <button
                 type="button"
                 aria-label="Clear search"
                 onClick={() => onSearchChange('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full cursor-pointer"
+                className="absolute right-0.5 top-1/2 -translate-y-1/2 p-1.5 rounded-full hover:bg-[var(--hover)] cursor-pointer"
                 style={{ color: 'var(--ink-3)' }}
               >
                 <X size={13} />
@@ -76,44 +76,44 @@ export function FloatingHeader({
           </div>
         </div>
 
-        {/* Right: Quick View Switch + Settings */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          <div className="inline-flex h-8 p-0.5 rounded-full b-all" style={{ background: 'var(--bg)' }}>
-            <button
-              type="button"
-              title="List view"
-              onClick={() => onViewChange('list')}
-              style={{
-                background: view === 'list' ? 'var(--card)' : 'transparent',
-                color: view === 'list' ? 'var(--ink)' : 'var(--ink-3)',
-              }}
-              className="px-2 rounded-full flex items-center cursor-pointer transition-colors"
-            >
-              <List size={14} />
-            </button>
-            <button
-              type="button"
-              title="Grid view"
-              onClick={() => onViewChange('grid')}
-              style={{
-                background: view === 'grid' ? 'var(--card)' : 'transparent',
-                color: view === 'grid' ? 'var(--ink)' : 'var(--ink-3)',
-              }}
-              className="px-2 rounded-full flex items-center cursor-pointer transition-colors"
-            >
-              <LayoutGrid size={14} />
-            </button>
-          </div>
-
+        {/* Right: Clean View Switch + Settings (no nested pill borders) */}
+        <div className="flex items-center gap-0.5 shrink-0">
+          <div className="h-4 w-px mx-1" style={{ background: 'var(--border)' }} />
+          <button
+            type="button"
+            title="List view"
+            aria-label="List view"
+            onClick={() => onViewChange('list')}
+            style={{
+              background: view === 'list' ? 'var(--primary-soft)' : 'transparent',
+              color: view === 'list' ? 'var(--primary)' : 'var(--ink-3)',
+            }}
+            className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-[var(--hover)] cursor-pointer transition-colors"
+          >
+            <List size={15} />
+          </button>
+          <button
+            type="button"
+            title="Grid view"
+            aria-label="Grid view"
+            onClick={() => onViewChange('grid')}
+            style={{
+              background: view === 'grid' ? 'var(--primary-soft)' : 'transparent',
+              color: view === 'grid' ? 'var(--primary)' : 'var(--ink-3)',
+            }}
+            className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-[var(--hover)] cursor-pointer transition-colors"
+          >
+            <LayoutGrid size={15} />
+          </button>
           <button
             type="button"
             title="Settings"
             aria-label="Settings"
             onClick={onOpenSettings}
             style={{ color: 'var(--ink-2)' }}
-            className="h-8 w-8 rounded-full flex items-center justify-center hover:opacity-75 cursor-pointer"
+            className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-[var(--hover)] cursor-pointer transition-colors"
           >
-            <Settings size={16} />
+            <Settings size={15} />
           </button>
         </div>
       </header>
