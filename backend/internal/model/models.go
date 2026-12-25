@@ -119,17 +119,38 @@ type PeopleSummary struct {
 }
 
 type Member struct {
-	ID             int64      `json:"id"`
-	AccountID      int64      `json:"accountId"`
-	DisplayName    string     `json:"displayName"`
-	HomeFolderID   string     `json:"homeFolderId"`
-	HomeFolderName string     `json:"homeFolderName,omitempty"`
-	AccessMode     string     `json:"accessMode"`
-	CanTrashOwn    bool       `json:"canTrashOwn"`
-	PassphraseHash string     `json:"-"`
-	Active         bool       `json:"active"`
-	CreatedAt      time.Time  `json:"createdAt"`
-	LastLoginAt    *time.Time `json:"lastLoginAt"`
+	ID                  int64      `json:"id"`
+	AccountID           int64      `json:"accountId"`
+	DisplayName         string     `json:"displayName"`
+	HomeFolderID        string     `json:"homeFolderId"`
+	HomeFolderName      string     `json:"homeFolderName,omitempty"`
+	WritableFolderIDs   []string   `json:"writableFolderIds"`
+	WritableFolderNames []string   `json:"writableFolderNames,omitempty"`
+	AccessMode          string     `json:"accessMode"`
+	CanTrashOwn         bool       `json:"canTrashOwn"`
+	PassphraseHash      string     `json:"-"`
+	Active              bool       `json:"active"`
+	CreatedAt           time.Time  `json:"createdAt"`
+	LastLoginAt         *time.Time `json:"lastLoginAt"`
+}
+
+func (m *Member) EffectiveWritableFolders() []string {
+	seen := make(map[string]struct{})
+	out := make([]string, 0, len(m.WritableFolderIDs)+1)
+	if m.AccessMode == "sandbox" && m.HomeFolderID != "" {
+		seen[m.HomeFolderID] = struct{}{}
+		out = append(out, m.HomeFolderID)
+	}
+	for _, id := range m.WritableFolderIDs {
+		if id == "" {
+			continue
+		}
+		if _, dup := seen[id]; !dup {
+			seen[id] = struct{}{}
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 type Tag struct {

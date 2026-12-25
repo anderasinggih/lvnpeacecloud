@@ -14,19 +14,21 @@ import {
   Shield,
   SlidersHorizontal,
   Trash2,
+  Users,
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { formatBytes, formatRelative } from '../../lib/format';
+import { hapticTap } from '../../lib/haptics';
 import { isSoundsEnabled, playDrop, setSoundsEnabled } from '../../lib/sounds';
 import { createPasskeyCredential, isWebAuthnSupported } from '../../lib/webauthn';
-import type { Account, AuthStatus, PasskeyRecord, ThemeMode, ViewMode } from '../../lib/types';
+import type { Account, AuthStatus, PasskeyRecord, SettingsTab, ThemeMode, ViewMode } from '../../lib/types';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
 import { RecoveryPhraseGrid } from '../auth/AuthScreens';
 import { FamilyAccessDeck } from './FamilyAccessDeck';
 
-type SettingsTab = 'preferences' | 'storage' | 'security';
-
 interface SettingsPageProps {
+  activeTab: SettingsTab;
+  onTabChange: (tab: SettingsTab) => void;
   authStatus: AuthStatus;
   theme: ThemeMode;
   onThemeChange: (t: ThemeMode) => void;
@@ -65,6 +67,8 @@ function downloadPhraseTxt(phrase: string) {
 }
 
 export function SettingsPage({
+  activeTab,
+  onTabChange,
   authStatus,
   theme,
   onThemeChange,
@@ -84,7 +88,6 @@ export function SettingsPage({
   onBack,
   onToast,
 }: SettingsPageProps) {
-  const [tab, setTab] = useState<SettingsTab>('preferences');
   const [soundsOn, setSoundsOn] = useState<boolean>(() => isSoundsEnabled());
   const [passkeys, setPasskeys] = useState<PasskeyRecord[]>([]);
   const [pkName, setPkName] = useState('');
@@ -259,9 +262,10 @@ export function SettingsPage({
   }
 
   const tabs: Array<{ id: SettingsTab; label: string; desc: string; icon: typeof SlidersHorizontal }> = [
-    { id: 'preferences', label: 'Preferences', desc: 'Theme, view & sort', icon: SlidersHorizontal },
-    { id: 'storage', label: 'Storage', desc: 'Google Drive & sync', icon: HardDrive },
-    { id: 'security', label: 'Security', desc: 'Face ID & recovery', icon: Shield },
+    { id: 'general', label: 'General', desc: 'Theme, view & organize', icon: SlidersHorizontal },
+    { id: 'storage', label: 'Storage', desc: 'Google Drive & Finder', icon: HardDrive },
+    { id: 'family', label: 'Family', desc: 'Partner & folder access', icon: Users },
+    { id: 'security', label: 'Security', desc: 'Face ID, phrase & lock', icon: Shield },
   ];
 
   const preferencesDeck = (
@@ -826,8 +830,6 @@ export function SettingsPage({
         </div>
       </div>
 
-      <FamilyAccessDeck activeAccountId={activeAccountId} onToast={onToast} />
-
       <div className="space-y-2">
         <div className="px-1 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
           Backup Recovery Phrase
@@ -942,24 +944,51 @@ export function SettingsPage({
     <div className="min-h-[100svh] md:h-full flex flex-col md:overflow-hidden" style={{ background: 'var(--bg)' }}>
       <header
         style={{ background: 'var(--bg)' }}
-        className="sticky top-0 z-20 md:static shrink-0 b-b px-4 sm:px-6 pb-3 pt-safe-sidebar flex items-center justify-between"
+        className="sticky top-0 z-20 md:static shrink-0 b-b px-4 sm:px-6 pt-safe-sidebar"
       >
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={onBack}
-            style={{ background: 'var(--surface)', color: 'var(--ink)' }}
-            className="h-8 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 hover:opacity-80 cursor-pointer whitespace-nowrap"
-          >
-            <ArrowLeft size={14} />
-            <span>Back</span>
-          </button>
-          <h1 className="text-sm font-semibold m-0">Settings</h1>
+        <div className="pb-3 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onBack}
+              style={{ background: 'var(--surface)', color: 'var(--ink)' }}
+              className="h-8 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 hover:opacity-80 cursor-pointer whitespace-nowrap"
+            >
+              <ArrowLeft size={14} />
+              <span>Back</span>
+            </button>
+            <h1 className="text-sm font-semibold m-0">Settings</h1>
+          </div>
+          <div className="flex items-center gap-2 text-xs" style={{ color: 'var(--ink-3)' }}>
+            <Cloud size={14} style={{ color: 'var(--primary)' }} />
+            <span className="hidden sm:inline">{authStatus.owner?.email}</span>
+          </div>
         </div>
-        <div className="flex items-center gap-2 text-xs" style={{ color: 'var(--ink-3)' }}>
-          <Cloud size={14} style={{ color: 'var(--primary)' }} />
-          <span className="hidden sm:inline">{authStatus.owner?.email}</span>
-        </div>
+
+        <nav aria-label="Settings Tabs" className="md:hidden pb-2.5 -mx-4 px-4 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {tabs.map(({ id, label, icon: Icon }) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  onTabChange(id);
+                }}
+                style={
+                  active
+                    ? { background: 'var(--primary)', color: 'var(--primary-ink)', borderColor: 'var(--primary)' }
+                    : { background: 'var(--card)', color: 'var(--ink-2)', borderColor: 'var(--border)' }
+                }
+                className="h-8.5 px-3.5 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-95 transition-all cursor-pointer"
+              >
+                <Icon size={14} />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </nav>
       </header>
 
       <div className="flex-1 md:overflow-y-auto">
@@ -970,12 +999,12 @@ export function SettingsPage({
               className="hidden md:block rounded-2xl b-all p-2 space-y-1 sticky top-6"
             >
               {tabs.map(({ id, label, desc, icon: Icon }) => {
-                const active = tab === id;
+                const active = activeTab === id;
                 return (
                   <button
                     key={id}
                     type="button"
-                    onClick={() => setTab(id)}
+                    onClick={() => onTabChange(id)}
                     style={
                       active
                         ? { background: 'var(--primary-soft)', color: 'var(--primary)' }
@@ -998,16 +1027,11 @@ export function SettingsPage({
               })}
             </aside>
 
-            <div className="hidden md:block">
-              {tab === 'preferences' && preferencesDeck}
-              {tab === 'storage' && storageDeck}
-              {tab === 'security' && securityDeck}
-            </div>
-
-            <div className="md:hidden space-y-7">
-              {preferencesDeck}
-              {storageDeck}
-              {securityDeck}
+            <div>
+              {activeTab === 'general' && preferencesDeck}
+              {activeTab === 'storage' && storageDeck}
+              {activeTab === 'family' && <FamilyAccessDeck activeAccountId={activeAccountId} onToast={onToast} />}
+              {activeTab === 'security' && securityDeck}
             </div>
           </div>
         </div>

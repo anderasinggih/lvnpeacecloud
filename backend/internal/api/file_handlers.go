@@ -170,7 +170,7 @@ func (s *Server) handleListFolders(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !p.IsOwner && p.Member != nil {
-		allowed, _ := s.db.ListSubtreeIDs(r.Context(), accountID, p.Member.HomeFolderID)
+		allowed, _ := s.writableSubtreeSet(r.Context(), accountID, p.Member)
 		filtered := folders[:0]
 		for _, fl := range folders {
 			if _, ok := allowed[fl.ID]; ok {

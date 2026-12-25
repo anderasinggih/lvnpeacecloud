@@ -7,7 +7,7 @@ import { extractInputFiles } from './lib/folderUpload';
 import { shareNativeFiles } from './lib/nativeShare';
 import { playDrop, playTrash } from './lib/sounds';
 import { buildRouteUrl, parseRoute, type AppRoute } from './lib/route';
-import type { Breadcrumb, FileRecord, Section, ThemeMode, ViewMode } from './lib/types';
+import type { Breadcrumb, FileRecord, Section, SettingsTab, ThemeMode, ViewMode } from './lib/types';
 import { useBodyScrollLock } from './hooks/useBodyScrollLock';
 import { useFinderKeyboard } from './hooks/useFinderKeyboard';
 import { useMobileEdgeSwipe } from './hooks/useMobileEdgeSwipe';
@@ -90,7 +90,7 @@ function AuthenticatedApp() {
   const [search, setSearch] = useState(() => parseRoute(window.location.pathname, window.location.search).search);
   const lastNonSettingsUrl = useRef<string>('/');
 
-  const { isSettings: isSettingsRoute, section, folderId, activeTagId, fileType } = route;
+  const { isSettings: isSettingsRoute, settingsTab = 'general', section, folderId, activeTagId, fileType } = route;
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
@@ -144,10 +144,13 @@ function AuthenticatedApp() {
     setSearch(next.search);
   }, []);
 
-  const openSettings = useCallback(() => {
-    lastNonSettingsUrl.current = buildRouteUrl(route);
+  const openSettings = useCallback((tab: SettingsTab = 'general') => {
+    if (!route.isSettings) {
+      lastNonSettingsUrl.current = buildRouteUrl(route);
+    }
     navigateRoute({
       isSettings: true,
+      settingsTab: tab,
       section: 'drive',
       folderId: 'root',
       activeTagId: null,
@@ -155,6 +158,21 @@ function AuthenticatedApp() {
       search: '',
     });
   }, [route, navigateRoute]);
+
+  const setSettingsTabRoute = useCallback(
+    (tab: SettingsTab) => {
+      navigateRoute({
+        isSettings: true,
+        settingsTab: tab,
+        section: 'drive',
+        folderId: 'root',
+        activeTagId: null,
+        fileType: 'all',
+        search: '',
+      });
+    },
+    [navigateRoute]
+  );
 
   const closeSettings = useCallback(() => {
     const parsed = parseRoute(
@@ -380,11 +398,13 @@ function AuthenticatedApp() {
     if (!isMember) return true;
     if (!memberInfo) return false;
     if (memberInfo.accessMode === 'sandbox') return true;
+    const allowed = new Set(memberInfo.writableFolderIds || []);
+    if (allowed.size === 0) return false;
     return (
       section === 'drive' &&
       !activeTagId &&
       !trimmedSearch &&
-      (folderId === memberInfo.homeFolderId || crumbs.some((c) => c.id === memberInfo.homeFolderId))
+      (allowed.has(folderId) || crumbs.some((c) => allowed.has(c.id)))
     );
   }, [isMember, memberInfo, section, activeTagId, trimmedSearch, folderId, crumbs]);
 
@@ -1138,6 +1158,8 @@ function AuthenticatedApp() {
     return (
       <>
         <SettingsPage
+          activeTab={settingsTab}
+          onTabChange={setSettingsTabRoute}
           authStatus={authQuery.data}
           theme={theme}
           onThemeChange={setTheme}
@@ -1244,7 +1266,7 @@ function AuthenticatedApp() {
             if (guardWrite()) setNewFolderOpen(true);
           }}
           onNewTagClick={() => setNewTagOpen(true)}
-          onOpenSettings={openSettings}
+          onOpenSettings={() => openSettings('general')}
           onLogout={() => void handleLogout()}
           onDropToDriveRoot={(ids) => {
             if (guardWrite()) void handleMoveFilesToFolder(ids, 'root', rootLabel);
@@ -1268,7 +1290,7 @@ function AuthenticatedApp() {
           vaultUnlocked={vaultUnlocked}
           isMember={isMember}
           onNewTagClick={() => setNewTagOpen(true)}
-          onOpenSettings={openSettings}
+          onOpenSettings={() => openSettings('general')}
           onLogout={() => void handleLogout()}
         />
 

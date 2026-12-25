@@ -1,6 +1,7 @@
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type ViewMode = 'grid' | 'list';
 export type Section = 'drive' | 'photos' | 'dashboard' | 'transfers' | 'recent' | 'starred' | 'shares' | 'trash';
+export type SettingsTab = 'general' | 'storage' | 'family' | 'security';
 export type FileTypeFilter = 'all' | 'image' | 'video' | 'audio' | 'pdf' | 'code' | 'doc' | 'archive';
 
 export interface OwnerProfile {
@@ -14,6 +15,8 @@ export interface MemberProfile {
   displayName: string;
   homeFolderId: string;
   homeFolderName?: string;
+  writableFolderIds: string[];
+  writableFolderNames?: string[];
   accessMode: 'sandbox' | 'readonly';
   canTrashOwn: boolean;
   active: boolean;

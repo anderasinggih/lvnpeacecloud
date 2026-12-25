@@ -180,6 +180,7 @@ export const api = {
       displayName: string;
       homeFolderId?: string;
       newFolderName?: string;
+      writableFolderIds?: string[];
       accessMode: 'sandbox' | 'readonly';
       canTrashOwn: boolean;
       passphrase: string;
@@ -195,6 +196,8 @@ export const api = {
     payload: {
       displayName?: string;
       homeFolderId?: string;
+      newFolderName?: string;
+      writableFolderIds?: string[];
       accessMode?: 'sandbox' | 'readonly';
       canTrashOwn?: boolean;
       active?: boolean;

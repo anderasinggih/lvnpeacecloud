@@ -66,7 +66,7 @@ func (s *Server) requireOwner(next http.HandlerFunc) http.HandlerFunc {
 
 func (s *Server) isSandboxMember(r *http.Request) (*model.Member, bool) {
 	p := principalFromRequest(r)
-	if !p.IsOwner && p.Member != nil && p.Member.AccessMode == "sandbox" {
+	if !p.IsOwner && p.Member != nil && p.Member.AccessMode == "sandbox" && p.Member.HomeFolderID != "" {
 		return p.Member, true
 	}
 	return nil, false
@@ -79,6 +79,41 @@ func (s *Server) effectiveFolderIDForMember(r *http.Request, folderID string) st
 		}
 	}
 	return folderID
+}
+
+func (s *Server) isInsideWritableFolders(ctx context.Context, accountID int64, itemID string, m *model.Member) (inside bool, isRoot bool) {
+	if itemID == "" || itemID == "root" || m == nil {
+		return false, false
+	}
+	roots := m.EffectiveWritableFolders()
+	for _, rootID := range roots {
+		if itemID == rootID {
+			return true, true
+		}
+	}
+	for _, rootID := range roots {
+		if ok, err := s.db.IsDescendantOf(ctx, accountID, itemID, rootID); err == nil && ok {
+			return true, false
+		}
+	}
+	return false, false
+}
+
+func (s *Server) writableSubtreeSet(ctx context.Context, accountID int64, m *model.Member) (map[string]struct{}, map[string]struct{}) {
+	roots := m.EffectiveWritableFolders()
+	rootSet := make(map[string]struct{}, len(roots))
+	allowed := make(map[string]struct{})
+	for _, rootID := range roots {
+		rootSet[rootID] = struct{}{}
+		sub, err := s.db.ListSubtreeIDs(ctx, accountID, rootID)
+		if err != nil {
+			continue
+		}
+		for id := range sub {
+			allowed[id] = struct{}{}
+		}
+	}
+	return allowed, rootSet
 }
 
 func (s *Server) canReadItem(w http.ResponseWriter, r *http.Request, accountID int64, itemID string) bool {
@@ -130,19 +165,16 @@ func (s *Server) canWriteFolder(w http.ResponseWriter, r *http.Request, accountI
 	}
 	resolved := s.effectiveFolderIDForMember(r, folderID)
 	if resolved == "" || resolved == "root" {
-		writeError(w, http.StatusForbidden, "you can only add or edit inside your folder")
+		writeError(w, http.StatusForbidden, "you can only add or edit inside your allowed folders")
 		return "", false
 	}
 	if protected, err := s.db.IsPathProtected(r.Context(), accountID, resolved); err == nil && protected {
 		writeError(w, http.StatusForbidden, "folder is restricted")
 		return "", false
 	}
-	if resolved == m.HomeFolderID {
-		return resolved, true
-	}
-	ok, err := s.db.IsDescendantOf(r.Context(), accountID, resolved, m.HomeFolderID)
-	if err != nil || !ok {
-		writeError(w, http.StatusForbidden, "you can only add or edit inside your folder")
+	inside, _ := s.isInsideWritableFolders(r.Context(), accountID, resolved, m)
+	if !inside {
+		writeError(w, http.StatusForbidden, "you can only add or edit inside your allowed folders")
 		return "", false
 	}
 	return resolved, true
@@ -158,7 +190,7 @@ func (s *Server) canMutateItem(w http.ResponseWriter, r *http.Request, accountID
 		writeError(w, http.StatusForbidden, "access denied")
 		return false
 	}
-	if itemID == "" || itemID == "root" || itemID == m.HomeFolderID {
+	if itemID == "" || itemID == "root" {
 		writeError(w, http.StatusForbidden, "cannot modify root folder")
 		return false
 	}
@@ -170,9 +202,9 @@ func (s *Server) canMutateItem(w http.ResponseWriter, r *http.Request, accountID
 		writeError(w, http.StatusForbidden, "folder is restricted")
 		return false
 	}
-	ok, err := s.db.IsDescendantOf(r.Context(), accountID, itemID, m.HomeFolderID)
-	if err != nil || !ok {
-		writeError(w, http.StatusForbidden, "you can only edit items inside your folder")
+	inside, isRoot := s.isInsideWritableFolders(r.Context(), accountID, itemID, m)
+	if !inside || isRoot {
+		writeError(w, http.StatusForbidden, "you can only edit items inside your allowed folders")
 		return false
 	}
 	if isTrash && !m.CanTrashOwn {
@@ -187,10 +219,11 @@ func (s *Server) applyMemberCapabilities(ctx context.Context, p requestPrincipal
 		return
 	}
 	m := p.Member
-	subtree, _ := s.db.ListSubtreeIDs(ctx, accountID, m.HomeFolderID)
+	allowed, rootSet := s.writableSubtreeSet(ctx, accountID, m)
 	for i := range files {
-		_, inside := subtree[files[i].ID]
-		editable := inside && files[i].ID != m.HomeFolderID
+		_, inside := allowed[files[i].ID]
+		_, isRoot := rootSet[files[i].ID]
+		editable := inside && !isRoot
 		files[i].CanRename = editable && files[i].CanRename
 		files[i].CanMove = editable && files[i].CanMove
 		files[i].CanTrash = editable && m.CanTrashOwn && files[i].CanTrash

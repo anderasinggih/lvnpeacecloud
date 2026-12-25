@@ -1,7 +1,8 @@
-import type { FileTypeFilter, Section } from './types';
+import type { FileTypeFilter, Section, SettingsTab } from './types';
 
 export interface AppRoute {
   isSettings: boolean;
+  settingsTab?: SettingsTab;
   section: Section;
   folderId: string;
   activeTagId: number | null;
@@ -10,6 +11,15 @@ export interface AppRoute {
 }
 
 const VALID_TYPES = new Set<FileTypeFilter>(['all', 'image', 'video', 'audio', 'pdf', 'code', 'doc', 'archive']);
+const VALID_SETTINGS_TABS = new Set<SettingsTab>(['general', 'storage', 'family', 'security']);
+
+function parseSettingsTab(seg?: string): SettingsTab {
+  if (!seg) return 'general';
+  const norm = seg.toLowerCase();
+  if (norm === 'preferences') return 'general';
+  if (VALID_SETTINGS_TABS.has(norm as SettingsTab)) return norm as SettingsTab;
+  return 'general';
+}
 
 export function parseRoute(pathname: string, searchStr: string): AppRoute {
   const cleanPath = pathname.replace(/\/+$/, '') || '/';
@@ -20,8 +30,10 @@ export function parseRoute(pathname: string, searchStr: string): AppRoute {
   const search = params.get('q') || '';
 
   if (cleanPath === '/settings' || cleanPath.startsWith('/settings/')) {
+    const seg = cleanPath.startsWith('/settings/') ? cleanPath.slice('/settings/'.length).split('/')[0] : '';
     return {
       isSettings: true,
+      settingsTab: parseSettingsTab(seg),
       section: 'drive',
       folderId: 'root',
       activeTagId: null,
@@ -34,6 +46,7 @@ export function parseRoute(pathname: string, searchStr: string): AppRoute {
   if (folderMatch) {
     return {
       isSettings: false,
+      settingsTab: 'general',
       section: 'drive',
       folderId: decodeURIComponent(folderMatch[1]),
       activeTagId: null,
@@ -46,6 +59,7 @@ export function parseRoute(pathname: string, searchStr: string): AppRoute {
   if (tagMatch) {
     return {
       isSettings: false,
+      settingsTab: 'general',
       section: 'drive',
       folderId: 'root',
       activeTagId: Number(tagMatch[1]),
@@ -65,6 +79,7 @@ export function parseRoute(pathname: string, searchStr: string): AppRoute {
   ) {
     return {
       isSettings: false,
+      settingsTab: 'general',
       section: cleanPath.slice(1) as Section,
       folderId: 'root',
       activeTagId: null,
@@ -75,6 +90,7 @@ export function parseRoute(pathname: string, searchStr: string): AppRoute {
 
   return {
     isSettings: false,
+    settingsTab: 'general',
     section: 'drive',
     folderId: 'root',
     activeTagId: null,
@@ -84,7 +100,7 @@ export function parseRoute(pathname: string, searchStr: string): AppRoute {
 }
 
 export function buildRouteUrl(route: AppRoute): string {
-  if (route.isSettings) return '/settings';
+  if (route.isSettings) return `/settings/${route.settingsTab || 'general'}`;
 
   let path = '/';
   if (route.activeTagId) {
