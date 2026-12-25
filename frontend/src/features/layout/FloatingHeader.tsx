@@ -252,9 +252,10 @@ export function FloatingHeader({
 
       <div
         style={{
-          transform: isHeaderHidden ? 'translate3d(0, -145%, 0)' : 'translate3d(0, 0, 0)',
-          opacity: isHeaderHidden ? 0 : 1,
-          transition: 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease',
+          transform: isHeaderHidden
+            ? 'translate3d(0, calc(-100% - env(safe-area-inset-top, 0px) - 24px), 0)'
+            : 'translate3d(0, 0, 0)',
+          transition: 'transform 380ms cubic-bezier(0.25, 0.9, 0.3, 1)',
         }}
         className={`${selectMode ? 'hidden lg:block' : 'block'} ${
           isHeaderHidden ? 'pointer-events-none' : 'pointer-events-auto'
@@ -466,76 +467,89 @@ export function FloatingHeader({
           )}
 
           {openMenu === 'sort' && (
-            <div
-              style={{ background: 'var(--card)' }}
-              className="ios-pop-in absolute right-0 top-11 w-48 max-h-[70dvh] overflow-y-auto rounded-2xl b-all shadow-2xl p-1.5 text-xs z-40"
-            >
-              <div className="px-2.5 py-1 text-[11px] font-medium" style={{ color: 'var(--ink-3)' }}>
-                Sort By
-              </div>
-              {SORT_FIELDS.map((item) => {
-                const active = sortBy === item.key;
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => {
-                      hapticTap();
-                      onSortChange(item.key, active ? sortDir : item.defaultDir);
-                      setOpenMenu(null);
-                    }}
-                    className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-[var(--hover)] cursor-pointer"
-                    style={{ color: active ? 'var(--primary)' : 'var(--ink)' }}
-                  >
-                    <span className={active ? 'font-medium' : ''}>{item.label}</span>
-                    {active && <Check size={13} />}
-                  </button>
-                );
-              })}
-
-              <div className="my-1 b-t" />
-
-              <div className="px-2.5 py-1 text-[11px] font-medium" style={{ color: 'var(--ink-3)' }}>
-                Order
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  onSortChange(sortBy, 'asc');
-                  setOpenMenu(null);
-                }}
-                className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-[var(--hover)] cursor-pointer"
-                style={{ color: sortDir === 'asc' ? 'var(--primary)' : 'var(--ink)' }}
+            <div className="ios-pop-in absolute right-0 top-12 w-48 z-40">
+              <LiquiGlass
+                radius={16}
+                frost={0.44}
+                refraction={40}
+                bezel={12}
+                elevated
+                className="w-full"
+                contentClassName="max-h-[70dvh] overflow-y-auto p-1.5 text-xs"
               >
-                <span className="inline-flex items-center gap-2">
-                  <ArrowUp size={12.5} />
-                  <span>Ascending</span>
-                </span>
-                {sortDir === 'asc' && <Check size={13} />}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onSortChange(sortBy, 'desc');
-                  setOpenMenu(null);
-                }}
-                className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-[var(--hover)] cursor-pointer"
-                style={{ color: sortDir === 'desc' ? 'var(--primary)' : 'var(--ink)' }}
-              >
-                <span className="inline-flex items-center gap-2">
-                  <ArrowDown size={12.5} />
-                  <span>Descending</span>
-                </span>
-                {sortDir === 'desc' && <Check size={13} />}
-              </button>
+                <div className="px-2.5 py-1 text-[11px] font-medium" style={{ color: 'var(--ink-3)' }}>
+                  Sort By
+                </div>
+                {SORT_FIELDS.map((item) => {
+                  const active = sortBy === item.key;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => {
+                        hapticTap();
+                        onSortChange(item.key, active ? sortDir : item.defaultDir);
+                        setOpenMenu(null);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-[var(--hover)] cursor-pointer"
+                      style={{ color: active ? 'var(--primary)' : 'var(--ink)' }}
+                    >
+                      <span className={active ? 'font-medium' : ''}>{item.label}</span>
+                      {active && <Check size={13} />}
+                    </button>
+                  );
+                })}
+
+                <div className="my-1 b-t" />
+
+                <div className="px-2.5 py-1 text-[11px] font-medium" style={{ color: 'var(--ink-3)' }}>
+                  Order
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSortChange(sortBy, 'asc');
+                    setOpenMenu(null);
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-[var(--hover)] cursor-pointer"
+                  style={{ color: sortDir === 'asc' ? 'var(--primary)' : 'var(--ink)' }}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <ArrowUp size={12.5} />
+                    <span>Ascending</span>
+                  </span>
+                  {sortDir === 'asc' && <Check size={13} />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSortChange(sortBy, 'desc');
+                    setOpenMenu(null);
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-[var(--hover)] cursor-pointer"
+                  style={{ color: sortDir === 'desc' ? 'var(--primary)' : 'var(--ink)' }}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <ArrowDown size={12.5} />
+                    <span>Descending</span>
+                  </span>
+                  {sortDir === 'desc' && <Check size={13} />}
+                </button>
+              </LiquiGlass>
             </div>
           )}
 
           {openMenu === 'more' && (
-            <div
-              style={{ background: 'var(--card)' }}
-              className="ios-pop-in absolute right-0 top-11 w-48 max-h-[70dvh] overflow-y-auto rounded-2xl b-all shadow-2xl p-1.5 text-xs z-40"
-            >
+            <div className="ios-pop-in absolute right-0 top-12 w-48 z-40">
+              <LiquiGlass
+                radius={16}
+                frost={0.44}
+                refraction={40}
+                bezel={12}
+                elevated
+                className="w-full"
+                contentClassName="max-h-[70dvh] overflow-y-auto p-1.5 text-xs"
+              >
               {canWrite && (
                 <>
                   <button
@@ -600,6 +614,7 @@ export function FloatingHeader({
                   <span>Sync Now</span>
                 </button>
               )}
+              </LiquiGlass>
             </div>
           )}
         </div>

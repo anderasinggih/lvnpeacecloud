@@ -1,3 +1,4 @@
+import { LiquiGlass } from '@liqui-design/glass';
 import { Archive, ClipboardPaste, Copy, FolderInput, Info, RotateCcw, Share, Star, Tag as TagIcon, Trash2, X } from 'lucide-react';
 import type { ClipboardBuffer } from '../../lib/clipboard';
 import { hapticTap } from '../../lib/haptics';
@@ -64,7 +65,15 @@ export function MobileBulkBar({
     <>
       {showPasteBar && clipboard && (
         <div className="fixed ios-above-dock md:bottom-12 left-1/2 -translate-x-1/2 z-30">
-          <div className="ios-glass pl-3 pr-1.5 py-1.5 rounded-full flex items-center gap-2 text-xs whitespace-nowrap">
+          <LiquiGlass
+            radius={22}
+            corner="round"
+            frost={0.24}
+            refraction={52}
+            bezel={14}
+            elevated
+            contentClassName="pl-3 pr-1.5 py-1.5 flex items-center gap-2 text-xs whitespace-nowrap"
+          >
             <button
               type="button"
               onClick={() => {
@@ -90,13 +99,22 @@ export function MobileBulkBar({
             >
               <X size={13} />
             </button>
-          </div>
+          </LiquiGlass>
         </div>
       )}
 
       {showSelectionBar && (
         <div className="lg:hidden fixed ios-above-dock md:bottom-12 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-20px)]">
-          <div className="ios-glass pl-2 pr-1.5 py-1.5 rounded-full flex items-center gap-1 text-xs">
+          <LiquiGlass
+            radius={22}
+            corner="round"
+            frost={0.24}
+            refraction={52}
+            bezel={14}
+            elevated
+            className="max-w-full"
+            contentClassName="pl-2 pr-1.5 py-1.5 flex items-center gap-1 text-xs"
+          >
             <div className="flex items-center gap-1 overflow-x-auto no-scrollbar whitespace-nowrap min-w-0 flex-1 pr-1">
               {section === 'trash' ? (
                 <>
@@ -255,7 +273,7 @@ export function MobileBulkBar({
             >
               <X size={14} strokeWidth={2.4} />
             </button>
-          </div>
+          </LiquiGlass>
         </div>
       )}
     </>

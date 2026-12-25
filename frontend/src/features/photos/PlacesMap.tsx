@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { LiquiGlass } from '@liqui-design/glass';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { LocateFixed, MapPin, Minus, Plus } from 'lucide-react';
@@ -231,45 +232,87 @@ export default function PlacesMap({ accountId, files, onOpenPlace }: PlacesMapPr
         <div ref={mapElRef} className="w-full h-full z-0" />
 
         <div className="absolute top-3 left-3 z-[400] pointer-events-none">
-          <span className="ios-glass h-7 px-2.5 rounded-full inline-flex items-center gap-1.5 text-[11px] font-medium">
+          <LiquiGlass
+            radius={14}
+            corner="round"
+            frost={0.22}
+            refraction={44}
+            bezel={11}
+            elevated
+            className="h-7"
+            contentClassName="h-full px-2.5 inline-flex items-center gap-1.5 text-[11px] font-medium"
+          >
             <MapPin size={12} style={{ color: 'var(--primary)' }} />
             <span>
               {placeGroups.length} {placeGroups.length === 1 ? 'place' : 'places'} · {geoFiles.length.toLocaleString()}
             </span>
-          </span>
+          </LiquiGlass>
         </div>
 
         <div className="absolute bottom-3 right-3 z-[400] flex flex-col gap-1.5">
-          <button
-            type="button"
-            aria-label="Zoom in"
-            onClick={() => {
-              hapticTap();
-              mapRef.current?.zoomIn();
-            }}
-            className="ios-glass w-8 h-8 rounded-full flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
+          <LiquiGlass
+            radius={16}
+            corner="round"
+            frost={0.22}
+            refraction={44}
+            bezel={11}
+            elevated
+            className="w-8 h-8 active:scale-95 transition-transform"
+            contentClassName="w-full h-full"
           >
-            <Plus size={14} />
-          </button>
-          <button
-            type="button"
-            aria-label="Zoom out"
-            onClick={() => {
-              hapticTap();
-              mapRef.current?.zoomOut();
-            }}
-            className="ios-glass w-8 h-8 rounded-full flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
+            <button
+              type="button"
+              aria-label="Zoom in"
+              onClick={() => {
+                hapticTap();
+                mapRef.current?.zoomIn();
+              }}
+              className="w-full h-full flex items-center justify-center cursor-pointer"
+            >
+              <Plus size={14} />
+            </button>
+          </LiquiGlass>
+          <LiquiGlass
+            radius={16}
+            corner="round"
+            frost={0.22}
+            refraction={44}
+            bezel={11}
+            elevated
+            className="w-8 h-8 active:scale-95 transition-transform"
+            contentClassName="w-full h-full"
           >
-            <Minus size={14} />
-          </button>
-          <button
-            type="button"
-            aria-label="Fit all locations"
-            onClick={fitAll}
-            className="ios-glass w-8 h-8 rounded-full flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
+            <button
+              type="button"
+              aria-label="Zoom out"
+              onClick={() => {
+                hapticTap();
+                mapRef.current?.zoomOut();
+              }}
+              className="w-full h-full flex items-center justify-center cursor-pointer"
+            >
+              <Minus size={14} />
+            </button>
+          </LiquiGlass>
+          <LiquiGlass
+            radius={16}
+            corner="round"
+            frost={0.22}
+            refraction={44}
+            bezel={11}
+            elevated
+            className="w-8 h-8 active:scale-95 transition-transform"
+            contentClassName="w-full h-full"
           >
-            <LocateFixed size={13.5} />
-          </button>
+            <button
+              type="button"
+              aria-label="Fit all locations"
+              onClick={fitAll}
+              className="w-full h-full flex items-center justify-center cursor-pointer"
+            >
+              <LocateFixed size={13.5} />
+            </button>
+          </LiquiGlass>
         </div>
       </div>
 

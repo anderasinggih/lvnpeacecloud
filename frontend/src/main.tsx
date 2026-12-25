@@ -1,8 +1,16 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { LiquiThemeProvider, defaultGlassTheme } from '@liqui-design/glass';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import './index.css';
 import App from './App';
+
+const glassTheme = {
+  glass: {
+    ...defaultGlassTheme,
+    lightAngle: -45,
+  },
+};
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -57,8 +65,10 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <App />
-    </QueryClientProvider>
+    <LiquiThemeProvider theme={glassTheme} injectTokens={false}>
+      <QueryClientProvider client={queryClient}>
+        <App />
+      </QueryClientProvider>
+    </LiquiThemeProvider>
   </StrictMode>
 );

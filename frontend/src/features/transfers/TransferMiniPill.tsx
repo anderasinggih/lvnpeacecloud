@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { LiquiGlass } from '@liqui-design/glass';
 import {
   ArrowDown,
   ArrowUp,
@@ -66,9 +67,20 @@ export function TransferMiniPill({
           ? `Scanning ${preparing.count.toLocaleString()} files…`
           : 'Scanning files…';
     return (
-      <div className="ios-glass fixed ios-above-dock md:bottom-11 right-3 sm:right-4 z-40 h-9 px-3 rounded-full flex items-center gap-2 text-xs max-w-[calc(100vw-24px)]">
-        <Loader2 size={14} className="animate-spin shrink-0" style={{ color: 'var(--primary)' }} />
-        <span className="mono text-[11px] font-medium truncate">{label}</span>
+      <div className="fixed ios-above-dock md:bottom-11 right-3 sm:right-4 z-40 max-w-[calc(100vw-24px)]">
+        <LiquiGlass
+          radius={18}
+          corner="round"
+          frost={0.28}
+          refraction={48}
+          bezel={13}
+          elevated
+          className="h-9"
+          contentClassName="h-full px-3 flex items-center gap-2 text-xs"
+        >
+          <Loader2 size={14} className="animate-spin shrink-0" style={{ color: 'var(--primary)' }} />
+          <span className="mono text-[11px] font-medium truncate">{label}</span>
+        </LiquiGlass>
       </div>
     );
   }
@@ -110,51 +122,64 @@ export function TransferMiniPill({
 
   if (!expanded) {
     return (
-      <button
-        type="button"
-        onClick={() => setExpanded(true)}
-        className="ios-glass fixed ios-above-dock md:bottom-11 right-3 sm:right-4 z-40 h-9 pl-2.5 pr-2.5 rounded-full flex items-center gap-2 text-xs hover:brightness-95 active:scale-[0.98] transition-all cursor-pointer max-w-[calc(100vw-24px)]"
-      >
-        <span
-          className="w-5 h-5 rounded-full flex items-center justify-center shrink-0"
-          style={{
-            background: activeItems.length > 0 ? 'var(--primary-soft)' : 'rgba(255, 159, 10, 0.16)',
-            color: activeItems.length > 0 ? 'var(--primary)' : 'var(--warning)',
-          }}
+      <div className="fixed ios-above-dock md:bottom-11 right-3 sm:right-4 z-40 max-w-[calc(100vw-24px)]">
+        <LiquiGlass
+          radius={18}
+          corner="round"
+          frost={0.28}
+          refraction={48}
+          bezel={13}
+          elevated
+          className="h-9 hover:brightness-95 active:scale-[0.98] transition-all cursor-pointer"
+          contentClassName="h-full"
         >
-          {activeItems.length > 0 ? (
-            primary.direction === 'upload' ? (
-              <ArrowUp size={12} />
-            ) : (
-              <ArrowDown size={12} />
-            )
-          ) : (
-            <PauseCircle size={12} />
-          )}
-        </span>
-
-        {activeItems.length > 0 ? (
-          <span className="truncate mono text-[11px] font-medium flex items-center gap-1.5">
-            <span>
-              {totalBatchBytes > 0
-                ? `${formatBytes(transferredBatchBytes)} / ${formatBytes(totalBatchBytes)}`
-                : formatBytes(transferredBatchBytes)}
+          <button
+            type="button"
+            onClick={() => setExpanded(true)}
+            className="h-full pl-2.5 pr-2.5 flex items-center gap-2 text-xs cursor-pointer max-w-full"
+          >
+            <span
+              className="w-5 h-5 rounded-full flex items-center justify-center shrink-0"
+              style={{
+                background: activeItems.length > 0 ? 'var(--primary-soft)' : 'rgba(255, 159, 10, 0.16)',
+                color: activeItems.length > 0 ? 'var(--primary)' : 'var(--warning)',
+              }}
+            >
+              {activeItems.length > 0 ? (
+                primary.direction === 'upload' ? (
+                  <ArrowUp size={12} />
+                ) : (
+                  <ArrowDown size={12} />
+                )
+              ) : (
+                <PauseCircle size={12} />
+              )}
             </span>
-            {batchEta && (
-              <span style={{ color: 'var(--ink-3)' }}>· ~{batchEta}</span>
-            )}
-            {queueItems.length > 1 && (
-              <span style={{ color: 'var(--ink-3)' }}>· {queueItems.length}</span>
-            )}
-          </span>
-        ) : (
-          <span className="text-[11px] font-medium">
-            {pausedItems.length > 0 ? `${pausedItems.length} paused` : `${waitingItems.length} waiting`}
-          </span>
-        )}
 
-        <ChevronUp size={13} style={{ color: 'var(--ink-3)' }} className="shrink-0" />
-      </button>
+            {activeItems.length > 0 ? (
+              <span className="truncate mono text-[11px] font-medium flex items-center gap-1.5">
+                <span>
+                  {totalBatchBytes > 0
+                    ? `${formatBytes(transferredBatchBytes)} / ${formatBytes(totalBatchBytes)}`
+                    : formatBytes(transferredBatchBytes)}
+                </span>
+                {batchEta && (
+                  <span style={{ color: 'var(--ink-3)' }}>· ~{batchEta}</span>
+                )}
+                {queueItems.length > 1 && (
+                  <span style={{ color: 'var(--ink-3)' }}>· {queueItems.length}</span>
+                )}
+              </span>
+            ) : (
+              <span className="text-[11px] font-medium">
+                {pausedItems.length > 0 ? `${pausedItems.length} paused` : `${waitingItems.length} waiting`}
+              </span>
+            )}
+
+            <ChevronUp size={13} style={{ color: 'var(--ink-3)' }} className="shrink-0" />
+          </button>
+        </LiquiGlass>
+      </div>
     );
   }
 

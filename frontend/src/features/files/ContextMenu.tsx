@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { LiquiGlass } from '@liqui-design/glass';
 import {
   Archive,
   ClipboardPaste,
@@ -153,11 +154,17 @@ export function ContextMenu({
   const isBulk = Boolean(f) && selectedCount > 1;
 
   return (
-    <div
+    <LiquiGlass
       ref={ref}
+      radius={16}
+      frost={0.46}
+      refraction={40}
+      bezel={12}
+      elevated
       style={{ left: pos.left, top: pos.top }}
       onContextMenu={(e) => e.preventDefault()}
-      className="ios-glass fixed z-50 min-w-[196px] p-1.5 rounded-xl space-y-0.5 select-none"
+      className="fixed z-50 min-w-[196px] select-none"
+      contentClassName="p-1.5 space-y-0.5"
     >
       {!f ? (
         <>
@@ -353,6 +360,6 @@ export function ContextMenu({
           )}
         </>
       )}
-    </div>
+    </LiquiGlass>
   );
 }
