@@ -27,8 +27,10 @@ interface PinCluster {
   items: FileRecord[];
 }
 
-const DARK_TILES = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
-const LIGHT_TILES = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+const SATELLITE_TILES =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+const LABEL_TILES =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}';
 
 function clusterGeoFiles(files: FileRecord[], zoom: number): PinCluster[] {
   const cellDeg = Math.max(0.008, 160 / Math.pow(2, zoom + 1.4));
@@ -98,15 +100,11 @@ function escapeAttr(s: string): string {
 export default function PlacesMap({ accountId, files, onOpenPlace }: PlacesMapProps) {
   const mapElRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const tileRef = useRef<L.TileLayer | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
   const onOpenPlaceRef = useRef(onOpenPlace);
   onOpenPlaceRef.current = onOpenPlace;
 
   const [zoom, setZoom] = useState(5);
-  const [isDark, setIsDark] = useState(() =>
-    typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
-  );
 
   const geoFiles = useMemo(
     () => files.filter((f) => typeof f.latitude === 'number' && typeof f.longitude === 'number'),
@@ -116,15 +114,6 @@ export default function PlacesMap({ accountId, files, onOpenPlace }: PlacesMapPr
   const placeGroups: PlaceGroup[] = useMemo(() => buildPlaceGroups(geoFiles), [geoFiles]);
 
   const clusters = useMemo(() => clusterGeoFiles(geoFiles, zoom), [geoFiles, zoom]);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    const syncTheme = () => setIsDark(root.classList.contains('dark'));
-    syncTheme();
-    const obs = new MutationObserver(syncTheme);
-    obs.observe(root, { attributes: true, attributeFilter: ['class'] });
-    return () => obs.disconnect();
-  }, []);
 
   useEffect(() => {
     const el = mapElRef.current;
@@ -138,14 +127,19 @@ export default function PlacesMap({ accountId, files, onOpenPlace }: PlacesMapPr
       worldCopyJump: true,
     });
 
-    const tiles = L.tileLayer(isDark ? DARK_TILES : LIGHT_TILES, {
-      subdomains: 'abcd',
+    L.tileLayer(SATELLITE_TILES, {
+      maxNativeZoom: 18,
       maxZoom: 19,
+    }).addTo(map);
+
+    L.tileLayer(LABEL_TILES, {
+      maxNativeZoom: 18,
+      maxZoom: 19,
+      opacity: 0.85,
     }).addTo(map);
 
     const group = L.layerGroup().addTo(map);
     mapRef.current = map;
-    tileRef.current = tiles;
     layerRef.current = group;
 
     const points = geoFiles.map((f) => [f.latitude as number, f.longitude as number] as [number, number]);
@@ -163,16 +157,9 @@ export default function PlacesMap({ accountId, files, onOpenPlace }: PlacesMapPr
       map.off('zoomend', onZoomEnd);
       map.remove();
       mapRef.current = null;
-      tileRef.current = null;
       layerRef.current = null;
     };
   }, [geoFiles.length > 0]);
-
-  useEffect(() => {
-    const tile = tileRef.current;
-    if (!tile) return;
-    tile.setUrl(isDark ? DARK_TILES : LIGHT_TILES);
-  }, [isDark]);
 
   useEffect(() => {
     const map = mapRef.current;
