@@ -177,7 +177,7 @@ export default function PlacesMap({ accountId, files, onOpenPlace }: PlacesMapPr
         className: 'lvn-map-pin-wrap',
         iconSize: [48, 48],
         iconAnchor: [24, 24],
-        html: `<div class="lvn-map-pin"><img src="${thumb}" alt="" loading="lazy" decoding="async" />${countBadge}</div>`,
+        html: `<div class="lvn-map-pin"><div class="lvn-pin-frame"><img src="${thumb}" alt="" loading="lazy" decoding="async" /></div>${countBadge}</div>`,
       });
       const marker = L.marker([c.lat, c.lon], { icon });
       marker.on('click', () => {
@@ -227,7 +227,7 @@ export default function PlacesMap({ accountId, files, onOpenPlace }: PlacesMapPr
 
   return (
     <div className="space-y-4">
-      <div className="relative rounded-2xl overflow-hidden b-all h-[300px] sm:h-[380px]">
+      <div className="relative rounded-2xl overflow-hidden isolate b-all h-[300px] sm:h-[380px]">
         <div ref={mapElRef} className="w-full h-full z-0" />
 
         <div className="absolute top-3 left-3 z-[400] pointer-events-none">
