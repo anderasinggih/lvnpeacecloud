@@ -110,6 +110,7 @@ export function SettingsPage({
     totalFiles: number;
     indexedFiles: number;
     visualIndexed: number;
+    statusMessage?: string;
     lastError?: string;
   } | null>(null);
   const [semVisual, setSemVisual] = useState(false);
@@ -549,8 +550,13 @@ export function SettingsPage({
                           ? `${semStatus.indexedFiles} / ${semStatus.totalFiles} indexed${semStatus.visualIndexed > 0 ? ` · ${semStatus.visualIndexed} photos` : ''}`
                           : 'Index files for natural search'}
                   </div>
-                  {semStatus?.lastError && (
-                    <div className="text-[11px] mt-0.5" style={{ color: 'var(--error)' }}>
+                  {semStatus?.indexing && semStatus.statusMessage && (
+                    <div className="text-[11px] mt-0.5 break-words" style={{ color: 'var(--ink-3)' }}>
+                      {semStatus.statusMessage}
+                    </div>
+                  )}
+                  {semStatus?.lastError && !semStatus.indexing && (
+                    <div className="text-[11px] mt-0.5 break-words line-clamp-3" style={{ color: 'var(--error)' }}>
                       {semStatus.lastError}
                     </div>
                   )}

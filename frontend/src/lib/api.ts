@@ -269,6 +269,7 @@ export const api = {
       totalFiles: number;
       indexedFiles: number;
       visualIndexed: number;
+      statusMessage?: string;
       lastError?: string;
     }>('/api/semantic/status', { headers: withAccount(accountId) }),
   startSemanticReindex: (accountId: number, includeVisual: boolean) =>

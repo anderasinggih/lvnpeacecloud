@@ -21,11 +21,13 @@ import { formatBytes, formatDate, formatDateFull, getExt, isExtractableArchive }
 import { hapticTap } from '../../lib/haptics';
 import type { FileRecord } from '../../lib/types';
 import { FileIcon } from '../../ui/FileIcon';
+import { LivePhotoIcon } from '../../ui/LivePhotoIcon';
 import { MediaThumb } from '../../ui/MediaThumb';
 
 interface FileDetailContentProps {
   accountId: number;
   file: FileRecord | null;
+  liveVideoFile?: FileRecord | null;
   selectedFiles?: FileRecord[];
   variant?: 'sidebar' | 'sheet';
   isMember?: boolean;
@@ -117,6 +119,7 @@ function ActionRow({ icon, label, danger = false, sheet = false, divider = false
 export function FileDetailContent({
   accountId,
   file,
+  liveVideoFile = null,
   selectedFiles = [],
   variant = 'sidebar',
   isMember = false,
@@ -344,13 +347,20 @@ export function FileDetailContent({
                 className={`block w-auto h-auto max-w-full ${isSheet ? 'max-h-56' : 'max-h-64'} object-contain`}
                 iconSize={36}
               />
-              {file.fileType === 'video' && (
+              {file.fileType === 'video' ? (
                 <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                   <span className="w-10 h-10 rounded-full bg-black/55 text-white flex items-center justify-center pl-0.5 backdrop-blur-xs">
                     <Play size={16} fill="currentColor" />
                   </span>
                 </div>
-              )}
+              ) : liveVideoFile ? (
+                <div className="absolute top-2 left-2 pointer-events-none">
+                  <span className="h-5.5 px-2 rounded-full bg-black/55 backdrop-blur-xs text-white inline-flex items-center gap-1 text-[10px] font-semibold tracking-[0.02em]">
+                    <LivePhotoIcon size={11} />
+                    <span>LIVE</span>
+                  </span>
+                </div>
+              ) : null}
             </div>
           </div>
         ) : (
@@ -378,6 +388,12 @@ export function FileDetailContent({
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] mono" style={{ color: 'var(--ink-3)' }}>
             <span>{file.isFolder && file.size === 0 ? 'Empty' : formatBytes(file.size)}</span>
+            {liveVideoFile && (
+              <>
+                <span>·</span>
+                <span>Live Photo</span>
+              </>
+            )}
             {file.isFolder && typeof file.itemCount === 'number' && (
               <>
                 <span>·</span>

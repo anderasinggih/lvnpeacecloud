@@ -68,3 +68,23 @@ func TestFuseRRF(t *testing.T) {
 		t.Fatalf("unexpected RRF ranking: %v", fused)
 	}
 }
+
+func TestParseAPIErrorRateLimit(t *testing.T) {
+	raw := []byte(`{"error":{"code":429,"message":"Quota exceeded. Please retry in 53.26736249s.","status":"RESOURCE_EXHAUSTED","details":[{"retryDelay":"53s"}]}}`)
+	err := parseAPIError(429, raw, "")
+	if err.DailyQuota {
+		t.Fatalf("expected per-minute quota, not daily")
+	}
+	if err.RetryAfter < 53*time.Second || err.RetryAfter > 54*time.Second {
+		t.Fatalf("expected ~53s retry delay, got %v", err.RetryAfter)
+	}
+	if len(err.Message) > 100 || err.Message[0] == '{' {
+		t.Fatalf("expected concise human message, got %q", err.Message)
+	}
+
+	dailyRaw := []byte(`{"error":{"code":429,"message":"EmbedContentRequestsPerDayPerUser exceeded"}}`)
+	dailyErr := parseAPIError(429, dailyRaw, "")
+	if !dailyErr.DailyQuota {
+		t.Fatalf("expected daily quota flag")
+	}
+}

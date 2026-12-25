@@ -13,7 +13,9 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -38,7 +40,89 @@ type StatusReport struct {
 	TotalFiles    int    `json:"totalFiles"`
 	IndexedFiles  int    `json:"indexedFiles"`
 	VisualIndexed int    `json:"visualIndexed"`
+	StatusMessage string `json:"statusMessage,omitempty"`
 	LastError     string `json:"lastError,omitempty"`
+}
+
+var retryInRe = regexp.MustCompile(`(?i)retry in\s+([0-9]+(?:\.[0-9]+)?)s`)
+
+type apiHTTPError struct {
+	StatusCode int
+	Message    string
+	RetryAfter time.Duration
+	DailyQuota bool
+}
+
+func (e *apiHTTPError) Error() string {
+	return e.Message
+}
+
+func parseRetrySeconds(s string) time.Duration {
+	s = strings.TrimSpace(strings.TrimSuffix(strings.ToLower(s), "s"))
+	if s == "" {
+		return 0
+	}
+	if sec, err := strconv.ParseFloat(s, 64); err == nil && sec > 0 {
+		return time.Duration(sec*1000) * time.Millisecond
+	}
+	return 0
+}
+
+func parseAPIError(statusCode int, raw []byte, retryHeader string) *apiHTTPError {
+	rawText := strings.TrimSpace(string(raw))
+	lowerRaw := strings.ToLower(rawText)
+	out := &apiHTTPError{
+		StatusCode: statusCode,
+		RetryAfter: parseRetrySeconds(retryHeader),
+		DailyQuota: strings.Contains(lowerRaw, "perday") ||
+			strings.Contains(lowerRaw, "per_day") ||
+			strings.Contains(lowerRaw, "requests_per_day") ||
+			strings.Contains(lowerRaw, "daily limit"),
+	}
+
+	var parsed struct {
+		Error struct {
+			Message string `json:"message"`
+			Details []struct {
+				RetryDelay string `json:"retryDelay"`
+			} `json:"details"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(raw, &parsed) == nil {
+		for _, d := range parsed.Error.Details {
+			if dur := parseRetrySeconds(d.RetryDelay); dur > out.RetryAfter {
+				out.RetryAfter = dur
+			}
+		}
+		if out.RetryAfter == 0 {
+			if m := retryInRe.FindStringSubmatch(parsed.Error.Message); len(m) == 2 {
+				out.RetryAfter = parseRetrySeconds(m[1])
+			}
+		}
+	}
+	if out.RetryAfter == 0 {
+		if m := retryInRe.FindStringSubmatch(rawText); len(m) == 2 {
+			out.RetryAfter = parseRetrySeconds(m[1])
+		}
+	}
+
+	switch {
+	case statusCode == http.StatusTooManyRequests && out.DailyQuota:
+		out.Message = "Daily API quota reached. Progress saved — resume tomorrow."
+	case statusCode == http.StatusTooManyRequests:
+		out.Message = "API rate limit reached. Progress saved — tap Update Index in a minute."
+	case statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden:
+		out.Message = "API key rejected or lacks permission. Check Settings."
+	case parsed.Error.Message != "":
+		msg := strings.TrimSpace(strings.Split(parsed.Error.Message, "\n")[0])
+		if len(msg) > 140 {
+			msg = msg[:137] + "..."
+		}
+		out.Message = msg
+	default:
+		out.Message = fmt.Sprintf("Embedding request failed (HTTP %d).", statusCode)
+	}
+	return out
 }
 
 type SearchRequest struct {
@@ -63,20 +147,28 @@ type Service struct {
 
 	mu        sync.Mutex
 	indexing  map[int64]bool
+	statusMsg map[int64]string
 	lastErr   map[int64]string
 	qCache    map[string]cachedQueryVec
 }
 
 func NewService(cfg config.Config, database *db.DB, provider storage.Provider) *Service {
 	return &Service{
-		db:       database,
-		provider: provider,
-		encKey:   crypto.DeriveKey(cfg.TokenEncryptionKey),
-		http:     &http.Client{Timeout: 45 * time.Second},
-		indexing: make(map[int64]bool),
-		lastErr:  make(map[int64]string),
-		qCache:   make(map[string]cachedQueryVec),
+		db:        database,
+		provider:  provider,
+		encKey:    crypto.DeriveKey(cfg.TokenEncryptionKey),
+		http:      &http.Client{Timeout: 45 * time.Second},
+		indexing:  make(map[int64]bool),
+		statusMsg: make(map[int64]string),
+		lastErr:   make(map[int64]string),
+		qCache:    make(map[string]cachedQueryVec),
 	}
+}
+
+func (s *Service) setStatusMsg(accountID int64, msg string) {
+	s.mu.Lock()
+	s.statusMsg[accountID] = msg
+	s.mu.Unlock()
 }
 
 func (s *Service) loadAICredentials(ctx context.Context) (apiKey, endpoint, chatModel string, ok bool) {
@@ -103,6 +195,7 @@ func (s *Service) Status(ctx context.Context, accountID int64) (StatusReport, er
 	}
 	s.mu.Lock()
 	running := s.indexing[accountID]
+	statusMsg := s.statusMsg[accountID]
 	lastErr := s.lastErr[accountID]
 	s.mu.Unlock()
 	return StatusReport{
@@ -111,6 +204,7 @@ func (s *Service) Status(ctx context.Context, accountID int64) (StatusReport, er
 		TotalFiles:    stats.TotalFiles,
 		IndexedFiles:  stats.IndexedFiles,
 		VisualIndexed: stats.VisualIndexed,
+		StatusMessage: statusMsg,
 		LastError:     lastErr,
 	}, nil
 }
@@ -233,6 +327,7 @@ func (s *Service) StartReindex(accountID int64, includeVisual bool) bool {
 		return false
 	}
 	s.indexing[accountID] = true
+	s.statusMsg[accountID] = ""
 	s.lastErr[accountID] = ""
 	s.mu.Unlock()
 
@@ -240,9 +335,10 @@ func (s *Service) StartReindex(accountID int64, includeVisual bool) bool {
 		defer func() {
 			s.mu.Lock()
 			s.indexing[accountID] = false
+			s.statusMsg[accountID] = ""
 			s.mu.Unlock()
 		}()
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Minute)
 		defer cancel()
 		if err := s.runReindex(ctx, accountID, includeVisual); err != nil {
 			log.Printf("[semantic] index error (account %d): %v", accountID, err)
@@ -317,7 +413,8 @@ func (s *Service) runReindex(ctx context.Context, accountID int64, includeVisual
 		return nil
 	}
 
-	const batchSize = 32
+	const batchSize = 25
+	paced := false
 	for start := 0; start < len(pending); start += batchSize {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -341,7 +438,7 @@ func (s *Service) runReindex(ctx context.Context, accountID int64, includeVisual
 			docs[i] = doc
 		}
 
-		vecs, err := s.embedBatch(ctx, endpoint, apiKey, docs)
+		vecs, err := s.embedBatchWithRetry(ctx, accountID, endpoint, apiKey, docs, &paced)
 		if err != nil {
 			return err
 		}
@@ -364,8 +461,63 @@ func (s *Service) runReindex(ctx context.Context, accountID int64, includeVisual
 				return err
 			}
 		}
+
+		if paced && end < len(pending) {
+			s.setStatusMsg(accountID, "Pacing for API rate limit...")
+			if !sleepCtx(ctx, 20*time.Second) {
+				return ctx.Err()
+			}
+			s.setStatusMsg(accountID, "")
+		}
 	}
 	return nil
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
+func (s *Service) embedBatchWithRetry(ctx context.Context, accountID int64, endpoint, apiKey string, texts []string, paced *bool) ([][]float64, error) {
+	const maxAttempts = 6
+	var lastErr error
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		vecs, err := s.embedBatch(ctx, endpoint, apiKey, texts)
+		if err == nil {
+			s.setStatusMsg(accountID, "")
+			return vecs, nil
+		}
+		lastErr = err
+		var apiErr *apiHTTPError
+		if !errors.As(err, &apiErr) || apiErr.DailyQuota || (apiErr.StatusCode != http.StatusTooManyRequests && apiErr.StatusCode != http.StatusServiceUnavailable) {
+			return nil, err
+		}
+		if paced != nil {
+			*paced = true
+		}
+		wait := apiErr.RetryAfter + 2*time.Second
+		if apiErr.RetryAfter == 0 {
+			wait = time.Duration(25*(attempt+1)) * time.Second
+		}
+		if wait < 15*time.Second {
+			wait = 15 * time.Second
+		}
+		if wait > 95*time.Second {
+			wait = 95 * time.Second
+		}
+		s.setStatusMsg(accountID, fmt.Sprintf("Rate limit — auto-resuming in %ds...", int(wait.Seconds())))
+		if !sleepCtx(ctx, wait) {
+			return nil, ctx.Err()
+		}
+		s.setStatusMsg(accountID, "")
+	}
+	return nil, lastErr
 }
 
 func (s *Service) embedQueryCached(ctx context.Context, endpoint, apiKey, query string) ([]float64, error) {
@@ -436,7 +588,7 @@ func (s *Service) embedGemini(ctx context.Context, endpoint, apiKey string, text
 
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("embedding error (%d): %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+		return nil, parseAPIError(resp.StatusCode, raw, resp.Header.Get("Retry-After"))
 	}
 	var out struct {
 		Embeddings []struct {
@@ -477,7 +629,7 @@ func (s *Service) embedOpenAICompat(ctx context.Context, endpoint, apiKey string
 
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("embedding error (%d): %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+		return nil, parseAPIError(resp.StatusCode, raw, resp.Header.Get("Retry-After"))
 	}
 	var out struct {
 		Data []struct {

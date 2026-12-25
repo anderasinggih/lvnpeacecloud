@@ -40,6 +40,7 @@ import {
 } from './features/files/FileModals';
 import { OrganizeModal } from './features/files/OrganizeModal';
 import { PhotosView } from './features/photos/PhotosView';
+import { extractLivePhotoPairs } from './features/photos/photoGrouping';
 import { MediaPreviewModal } from './features/preview/MediaPreviewModal';
 import { PublicSharePage, ShareCreateModal, SharesView } from './features/shares/SharesFeature';
 import { SettingsPage } from './features/settings/SettingsPage';
@@ -1162,15 +1163,19 @@ function AuthenticatedApp() {
     },
   });
 
+  const livePhotoIndex = useMemo(() => extractLivePhotoPairs(files), [files]);
+
   const handleStepPreview = useCallback(
     (dir: -1 | 1) => {
       if (!previewFile) return;
-      const previewables = files.filter((f) => !f.isFolder);
+      const previewables = files.filter(
+        (f) => !f.isFolder && !(section === 'photos' && livePhotoIndex.companionVideoIds.has(f.id))
+      );
       const idx = previewables.findIndex((f) => f.id === previewFile.id);
       if (idx === -1 || previewables.length <= 1) return;
       setPreviewFile(previewables[(idx + dir + previewables.length) % previewables.length]);
     },
-    [files, previewFile]
+    [files, previewFile, section, livePhotoIndex]
   );
 
   if (authQuery.isLoading) {
@@ -1715,6 +1720,7 @@ function AuthenticatedApp() {
                 <FileDetailContent
                   accountId={accId}
                   file={selectedFile}
+                  liveVideoFile={selectedFile ? livePhotoIndex.liveVideoByPhotoId.get(selectedFile.id) || null : null}
                   selectedFiles={selectedFiles}
                   isMember={isMember}
                   onOpenFolder={openFolder}
@@ -1782,6 +1788,7 @@ function AuthenticatedApp() {
             <FileDetailContent
               accountId={accId}
               file={selectedFile}
+              liveVideoFile={selectedFile ? livePhotoIndex.liveVideoByPhotoId.get(selectedFile.id) || null : null}
               variant="sheet"
               isMember={isMember}
               onOpenFolder={openFolder}
@@ -1938,6 +1945,7 @@ function AuthenticatedApp() {
           <MediaPreviewModal
             accountId={accId}
             file={previewFile}
+            liveVideoFile={previewFile ? livePhotoIndex.liveVideoByPhotoId.get(previewFile.id) || null : null}
             onClose={() => setPreviewFile(null)}
             onStep={handleStepPreview}
             onDownload={(f) => void startDownload(f)}

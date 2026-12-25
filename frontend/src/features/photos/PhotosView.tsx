@@ -16,6 +16,7 @@ import { scanPhotosForFaces } from '../../lib/faceScanner';
 import { formatBytes } from '../../lib/format';
 import { hapticMedium, hapticTap } from '../../lib/haptics';
 import type { FileRecord, PersonCluster } from '../../lib/types';
+import { LivePhotoIcon } from '../../ui/LivePhotoIcon';
 import { MediaThumb } from '../../ui/MediaThumb';
 import { Modal } from '../../ui/Modal';
 import { VirtualMediaGrid } from '../../ui/VirtualMediaGrid';
@@ -24,6 +25,7 @@ import {
   buildCategoryAlbums,
   buildFolderAlbums,
   buildTagAlbums,
+  extractLivePhotoPairs,
   groupByDay,
   groupByMonth,
   groupByYear,
@@ -71,6 +73,7 @@ const TABS: Array<{ id: PhotoTab; label: string }> = [
 interface PhotoTileProps {
   accountId: number;
   file: FileRecord;
+  isLive?: boolean;
   selected: boolean;
   selectMode: boolean;
   onTileClick: (f: FileRecord, e: React.MouseEvent) => void;
@@ -84,6 +87,7 @@ interface PhotoTileProps {
 const PhotoTile = memo(function PhotoTile({
   accountId,
   file,
+  isLive = false,
   selected,
   selectMode,
   onTileClick,
@@ -108,14 +112,21 @@ const PhotoTile = memo(function PhotoTile({
     >
       <MediaThumb accountId={accountId} file={file} className="photo-img" iconSize={28} />
 
-      {file.fileType === 'video' && (
+      {file.fileType === 'video' ? (
         <div className="absolute bottom-1.5 left-1.5 pointer-events-none">
           <span className="h-5 px-1.5 rounded-full bg-black/60 backdrop-blur-xs text-white inline-flex items-center gap-1 text-[10px] font-medium">
             <Play size={9} fill="currentColor" />
             <span>Video</span>
           </span>
         </div>
-      )}
+      ) : isLive ? (
+        <div className="absolute bottom-1.5 left-1.5 pointer-events-none">
+          <span className="h-5 px-1.5 rounded-full bg-black/55 backdrop-blur-xs text-white inline-flex items-center gap-1 text-[9.5px] font-semibold tracking-[0.02em]">
+            <LivePhotoIcon size={11} />
+            <span>LIVE</span>
+          </span>
+        </div>
+      ) : null}
 
       {selectMode && (
         <div className="absolute top-2 left-2 z-10 pointer-events-none">
@@ -220,20 +231,22 @@ export function PhotosView({
     };
   }, []);
 
+  const { displayFiles, liveVideoByPhotoId } = useMemo(() => extractLivePhotoPairs(files), [files]);
+
   const fileById = useMemo(() => {
     const m = new Map<string, FileRecord>();
-    for (const f of files) m.set(f.id, f);
+    for (const f of displayFiles) m.set(f.id, f);
     return m;
-  }, [files]);
+  }, [displayFiles]);
 
   const filteredMedia = useMemo(() => {
-    if (mediaFilter === 'all') return files;
-    return files.filter((f) => f.fileType === mediaFilter);
-  }, [files, mediaFilter]);
+    if (mediaFilter === 'all') return displayFiles;
+    return displayFiles.filter((f) => f.fileType === mediaFilter);
+  }, [displayFiles, mediaFilter]);
 
   const videoCount = useMemo(
-    () => files.reduce((n, f) => (f.fileType === 'video' ? n + 1 : n), 0),
-    [files]
+    () => displayFiles.reduce((n, f) => (f.fileType === 'video' ? n + 1 : n), 0),
+    [displayFiles]
   );
 
   const yearGroups = useMemo(() => (tab === 'years' ? groupByYear(filteredMedia) : []), [tab, filteredMedia]);
@@ -243,16 +256,16 @@ export function PhotosView({
   );
   const dayGroups = useMemo(() => (tab === 'days' ? groupByDay(filteredMedia) : []), [tab, filteredMedia]);
   const categoryAlbums = useMemo(
-    () => (tab === 'albums' && !activeAlbum ? buildCategoryAlbums(files) : []),
-    [tab, activeAlbum, files]
+    () => (tab === 'albums' && !activeAlbum ? buildCategoryAlbums(displayFiles, liveVideoByPhotoId) : []),
+    [tab, activeAlbum, displayFiles, liveVideoByPhotoId]
   );
   const folderAlbums = useMemo(
-    () => (tab === 'albums' && !activeAlbum ? buildFolderAlbums(files) : []),
-    [tab, activeAlbum, files]
+    () => (tab === 'albums' && !activeAlbum ? buildFolderAlbums(displayFiles) : []),
+    [tab, activeAlbum, displayFiles]
   );
   const tagAlbums = useMemo(
-    () => (tab === 'albums' && !activeAlbum ? buildTagAlbums(files) : []),
-    [tab, activeAlbum, files]
+    () => (tab === 'albums' && !activeAlbum ? buildTagAlbums(displayFiles) : []),
+    [tab, activeAlbum, displayFiles]
   );
 
   const people: PersonCluster[] = peopleQuery.data?.people || [];
@@ -630,6 +643,7 @@ export function PhotosView({
         key={f.id}
         accountId={accountId}
         file={f}
+        isLive={liveVideoByPhotoId.has(f.id)}
         selected={selectedIds.has(f.id)}
         selectMode={selectMode}
         onTileClick={handleTileClick}
@@ -642,6 +656,7 @@ export function PhotosView({
     ),
     [
       accountId,
+      liveVideoByPhotoId,
       selectedIds,
       selectMode,
       handleTileClick,
@@ -808,7 +823,7 @@ export function PhotosView({
           </div>
         ) : (
           <span className="mono text-[11px] px-1 hidden sm:inline" style={{ color: 'var(--ink-3)' }}>
-            {files.length.toLocaleString()} items
+            {displayFiles.length.toLocaleString()} items
           </span>
         )}
       </div>

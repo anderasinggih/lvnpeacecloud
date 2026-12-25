@@ -117,8 +117,70 @@ export function isScreenshotName(name: string): boolean {
   return SCREENSHOT_RE.test(name);
 }
 
-export function buildCategoryAlbums(files: FileRecord[]): SmartAlbum[] {
+export interface LivePhotoIndex {
+  displayFiles: FileRecord[];
+  liveVideoByPhotoId: Map<string, FileRecord>;
+  companionVideoIds: Set<string>;
+}
+
+const LIVE_IMAGE_EXT = /\.(heic|heif|jpg|jpeg|png|dng)$/i;
+const LIVE_VIDEO_EXT = /\.mov$/i;
+const LIVE_VIDEO_MAX_BYTES = 35 * 1024 * 1024;
+
+function fileStemLower(name: string): string {
+  const dot = name.lastIndexOf('.');
+  return (dot > 0 ? name.slice(0, dot) : name).trim().toLowerCase();
+}
+
+export function extractLivePhotoPairs(files: FileRecord[]): LivePhotoIndex {
+  const imagesByKey = new Map<string, FileRecord[]>();
+  const videosByKey = new Map<string, FileRecord[]>();
+
+  for (const f of files) {
+    if (f.isFolder) continue;
+    const key = `${f.parentId || 'root'}::${fileStemLower(f.name)}`;
+    if (f.fileType === 'image' && LIVE_IMAGE_EXT.test(f.name)) {
+      const arr = imagesByKey.get(key);
+      if (arr) arr.push(f);
+      else imagesByKey.set(key, [f]);
+    } else if (
+      f.fileType === 'video' &&
+      (LIVE_VIDEO_EXT.test(f.name) || f.mimeType === 'video/quicktime') &&
+      (f.size === 0 || f.size <= LIVE_VIDEO_MAX_BYTES)
+    ) {
+      const arr = videosByKey.get(key);
+      if (arr) arr.push(f);
+      else videosByKey.set(key, [f]);
+    }
+  }
+
+  const liveVideoByPhotoId = new Map<string, FileRecord>();
+  const companionVideoIds = new Set<string>();
+
+  for (const [key, vids] of videosByKey.entries()) {
+    const imgs = imagesByKey.get(key);
+    if (!imgs || imgs.length === 0) continue;
+    const mov = vids.slice().sort((a, b) => a.size - b.size)[0];
+    for (const img of imgs) {
+      liveVideoByPhotoId.set(img.id, mov);
+    }
+    companionVideoIds.add(mov.id);
+  }
+
+  const displayFiles =
+    companionVideoIds.size > 0 ? files.filter((f) => !companionVideoIds.has(f.id)) : files;
+
+  return { displayFiles, liveVideoByPhotoId, companionVideoIds };
+}
+
+export function buildCategoryAlbums(
+  files: FileRecord[],
+  liveVideoByPhotoId?: Map<string, FileRecord>
+): SmartAlbum[] {
   const sorted = sortPhotosChrono(files);
+  const livePhotos = liveVideoByPhotoId
+    ? sorted.filter((f) => liveVideoByPhotoId.has(f.id))
+    : [];
   const videos = sorted.filter((f) => f.fileType === 'video');
   const screenshots = sorted.filter((f) => SCREENSHOT_RE.test(f.name));
   const favorites = sorted.filter((f) => f.starred);
@@ -127,6 +189,7 @@ export function buildCategoryAlbums(files: FileRecord[]): SmartAlbum[] {
 
   const defs: Array<{ id: string; title: string; items: FileRecord[] }> = [
     { id: 'cat-favorites', title: 'Favorites', items: favorites },
+    { id: 'cat-live', title: 'Live Photos', items: livePhotos },
     { id: 'cat-videos', title: 'Videos', items: videos },
     { id: 'cat-screenshots', title: 'Screenshots', items: screenshots },
     { id: 'cat-camera', title: 'Camera', items: camera },

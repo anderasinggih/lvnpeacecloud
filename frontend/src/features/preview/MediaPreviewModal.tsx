@@ -16,12 +16,15 @@ import {
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { formatBytes, formatDate, getExt, isExtractableArchive } from '../../lib/format';
+import { hapticTap } from '../../lib/haptics';
 import type { ArchiveInspectResult, DocumentPreview, FileRecord } from '../../lib/types';
 import { FileIcon, MacFolderIcon } from '../../ui/FileIcon';
+import { LivePhotoIcon } from '../../ui/LivePhotoIcon';
 
 interface MediaPreviewModalProps {
   accountId: number;
   file: FileRecord | null;
+  liveVideoFile?: FileRecord | null;
   onClose: () => void;
   onStep: (dir: -1 | 1) => void;
   onDownload?: (f: FileRecord) => void;
@@ -53,6 +56,7 @@ function isOfficeDoc(f: FileRecord): boolean {
 export function MediaPreviewModal({
   accountId,
   file,
+  liveVideoFile = null,
   onClose,
   onStep,
   onDownload,
@@ -67,13 +71,48 @@ export function MediaPreviewModal({
   const [imgZoom, setImgZoom] = useState(1);
   const [imgPan, setImgPan] = useState({ x: 0, y: 0 });
   const [imgInteracting, setImgInteracting] = useState(false);
+  const [liveMounted, setLiveMounted] = useState(false);
+  const [livePlaying, setLivePlaying] = useState(false);
+  const [liveReady, setLiveReady] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadErr, setLoadErr] = useState('');
   const swipeX = useRef(0);
+  const touchOrigin = useRef<{ x: number; y: number } | null>(null);
   const lastTapRef = useRef(0);
   const pinchStartDist = useRef<number | null>(null);
   const pinchStartZoom = useRef(1);
   const dragOrigin = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+  const liveVideoRef = useRef<HTMLVideoElement | null>(null);
+  const liveHoldTimer = useRef<number | undefined>(undefined);
+  const liveHoldActive = useRef(false);
+
+  const playLiveClip = (isHold: boolean) => {
+    if (!liveVideoFile) return;
+    hapticTap();
+    liveHoldActive.current = isHold;
+    setLiveMounted(true);
+    setLivePlaying(true);
+    const v = liveVideoRef.current;
+    if (v) {
+      v.currentTime = 0;
+      v.muted = false;
+      void v.play().catch(() => {
+        v.muted = true;
+        void v.play().catch(() => {});
+      });
+    }
+  };
+
+  const stopLiveClip = () => {
+    window.clearTimeout(liveHoldTimer.current);
+    liveHoldActive.current = false;
+    setLivePlaying(false);
+    const v = liveVideoRef.current;
+    if (v) {
+      v.pause();
+      v.currentTime = 0;
+    }
+  };
 
   const setZoomClamped = (next: number) => {
     const clamped = Math.max(1, Math.min(4, +next.toFixed(2)));
@@ -109,6 +148,11 @@ export function MediaPreviewModal({
     setImgZoom(1);
     setImgPan({ x: 0, y: 0 });
     setImgInteracting(false);
+    setLiveMounted(false);
+    setLivePlaying(false);
+    setLiveReady(false);
+    window.clearTimeout(liveHoldTimer.current);
+    liveHoldActive.current = false;
     setLoadErr('');
     setLoading(false);
     if (!file) return;
@@ -304,10 +348,19 @@ export function MediaPreviewModal({
           }
         }}
         onMouseDown={(e) => {
-          if (file.fileType !== 'image' || imgZoom <= 1) return;
-          e.preventDefault();
-          setImgInteracting(true);
-          dragOrigin.current = { x: e.clientX, y: e.clientY, panX: imgPan.x, panY: imgPan.y };
+          if (file.fileType !== 'image') return;
+          if (imgZoom > 1) {
+            e.preventDefault();
+            setImgInteracting(true);
+            dragOrigin.current = { x: e.clientX, y: e.clientY, panX: imgPan.x, panY: imgPan.y };
+            return;
+          }
+          if (liveVideoFile && e.button === 0) {
+            window.clearTimeout(liveHoldTimer.current);
+            liveHoldTimer.current = window.setTimeout(() => {
+              playLiveClip(true);
+            }, 220);
+          }
         }}
         onMouseMove={(e) => {
           if (!dragOrigin.current) return;
@@ -319,12 +372,17 @@ export function MediaPreviewModal({
         onMouseUp={() => {
           dragOrigin.current = null;
           setImgInteracting(false);
+          window.clearTimeout(liveHoldTimer.current);
+          if (liveHoldActive.current) stopLiveClip();
         }}
         onMouseLeave={() => {
           dragOrigin.current = null;
           setImgInteracting(false);
+          window.clearTimeout(liveHoldTimer.current);
+          if (liveHoldActive.current) stopLiveClip();
         }}
         onTouchStart={(e) => {
+          window.clearTimeout(liveHoldTimer.current);
           if (file.fileType === 'image' && e.touches.length === 2) {
             const dx = e.touches[0].clientX - e.touches[1].clientX;
             const dy = e.touches[0].clientY - e.touches[1].clientY;
@@ -336,17 +394,32 @@ export function MediaPreviewModal({
           }
           if (file.fileType === 'image' && e.touches.length === 1) {
             const t = e.touches[0];
+            touchOrigin.current = { x: t.clientX, y: t.clientY };
             if (imgZoom > 1) {
               setImgInteracting(true);
               dragOrigin.current = { x: t.clientX, y: t.clientY, panX: imgPan.x, panY: imgPan.y };
             } else {
               swipeX.current = t.screenX;
+              if (liveVideoFile) {
+                liveHoldTimer.current = window.setTimeout(() => {
+                  playLiveClip(true);
+                }, 220);
+              }
             }
             return;
           }
           swipeX.current = e.changedTouches[0].screenX;
         }}
         onTouchMove={(e) => {
+          if (e.touches.length === 1 && touchOrigin.current) {
+            const t = e.touches[0];
+            if (
+              Math.abs(t.clientX - touchOrigin.current.x) > 10 ||
+              Math.abs(t.clientY - touchOrigin.current.y) > 10
+            ) {
+              window.clearTimeout(liveHoldTimer.current);
+            }
+          }
           if (file.fileType === 'image' && e.touches.length === 2 && pinchStartDist.current) {
             const dx = e.touches[0].clientX - e.touches[1].clientX;
             const dy = e.touches[0].clientY - e.touches[1].clientY;
@@ -363,6 +436,12 @@ export function MediaPreviewModal({
           }
         }}
         onTouchEnd={(e) => {
+          window.clearTimeout(liveHoldTimer.current);
+          touchOrigin.current = null;
+          if (liveHoldActive.current) {
+            stopLiveClip();
+            return;
+          }
           if (pinchStartDist.current && e.touches.length < 2) {
             pinchStartDist.current = null;
             setImgInteracting(false);
@@ -393,20 +472,81 @@ export function MediaPreviewModal({
           const diff = e.changedTouches[0].screenX - swipeX.current;
           if (Math.abs(diff) > 60 && !isOffice && !isArchive) onStep(diff < 0 ? 1 : -1);
         }}
+        onTouchCancel={() => {
+          window.clearTimeout(liveHoldTimer.current);
+          touchOrigin.current = null;
+          if (liveHoldActive.current) stopLiveClip();
+        }}
       >
         {file.fileType === 'image' ? (
-          <img
-            src={streamUrl}
-            alt={file.name}
-            draggable={false}
-            onDoubleClick={toggleDoubleZoom}
-            style={{
-              transform: `translate3d(${imgPan.x}px, ${imgPan.y}px, 0) scale(${imgZoom})`,
-              transition: imgInteracting ? 'none' : 'transform 160ms ease-out',
-              cursor: imgZoom > 1 ? (imgInteracting ? 'grabbing' : 'grab') : 'zoom-in',
-            }}
-            className="max-h-[82dvh] max-w-full rounded-lg shadow-2xl object-contain select-none"
-          />
+          <div className="relative inline-flex items-center justify-center max-h-[82dvh] max-w-full">
+            <img
+              src={streamUrl}
+              alt={file.name}
+              draggable={false}
+              onDoubleClick={toggleDoubleZoom}
+              style={{
+                transform: `translate3d(${imgPan.x}px, ${imgPan.y}px, 0) scale(${
+                  livePlaying && liveReady ? imgZoom * 1.015 : imgZoom
+                })`,
+                transition: imgInteracting ? 'none' : 'transform 220ms ease-out',
+                cursor: imgZoom > 1 ? (imgInteracting ? 'grabbing' : 'grab') : 'zoom-in',
+              }}
+              className="max-h-[82dvh] max-w-full rounded-lg shadow-2xl object-contain select-none"
+            />
+            {liveVideoFile && liveMounted && (
+              <video
+                ref={liveVideoRef}
+                key={liveVideoFile.id}
+                src={api.streamUrl(accountId, liveVideoFile.id)}
+                playsInline
+                autoPlay
+                onCanPlay={() => {
+                  setLiveReady(true);
+                  const v = liveVideoRef.current;
+                  if (v && livePlaying) {
+                    void v.play().catch(() => {
+                      v.muted = true;
+                      void v.play().catch(() => {});
+                    });
+                  }
+                }}
+                onPlaying={() => setLiveReady(true)}
+                onEnded={() => stopLiveClip()}
+                onError={() => stopLiveClip()}
+                style={{
+                  transform: `translate3d(${imgPan.x}px, ${imgPan.y}px, 0) scale(${
+                    livePlaying && liveReady ? imgZoom * 1.015 : imgZoom
+                  })`,
+                  transition: 'opacity 180ms ease, transform 220ms ease-out',
+                }}
+                className={`absolute inset-0 w-full h-full object-contain rounded-lg pointer-events-none ${
+                  livePlaying && liveReady ? 'opacity-100' : 'opacity-0'
+                }`}
+              />
+            )}
+            {liveVideoFile && (
+              <button
+                type="button"
+                onMouseDown={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (livePlaying) stopLiveClip();
+                  else playLiveClip(false);
+                }}
+                title={livePlaying ? 'Stop Live Photo' : 'Play Live Photo (or press and hold)'}
+                className={`absolute top-3 left-3 z-10 h-7 px-2.5 rounded-full backdrop-blur-md inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.03em] transition-all cursor-pointer select-none ${
+                  livePlaying
+                    ? 'bg-white text-black shadow-lg'
+                    : 'bg-black/55 text-white/95 border border-white/15 hover:bg-black/75'
+                }`}
+              >
+                <LivePhotoIcon size={13} className={livePlaying && !liveReady ? 'animate-spin' : ''} />
+                <span>LIVE</span>
+              </button>
+            )}
+          </div>
         ) : file.fileType === 'video' ? (
           <video
             key={file.id}
