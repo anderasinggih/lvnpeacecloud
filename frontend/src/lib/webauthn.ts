@@ -1,4 +1,3 @@
-
 function b64urlToBuf(input: string): ArrayBuffer {
   const pad = '='.repeat((4 - (input.length % 4)) % 4);
   const b64 = (input + pad).replace(/-/g, '+').replace(/_/g, '/');
@@ -21,20 +20,30 @@ export function isWebAuthnSupported(): boolean {
 
 export async function createPasskeyCredential(creationOptions: any): Promise<any> {
   const pk = creationOptions.publicKey;
-  const publicKey: PublicKeyCredentialCreationOptions = {
+  const publicKey: Record<string, unknown> = {
     ...pk,
     challenge: b64urlToBuf(pk.challenge),
     user: {
       ...pk.user,
       id: b64urlToBuf(pk.user.id),
     },
+    authenticatorSelection: {
+      ...(pk.authenticatorSelection || {}),
+      authenticatorAttachment: 'platform',
+      residentKey: 'required',
+      requireResidentKey: true,
+      userVerification: 'required',
+    },
+    hints: ['client-device'],
     excludeCredentials: (pk.excludeCredentials || []).map((c: any) => ({
       ...c,
       id: b64urlToBuf(c.id),
     })),
   };
 
-  const cred = (await navigator.credentials.create({ publicKey })) as PublicKeyCredential | null;
+  const cred = (await navigator.credentials.create({
+    publicKey: publicKey as unknown as PublicKeyCredentialCreationOptions,
+  })) as PublicKeyCredential | null;
   if (!cred) throw new Error('Passkey registration was cancelled');
   const resp = cred.response as AuthenticatorAttestationResponse;
 
@@ -53,16 +62,21 @@ export async function createPasskeyCredential(creationOptions: any): Promise<any
 
 export async function getPasskeyAssertion(assertionOptions: any): Promise<any> {
   const pk = assertionOptions.publicKey;
-  const publicKey: PublicKeyCredentialRequestOptions = {
+  const publicKey: Record<string, unknown> = {
     ...pk,
     challenge: b64urlToBuf(pk.challenge),
+    userVerification: 'required',
+    hints: ['client-device'],
     allowCredentials: (pk.allowCredentials || []).map((c: any) => ({
-      ...c,
+      type: c.type || 'public-key',
       id: b64urlToBuf(c.id),
+      transports: ['internal'],
     })),
   };
 
-  const cred = (await navigator.credentials.get({ publicKey })) as PublicKeyCredential | null;
+  const cred = (await navigator.credentials.get({
+    publicKey: publicKey as unknown as PublicKeyCredentialRequestOptions,
+  })) as PublicKeyCredential | null;
   if (!cred) throw new Error('Face ID / Touch ID sign-in was cancelled');
   const resp = cred.response as AuthenticatorAssertionResponse;
 

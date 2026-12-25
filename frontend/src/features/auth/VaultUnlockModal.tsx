@@ -9,6 +9,8 @@ interface VaultUnlockModalProps {
   title: string;
   subtitle: string;
   passkeyCount: number;
+  initialShowPhrase?: boolean;
+  initialError?: string;
   onClose: () => void;
   onUnlocked: () => void;
 }
@@ -18,23 +20,25 @@ export function VaultUnlockModal({
   title,
   subtitle,
   passkeyCount,
+  initialShowPhrase = false,
+  initialError = '',
   onClose,
   onUnlocked,
 }: VaultUnlockModalProps) {
   const canPasskey = passkeyCount > 0 && isWebAuthnSupported();
-  const [showPhrase, setShowPhrase] = useState(!canPasskey);
+  const [showPhrase, setShowPhrase] = useState(!canPasskey || initialShowPhrase);
   const [phrase, setPhrase] = useState('');
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
+  const [err, setErr] = useState(initialError);
 
   useEffect(() => {
     if (open) {
-      setShowPhrase(!canPasskey);
+      setShowPhrase(!canPasskey || initialShowPhrase);
       setPhrase('');
-      setErr('');
+      setErr(initialError);
       setBusy(false);
     }
-  }, [open, canPasskey]);
+  }, [open, canPasskey, initialShowPhrase, initialError]);
 
   const handlePasskey = async () => {
     setBusy(true);
@@ -107,7 +111,7 @@ export function VaultUnlockModal({
             className="w-full py-2.5 px-4 rounded-xl text-xs font-medium flex items-center justify-center gap-2 hover:brightness-95 active:scale-[0.98] disabled:opacity-60 transition-all cursor-pointer"
           >
             <Fingerprint size={16} />
-            <span>{busy && !showPhrase ? 'Verifying...' : 'Unlock with Face ID'}</span>
+            <span>{busy && !showPhrase ? 'Verifying...' : showPhrase ? 'Try Face ID Again' : 'Unlock with Face ID'}</span>
           </button>
         )}
 

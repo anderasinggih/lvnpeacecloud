@@ -7,6 +7,7 @@ import { extractInputFiles } from './lib/folderUpload';
 import { shareNativeFiles } from './lib/nativeShare';
 import { playDrop, playTrash } from './lib/sounds';
 import { buildRouteUrl, parseRoute, type AppRoute } from './lib/route';
+import { getPasskeyAssertion, isWebAuthnSupported } from './lib/webauthn';
 import type { Breadcrumb, FileRecord, Section, SettingsTab, ThemeMode, ViewMode } from './lib/types';
 import { useBodyScrollLock } from './hooks/useBodyScrollLock';
 import { useFinderKeyboard } from './hooks/useFinderKeyboard';
@@ -115,8 +116,11 @@ function AuthenticatedApp() {
   const [vaultModal, setVaultModal] = useState<{
     title: string;
     subtitle: string;
+    showPhrase?: boolean;
+    error?: string;
     onSuccess: () => void;
   } | null>(null);
+  const vaultPromptingRef = useRef(false);
   const [clipboard, setClipboard] = useState<ClipboardBuffer | null>(null);
   const [toastMsg, setToastMsg] = useState('');
 
@@ -536,15 +540,43 @@ function AuthenticatedApp() {
     void qc.invalidateQueries({ queryKey: ['organizer-config'] });
   }, [qc]);
 
+  const passkeyCount = authQuery.data?.passkeyCount || 0;
+
   const requireVault = useCallback(
     (title: string, subtitle: string, onSuccess: () => void) => {
       if (vaultUnlocked) {
         onSuccess();
         return;
       }
-      setVaultModal({ title, subtitle, onSuccess });
+      if (passkeyCount > 0 && isWebAuthnSupported()) {
+        if (vaultPromptingRef.current) return;
+        vaultPromptingRef.current = true;
+        void (async () => {
+          try {
+            const { ceremonyId, options } = await api.beginVaultPasskey();
+            const assertion = await getPasskeyAssertion(options);
+            await api.finishVaultPasskey(ceremonyId, assertion);
+            await qc.invalidateQueries({ queryKey: ['auth-status'] });
+            onSuccess();
+            refreshData();
+            showToast('Vault unlocked');
+          } catch {
+            setVaultModal({
+              title,
+              subtitle,
+              showPhrase: true,
+              error: 'Face ID unavailable — enter your recovery phrase or try again.',
+              onSuccess,
+            });
+          } finally {
+            vaultPromptingRef.current = false;
+          }
+        })();
+        return;
+      }
+      setVaultModal({ title, subtitle, showPhrase: true, onSuccess });
     },
-    [vaultUnlocked]
+    [vaultUnlocked, passkeyCount, qc, refreshData, showToast]
   );
 
   const handleLockVault = useCallback(async () => {
@@ -1603,11 +1635,11 @@ function AuthenticatedApp() {
                       <button
                         type="button"
                         onClick={() =>
-                          setVaultModal({
-                            title: lockedReason === 'trash' ? 'Trash is locked' : 'Protected folder',
-                            subtitle: 'Unlock to continue',
-                            onSuccess: () => refreshData(),
-                          })
+                          requireVault(
+                            lockedReason === 'trash' ? 'Trash is locked' : 'Protected folder',
+                            'Unlock to continue',
+                            () => refreshData()
+                          )
                         }
                         style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
                         className="w-full py-2.5 px-4 rounded-xl text-xs font-medium hover:brightness-95 cursor-pointer"
@@ -2044,7 +2076,9 @@ function AuthenticatedApp() {
         open={Boolean(vaultModal)}
         title={vaultModal?.title || 'Vault Locked'}
         subtitle={vaultModal?.subtitle || 'Authenticate to continue'}
-        passkeyCount={authQuery.data?.passkeyCount || 0}
+        passkeyCount={passkeyCount}
+        initialShowPhrase={Boolean(vaultModal?.showPhrase)}
+        initialError={vaultModal?.error || ''}
         onClose={() => setVaultModal(null)}
         onUnlocked={() => {
           const cb = vaultModal?.onSuccess;
@@ -2053,7 +2087,7 @@ function AuthenticatedApp() {
             cb?.();
             refreshData();
           });
-          showToast('Vault unlocked for 15 minutes');
+          showToast('Vault unlocked');
         }}
       />
 
