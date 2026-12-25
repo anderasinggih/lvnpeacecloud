@@ -50,8 +50,32 @@ func (s *Server) handleUploadInit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, resp)
 }
 
+func (s *Server) verifyUploadSessionAccess(w http.ResponseWriter, r *http.Request, uploadID string) bool {
+	p := principalFromRequest(r)
+	if p.IsOwner {
+		return true
+	}
+	sess, err := s.db.GetUploadSession(r.Context(), uploadID)
+	if errors.Is(err, db.ErrNotFound) {
+		return true
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return false
+	}
+	if p.Member == nil || sess.AccountID != p.Member.AccountID {
+		writeError(w, http.StatusForbidden, "access denied")
+		return false
+	}
+	_, ok := s.canWriteFolder(w, r, sess.AccountID, sess.ParentID)
+	return ok
+}
+
 func (s *Server) handleUploadStatus(w http.ResponseWriter, r *http.Request) {
 	uploadID := r.PathValue("uploadId")
+	if !s.verifyUploadSessionAccess(w, r, uploadID) {
+		return
+	}
 	status, err := s.provider.QueryUploadStatus(r.Context(), uploadID)
 	if err != nil {
 		log.Printf("[upload] status error (%s): %v", uploadID, err)
@@ -63,6 +87,9 @@ func (s *Server) handleUploadStatus(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 	uploadID := r.PathValue("uploadId")
+	if !s.verifyUploadSessionAccess(w, r, uploadID) {
+		return
+	}
 	res, err := s.provider.UploadChunk(r.Context(), uploadID, r.Header.Get("Content-Range"), r.Body, r.ContentLength)
 	if err != nil {
 		log.Printf("[upload] chunk error (%s): %v", uploadID, err)
@@ -74,6 +101,9 @@ func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleUploadComplete(w http.ResponseWriter, r *http.Request) {
 	uploadID := r.PathValue("uploadId")
+	if !s.verifyUploadSessionAccess(w, r, uploadID) {
+		return
+	}
 	var body struct {
 		FileID   string          `json:"fileId"`
 		FileMeta json.RawMessage `json:"fileMeta"`
@@ -90,7 +120,11 @@ func (s *Server) handleUploadComplete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUploadCancel(w http.ResponseWriter, r *http.Request) {
-	s.provider.CancelUpload(r.PathValue("uploadId"))
+	uploadID := r.PathValue("uploadId")
+	if !s.verifyUploadSessionAccess(w, r, uploadID) {
+		return
+	}
+	s.provider.CancelUpload(uploadID)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

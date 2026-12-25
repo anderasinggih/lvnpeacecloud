@@ -13,7 +13,11 @@ func (s *Server) handleListTags(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"tags": []any{}})
 		return
 	}
-	tags, err := s.db.ListTags(r.Context(), accountID)
+	scopeRootID := ""
+	if m, isSandbox := s.isSandboxMember(r); isSandbox {
+		scopeRootID = m.HomeFolderID
+	}
+	tags, err := s.db.ListTagsScoped(r.Context(), accountID, scopeRootID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

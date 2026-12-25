@@ -12,6 +12,7 @@ import (
 
 	"lvnpeace/backend/internal/db"
 	"lvnpeace/backend/internal/model"
+	"lvnpeace/backend/internal/semantic"
 	"lvnpeace/backend/internal/storage"
 )
 
@@ -192,25 +193,24 @@ func (s *Server) handleSearchFiles(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	vaultUnlocked := p.IsOwner && s.auth.Sessions().VerifyVaultUnlock(r)
-	items, mode, err := s.db.SearchFiles(r.Context(), accountID, q.Get("q"), q.Get("type"), limit, vaultUnlocked)
+	scopeRootID := ""
+	if m, isSandbox := s.isSandboxMember(r); isSandbox {
+		scopeRootID = m.HomeFolderID
+	}
+
+	items, mode, err := s.semantic.Search(r.Context(), semantic.SearchRequest{
+		AccountID:        accountID,
+		Query:            q.Get("q"),
+		FileType:         q.Get("type"),
+		Limit:            limit,
+		IncludeProtected: vaultUnlocked,
+		ScopeRootID:      scopeRootID,
+	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	if !p.IsOwner && p.Member != nil {
-		if p.Member.AccessMode == "sandbox" {
-			allowed, _ := s.db.ListSubtreeIDs(r.Context(), accountID, p.Member.HomeFolderID)
-			filtered := items[:0]
-			for _, it := range items {
-				if it.ID == p.Member.HomeFolderID {
-					continue
-				}
-				if _, ok := allowed[it.ID]; ok {
-					filtered = append(filtered, it)
-				}
-			}
-			items = filtered
-		}
 		s.applyMemberCapabilities(r.Context(), p, accountID, items)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"files": items, "mode": mode})

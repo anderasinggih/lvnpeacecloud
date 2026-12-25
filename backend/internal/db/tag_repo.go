@@ -8,6 +8,43 @@ import (
 )
 
 func (d *DB) ListTags(ctx context.Context, accountID int64) ([]model.Tag, error) {
+	return d.ListTagsScoped(ctx, accountID, "")
+}
+
+func (d *DB) ListTagsScoped(ctx context.Context, accountID int64, scopeRootID string) ([]model.Tag, error) {
+	if scopeRootID != "" {
+		rows, err := d.sql.QueryContext(ctx, `
+			WITH RECURSIVE sub AS (
+				SELECT id, 0 AS depth FROM files WHERE account_id = ? AND id = ?
+				UNION ALL
+				SELECT f.id, s.depth + 1 FROM files f
+				INNER JOIN sub s ON f.parent_id = s.id
+				WHERE f.account_id = ? AND s.depth < 32
+			)
+			SELECT t.id, t.account_id, t.name, t.color, COUNT(f.id) AS file_count
+			FROM tags t
+			INNER JOIN file_tags ft ON ft.tag_id = t.id AND ft.account_id = t.account_id
+			INNER JOIN sub s ON s.id = ft.file_id
+			INNER JOIN files f ON f.account_id = ft.account_id AND f.id = ft.file_id AND f.trashed = 0 AND f.id <> ?
+			WHERE t.account_id = ?
+			GROUP BY t.id, t.account_id, t.name, t.color
+			ORDER BY t.name ASC
+		`, accountID, scopeRootID, accountID, scopeRootID, accountID)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		tags := make([]model.Tag, 0)
+		for rows.Next() {
+			var t model.Tag
+			if err := rows.Scan(&t.ID, &t.AccountID, &t.Name, &t.Color, &t.FileCount); err != nil {
+				return nil, err
+			}
+			tags = append(tags, t)
+		}
+		return tags, rows.Err()
+	}
+
 	rows, err := d.sql.QueryContext(ctx, `
 		SELECT t.id, t.account_id, t.name, t.color, COUNT(f.id) AS file_count
 		FROM tags t

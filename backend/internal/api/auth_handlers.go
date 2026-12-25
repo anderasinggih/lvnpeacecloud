@@ -114,7 +114,7 @@ func (s *Server) handlePassphraseLogin(w http.ResponseWriter, r *http.Request) {
 
 	if members, err := s.db.ListActiveMembers(r.Context()); err == nil {
 		for _, m := range members {
-			if crypto.VerifyArgon2id(raw, m.PassphraseHash) {
+			if crypto.VerifyArgon2id(m.PassphraseHash, raw) {
 				if err := s.auth.Sessions().SetMemberSession(w, m.ID); err != nil {
 					writeError(w, http.StatusInternalServerError, "failed to create session")
 					return

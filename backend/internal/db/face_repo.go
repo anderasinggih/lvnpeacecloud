@@ -414,13 +414,14 @@ func (d *DB) UpsertFaceBatch(ctx context.Context, accountID int64, items []FileF
 			if len(face.Descriptor) < 32 {
 				continue
 			}
+			normDesc := normalizeVec(face.Descriptor)
 			validCount++
 			boxStr := encodeFaceBox(face.Box)
 
 			var best *storedCluster
 			bestDist := faceAutoMatchThreshold
 			for _, c := range clusters {
-				dist := distanceToCluster(face.Descriptor, c)
+				dist := distanceToCluster(normDesc, c)
 				if dist < bestDist {
 					bestDist = dist
 					best = c
@@ -429,13 +430,13 @@ func (d *DB) UpsertFaceBatch(ctx context.Context, accountID int64, items []FileF
 
 			var clusterID int64
 			if best != nil {
-				best.mean = blendCentroid(best.mean, best.sampleCount, face.Descriptor)
-				best.exemplars = maybeAppendExemplar(best.exemplars, face.Descriptor)
+				best.mean = normalizeVec(blendCentroid(best.mean, best.sampleCount, normDesc))
+				best.exemplars = maybeAppendExemplar(best.exemplars, normDesc)
 				best.sampleCount++
 				best.dirty = true
 				clusterID = best.id
 			} else {
-				encoded, err := encodeClusterVectors(face.Descriptor, [][]float64{face.Descriptor})
+				encoded, err := encodeClusterVectors(normDesc, [][]float64{normDesc})
 				if err != nil {
 					return 0, err
 				}
@@ -451,7 +452,7 @@ func (d *DB) UpsertFaceBatch(ctx context.Context, accountID int64, items []FileF
 					return 0, err
 				}
 				clusterID = newID
-				cp := append([]float64(nil), face.Descriptor...)
+				cp := append([]float64(nil), normDesc...)
 				clusters = append(clusters, &storedCluster{
 					id:          newID,
 					mean:        cp,
@@ -549,8 +550,9 @@ func (d *DB) MergePersonClusters(ctx context.Context, accountID, sourceID, targe
 		for i := range dstMean {
 			mergedMean[i] = (dstMean[i]*float64(max(1, dstCount)) + srcMean[i]*float64(max(1, srcCount))) / total
 		}
+		mergedMean = normalizeVec(mergedMean)
 	} else if len(mergedMean) == 0 {
-		mergedMean = srcMean
+		mergedMean = normalizeVec(srcMean)
 	}
 	mergedEx := append([][]float64(nil), dstEx...)
 	for _, ex := range srcEx {
@@ -576,6 +578,11 @@ func (d *DB) MergePersonClusters(ctx context.Context, accountID, sourceID, targe
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE file_faces SET cluster_id = ? WHERE account_id = ? AND cluster_id = ?
 	`, targetID, accountID, sourceID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM face_dismissed_pairs WHERE account_id = ? AND (cluster_a = ? OR cluster_b = ?)
+	`, accountID, sourceID, sourceID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `

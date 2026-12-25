@@ -57,12 +57,8 @@ func (p *Provider) FullSync(ctx context.Context, accountID int64) error {
 		return err
 	}
 
-	if err := p.db.ClearAccountFiles(ctx, accountID); err != nil {
-		_ = p.db.SetAccountSyncError(ctx, accountID, err.Error())
-		return err
-	}
-
 	total := 0
+	seenIDs := make(map[string]struct{}, 2048)
 	pageToken := ""
 	for {
 		call := srv.Files.List().
@@ -83,6 +79,7 @@ func (p *Provider) FullSync(ctx context.Context, accountID int64) error {
 
 		batch := make([]model.FileRecord, 0, len(res.Files))
 		for _, df := range res.Files {
+			seenIDs[df.Id] = struct{}{}
 			batch = append(batch, mapDriveFile(accountID, df))
 		}
 		if err := p.db.UpsertFilesBatch(ctx, batch); err != nil {
@@ -99,6 +96,7 @@ func (p *Provider) FullSync(ctx context.Context, accountID int64) error {
 		pageToken = res.NextPageToken
 	}
 
+	_ = p.db.DeleteStaleAccountFiles(ctx, accountID, seenIDs)
 	if prunedCount, err := p.db.PruneNonMyDriveFiles(ctx, accountID, rootFile.Id); err == nil {
 		total = prunedCount
 	}

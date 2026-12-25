@@ -262,6 +262,26 @@ export const api = {
       headers: withAccount(accountId),
       body: JSON.stringify(fileIds && fileIds.length > 0 ? { fileIds } : {}),
     }),
+  getSemanticStatus: (accountId: number) =>
+    request<{
+      configured: boolean;
+      indexing: boolean;
+      totalFiles: number;
+      indexedFiles: number;
+      visualIndexed: number;
+      lastError?: string;
+    }>('/api/semantic/status', { headers: withAccount(accountId) }),
+  startSemanticReindex: (accountId: number, includeVisual: boolean) =>
+    request<{ started: boolean }>('/api/semantic/reindex', {
+      method: 'POST',
+      headers: withAccount(accountId),
+      body: JSON.stringify({ includeVisual }),
+    }),
+  clearSemanticIndex: (accountId: number) =>
+    request<{ ok: boolean }>('/api/semantic/index', {
+      method: 'DELETE',
+      headers: withAccount(accountId),
+    }),
   listPeople: (accountId: number) =>
     request<PeopleSummary>('/api/photos/people', { headers: withAccount(accountId) }),
   upsertFaceBatch: (

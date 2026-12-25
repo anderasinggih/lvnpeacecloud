@@ -104,6 +104,15 @@ export function SettingsPage({
   const [orgApiKey, setOrgApiKey] = useState('');
   const [orgModel, setOrgModel] = useState('');
   const [orgEndpoint, setOrgEndpoint] = useState('');
+  const [semStatus, setSemStatus] = useState<{
+    configured: boolean;
+    indexing: boolean;
+    totalFiles: number;
+    indexedFiles: number;
+    visualIndexed: number;
+    lastError?: string;
+  } | null>(null);
+  const [semVisual, setSemVisual] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmAction, setConfirmAction] = useState<{
     title: string;
@@ -131,13 +140,29 @@ export function SettingsPage({
     setWebdavPassword('');
     if (!activeAccountId) {
       setWebdav(null);
+      setSemStatus(null);
       return;
     }
     api
       .getWebDAV(activeAccountId)
       .then(setWebdav)
       .catch(() => setWebdav(null));
-  }, [activeAccountId]);
+    api
+      .getSemanticStatus(activeAccountId)
+      .then(setSemStatus)
+      .catch(() => setSemStatus(null));
+  }, [activeAccountId, orgConfigured]);
+
+  useEffect(() => {
+    if (!activeAccountId || !semStatus?.indexing) return;
+    const timer = window.setInterval(() => {
+      api
+        .getSemanticStatus(activeAccountId)
+        .then(setSemStatus)
+        .catch(() => {});
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [activeAccountId, semStatus?.indexing]);
 
   async function handleGenerateWebDAV() {
     if (!activeAccountId) return;
@@ -508,6 +533,80 @@ export function SettingsPage({
                 </button>
               </div>
             </form>
+          )}
+
+          {activeAccountId && (
+            <div className="p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[13px] font-medium">Semantic Search</div>
+                  <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
+                    {!orgConfigured
+                      ? 'Optional — searches names, folders, dates, tags, and people by default'
+                      : semStatus?.indexing
+                        ? `Indexing in background (${semStatus.indexedFiles} / ${semStatus.totalFiles})...`
+                        : semStatus && semStatus.indexedFiles > 0
+                          ? `${semStatus.indexedFiles} / ${semStatus.totalFiles} indexed${semStatus.visualIndexed > 0 ? ` · ${semStatus.visualIndexed} photos described` : ''}`
+                          : 'Ready — index your files for natural-language search'}
+                  </div>
+                  {semStatus?.lastError && (
+                    <div className="text-[11px] mt-0.5" style={{ color: 'var(--error)' }}>
+                      {semStatus.lastError}
+                    </div>
+                  )}
+                </div>
+                {orgConfigured && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={busy || Boolean(semStatus?.indexing)}
+                      onClick={async () => {
+                        if (!activeAccountId) return;
+                        try {
+                          await api.startSemanticReindex(activeAccountId, semVisual);
+                          setSemStatus((prev) => (prev ? { ...prev, indexing: true, lastError: '' } : prev));
+                          onToast('Indexing search in background');
+                        } catch (err) {
+                          onToast(err instanceof Error ? err.message : 'Failed to start indexing');
+                        }
+                      }}
+                      style={{ background: 'var(--surface)', color: 'var(--ink)' }}
+                      className="px-3 py-1.5 rounded-lg text-xs font-medium hover:opacity-85 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                    >
+                      {semStatus?.indexing ? 'Indexing...' : semStatus && semStatus.indexedFiles > 0 ? 'Update Index' : 'Index Now'}
+                    </button>
+                    {semStatus && semStatus.indexedFiles > 0 && !semStatus.indexing && (
+                      <button
+                        type="button"
+                        title="Clear search index"
+                        onClick={async () => {
+                          if (!activeAccountId) return;
+                          await api.clearSemanticIndex(activeAccountId);
+                          setSemStatus((prev) => (prev ? { ...prev, indexedFiles: 0, visualIndexed: 0 } : prev));
+                          onToast('Search index cleared');
+                        }}
+                        style={{ color: 'var(--error)' }}
+                        className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-red-500/10 cursor-pointer"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {orgConfigured && (
+                <label className="flex items-center justify-between gap-3 pt-1 text-xs cursor-pointer">
+                  <span style={{ color: 'var(--ink-2)' }}>Include photo descriptions (uses small thumbnails)</span>
+                  <input
+                    type="checkbox"
+                    checked={semVisual}
+                    onChange={(e) => setSemVisual(e.target.checked)}
+                    className="accent-blue-600 w-4 h-4 shrink-0"
+                  />
+                </label>
+              )}
+            </div>
           )}
         </div>
       </div>

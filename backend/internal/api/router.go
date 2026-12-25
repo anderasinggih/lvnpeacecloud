@@ -16,6 +16,7 @@ import (
 	"lvnpeace/backend/internal/organizer"
 	"lvnpeace/backend/internal/preview"
 	"lvnpeace/backend/internal/realtime"
+	"lvnpeace/backend/internal/semantic"
 	"lvnpeace/backend/internal/storage"
 	"lvnpeace/backend/internal/web"
 	"lvnpeace/backend/internal/webdav"
@@ -30,6 +31,7 @@ type Server struct {
 	archive     *archive.Service
 	preview     *preview.Service
 	organizer   *organizer.Service
+	semantic    *semantic.Service
 	webdav      *webdav.Service
 	broker      *realtime.Broker
 	authLimiter *ipRateLimiter
@@ -44,6 +46,7 @@ func NewServer(
 	archiveSvc *archive.Service,
 	previewSvc *preview.Service,
 	organizerSvc *organizer.Service,
+	semanticSvc *semantic.Service,
 	webdavSvc *webdav.Service,
 	broker *realtime.Broker,
 ) *Server {
@@ -56,6 +59,7 @@ func NewServer(
 		archive:     archiveSvc,
 		preview:     previewSvc,
 		organizer:   organizerSvc,
+		semantic:    semanticSvc,
 		webdav:      webdavSvc,
 		broker:      broker,
 		authLimiter: newIPRateLimiter(10, time.Minute),
@@ -99,6 +103,9 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/analytics", s.requireOwner(s.handleAnalytics))
 	mux.HandleFunc("POST /api/analytics/duplicates/trash", s.requireOwner(s.handleTrashDuplicates))
+	mux.HandleFunc("GET /api/semantic/status", s.requireOwner(s.handleSemanticStatus))
+	mux.HandleFunc("POST /api/semantic/reindex", s.requireOwner(s.handleSemanticReindex))
+	mux.HandleFunc("DELETE /api/semantic/index", s.requireOwner(s.handleSemanticClear))
 	mux.HandleFunc("GET /api/photos/people", s.requireOwner(s.handleListPeople))
 	mux.HandleFunc("POST /api/photos/people/batch", s.requireOwner(s.handleUpsertFaceBatch))
 	mux.HandleFunc("PATCH /api/photos/people/{id}", s.requireOwner(s.handleRenamePerson))

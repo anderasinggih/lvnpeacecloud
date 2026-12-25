@@ -994,6 +994,53 @@ func (d *DB) ClearAccountFiles(ctx context.Context, accountID int64) error {
 	return err
 }
 
+func (d *DB) DeleteStaleAccountFiles(ctx context.Context, accountID int64, seenIDs map[string]struct{}) error {
+	rows, err := d.sql.QueryContext(ctx, `SELECT id FROM files WHERE account_id = ?`, accountID)
+	if err != nil {
+		return err
+	}
+	stale := make([]string, 0)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		if _, ok := seenIDs[id]; !ok {
+			stale = append(stale, id)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil || len(stale) == 0 {
+		return err
+	}
+
+	const chunkSize = 500
+	tx, err := d.sql.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	for start := 0; start < len(stale); start += chunkSize {
+		end := start + chunkSize
+		if end > len(stale) {
+			end = len(stale)
+		}
+		chunk := stale[start:end]
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")
+		args := make([]any, 0, len(chunk)+1)
+		args = append(args, accountID)
+		for _, id := range chunk {
+			args = append(args, id)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM files WHERE account_id = ? AND id IN (`+placeholders+`)`, args...); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 func (d *DB) PruneNonMyDriveFiles(ctx context.Context, accountID int64, rootID string) (int, error) {
 	if rootID == "" {
 		var count int

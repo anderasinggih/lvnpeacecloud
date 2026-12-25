@@ -326,14 +326,24 @@ function AuthenticatedApp() {
 
   const accId = activeAccount?.id || 0;
   const trimmedSearch = search.trim();
+  const [debouncedSearch, setDebouncedSearch] = useState(trimmedSearch);
+
+  useEffect(() => {
+    if (!trimmedSearch) {
+      setDebouncedSearch('');
+      return;
+    }
+    const timer = window.setTimeout(() => setDebouncedSearch(trimmedSearch), 240);
+    return () => window.clearTimeout(timer);
+  }, [trimmedSearch]);
 
   const filesQuery = useQuery({
-    queryKey: ['files', accId, section, folderId, activeTagId, fileType, sortBy, sortDir, trimmedSearch, vaultUnlocked],
+    queryKey: ['files', accId, section, folderId, activeTagId, fileType, sortBy, sortDir, debouncedSearch, vaultUnlocked],
     enabled: authenticated && accId > 0 && section !== 'shares' && section !== 'dashboard' && section !== 'transfers',
     retry: (failureCount, err) => !(err instanceof ApiError && err.status === 423) && failureCount < 2,
     queryFn: async () => {
-      if (trimmedSearch) {
-        const res = await api.searchFiles(accId, trimmedSearch, fileType);
+      if (debouncedSearch) {
+        const res = await api.searchFiles(accId, debouncedSearch, fileType);
         return res.files;
       }
       const res = await api.listFiles(accId, {
