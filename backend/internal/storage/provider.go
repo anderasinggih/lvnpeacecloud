@@ -24,11 +24,12 @@ type StreamResponse struct {
 }
 
 type UploadInitRequest struct {
-	Name     string `json:"name"`
-	MimeType string `json:"mimeType"`
-	Size     int64  `json:"size"`
-	ParentID string `json:"parentId"`
-	Origin   string `json:"-"`
+	Name         string `json:"name"`
+	MimeType     string `json:"mimeType"`
+	Size         int64  `json:"size"`
+	ParentID     string `json:"parentId"`
+	ModifiedTime string `json:"modifiedTime,omitempty"`
+	Origin       string `json:"-"`
 }
 
 type ChunkResult struct {

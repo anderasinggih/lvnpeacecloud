@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,7 +27,7 @@ import (
 	"lvnpeace/backend/internal/storage"
 )
 
-const fileFields = "id,name,mimeType,parents,size,starred,trashed,shared,ownedByMe,capabilities(canRename,canMoveItemWithinDrive,canTrash,canDelete),modifiedTime,createdTime,webViewLink,thumbnailLink,md5Checksum"
+const fileFields = "id,name,mimeType,parents,size,starred,trashed,shared,ownedByMe,capabilities(canRename,canMoveItemWithinDrive,canTrash,canDelete),modifiedTime,createdTime,imageMediaMetadata(time),webViewLink,thumbnailLink,md5Checksum"
 
 type Provider struct {
 	cfg           config.Config
@@ -478,6 +479,13 @@ func (p *Provider) InitUpload(ctx context.Context, accountID int64, req storage.
 	if parentID != "" {
 		meta["parents"] = []string{parentID}
 	}
+	if req.ModifiedTime != "" {
+		if ts, err := time.Parse(time.RFC3339, req.ModifiedTime); err == nil {
+			iso := ts.UTC().Format(time.RFC3339)
+			meta["modifiedTime"] = iso
+			meta["createdTime"] = iso
+		}
+	}
 	payload, _ := json.Marshal(meta)
 
 	initURL := "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=" + fileFields
@@ -778,6 +786,60 @@ func (p *Provider) CancelUpload(uploadID string) {
 	_ = p.db.DeleteUploadSession(ctx, uploadID)
 }
 
+var (
+	reFilenameDateTime = regexp.MustCompile(`(?:^|[^0-9])((?:199|20[0-3])[0-9])[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12][0-9]|3[01])(?:[\sT_-]|(?:\s+at\s+))([01][0-9]|2[0-3])[:._-]?([0-5][0-9])[:._-]?([0-5][0-9])(?:[^0-9]|$)`)
+	reFilenameDateOnly = regexp.MustCompile(`(?:^|[^0-9])((?:199|20[0-3])[0-9])[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12][0-9]|3[01])(?:[^0-9]|$)`)
+)
+
+func parseExifTime(raw string) *time.Time {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return nil
+	}
+	layouts := []string{
+		"2006:01:02 15:04:05",
+		"2006-01-02 15:04:05",
+		time.RFC3339,
+		"2006:01:02 15:04:05-07:00",
+		"2006:01:02 15:04:05Z07:00",
+	}
+	for _, layout := range layouts {
+		if t, err := time.Parse(layout, s); err == nil {
+			if t.Year() >= 1990 && t.Before(time.Now().Add(48*time.Hour)) {
+				u := t.UTC()
+				return &u
+			}
+		}
+	}
+	return nil
+}
+
+func parseFilenameTime(name string) *time.Time {
+	nowLimit := time.Now().Add(48 * time.Hour)
+	if m := reFilenameDateTime.FindStringSubmatch(name); len(m) == 7 {
+		yr, _ := strconv.Atoi(m[1])
+		mo, _ := strconv.Atoi(m[2])
+		da, _ := strconv.Atoi(m[3])
+		hr, _ := strconv.Atoi(m[4])
+		mi, _ := strconv.Atoi(m[5])
+		se, _ := strconv.Atoi(m[6])
+		t := time.Date(yr, time.Month(mo), da, hr, mi, se, 0, time.UTC)
+		if t.Year() == yr && int(t.Month()) == mo && t.Day() == da && t.Before(nowLimit) {
+			return &t
+		}
+	}
+	if m := reFilenameDateOnly.FindStringSubmatch(name); len(m) == 4 {
+		yr, _ := strconv.Atoi(m[1])
+		mo, _ := strconv.Atoi(m[2])
+		da, _ := strconv.Atoi(m[3])
+		t := time.Date(yr, time.Month(mo), da, 12, 0, 0, 0, time.UTC)
+		if t.Year() == yr && int(t.Month()) == mo && t.Day() == da && t.Before(nowLimit) {
+			return &t
+		}
+	}
+	return nil
+}
+
 func mapDriveFile(accountID int64, df *drive.File) model.FileRecord {
 	var parentID string
 	if len(df.Parents) > 0 {
@@ -796,6 +858,25 @@ func mapDriveFile(accountID int64, df *drive.File) model.FileRecord {
 			crtPtr = &u
 		}
 	}
+
+	var exifPtr *time.Time
+	if df.ImageMediaMetadata != nil && df.ImageMediaMetadata.Time != "" {
+		exifPtr = parseExifTime(df.ImageMediaMetadata.Time)
+	}
+	if exifPtr != nil {
+		crtPtr = exifPtr
+	} else {
+		if modPtr != nil && (crtPtr == nil || modPtr.Before(*crtPtr)) {
+			u := *modPtr
+			crtPtr = &u
+		}
+		if fnPtr := parseFilenameTime(df.Name); fnPtr != nil {
+			if crtPtr == nil || fnPtr.Before(*crtPtr) {
+				crtPtr = fnPtr
+			}
+		}
+	}
+
 	canRename, canMove, canTrash, canDelete := df.OwnedByMe, df.OwnedByMe, df.OwnedByMe, df.OwnedByMe
 	if df.Capabilities != nil {
 		canRename = df.Capabilities.CanRename

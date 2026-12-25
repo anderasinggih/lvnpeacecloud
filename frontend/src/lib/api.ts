@@ -451,6 +451,10 @@ export const api = {
     if (!uploadId || !uploadUrl) {
       let init: { uploadId: string; uploadUrl: string } | null = null;
       let initErr: unknown = null;
+      const fileModifiedIso =
+        file instanceof File && file.lastModified > 0
+          ? new Date(file.lastModified).toISOString()
+          : undefined;
       for (let attempt = 0; attempt < 4; attempt++) {
         if (signal?.aborted) throw new Error('Upload cancelled');
         try {
@@ -462,6 +466,7 @@ export const api = {
               mimeType: resolvedMime,
               size: total,
               parentId,
+              ...(fileModifiedIso ? { modifiedTime: fileModifiedIso } : {}),
             }),
           });
           initErr = null;
