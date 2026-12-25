@@ -1,6 +1,6 @@
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type ViewMode = 'grid' | 'list';
-export type Section = 'drive' | 'dashboard' | 'transfers' | 'recent' | 'starred' | 'shares' | 'trash';
+export type Section = 'drive' | 'photos' | 'dashboard' | 'transfers' | 'recent' | 'starred' | 'shares' | 'trash';
 export type FileTypeFilter = 'all' | 'image' | 'video' | 'audio' | 'pdf' | 'code' | 'doc' | 'archive';
 
 export interface OwnerProfile {
@@ -86,10 +86,32 @@ export interface Breadcrumb {
 
 export interface FolderCounts {
   all: number;
+  photos: number;
   recent: number;
   starred: number;
   shares: number;
   trash: number;
+}
+
+export interface FaceBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface PersonCluster {
+  id: number;
+  name: string;
+  coverFileId: string;
+  faceBox?: FaceBox | null;
+  photoCount: number;
+  fileIds: string[];
+}
+
+export interface PeopleSummary {
+  people: PersonCluster[];
+  scannedFileIds: string[];
 }
 
 export interface ShareLink {

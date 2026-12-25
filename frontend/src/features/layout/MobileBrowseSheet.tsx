@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import {
   ArrowUpDown,
   ChevronRight,
+  Clock,
   Cloud,
   Link2,
   Lock,
@@ -9,6 +10,7 @@ import {
   Settings,
   Trash2,
 } from 'lucide-react';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { formatBytes } from '../../lib/format';
 import { hapticTap } from '../../lib/haptics';
 import type { Account, FolderCounts, Section, Tag } from '../../lib/types';
@@ -48,6 +50,8 @@ export function MobileBrowseSheet({
   onNewTagClick,
   onOpenSettings,
 }: MobileBrowseSheetProps) {
+  useBodyScrollLock(open);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -72,6 +76,13 @@ export function MobileBrowseSheet({
     accent?: string;
     locked?: boolean;
   }> = [
+    {
+      id: 'recent',
+      label: 'Recent',
+      icon: Clock,
+      count: counts?.recent,
+      accent: 'var(--primary)',
+    },
     {
       id: 'transfers',
       label: 'Transfers',
@@ -105,7 +116,7 @@ export function MobileBrowseSheet({
     >
       <div
         style={{ background: 'var(--bg)' }}
-        className="w-full rounded-t-[26px] b-t px-4 pt-2.5 pb-safe-sheet space-y-4 max-h-[85vh] overflow-y-auto shadow-2xl ios-sheet-up"
+        className="w-full rounded-t-[26px] b-t px-4 pt-2.5 pb-safe-sheet space-y-4 max-h-[85vh] overflow-y-auto overscroll-contain shadow-2xl ios-sheet-up"
       >
         <div className="w-10 h-1 rounded-full mx-auto" style={{ background: 'var(--border)' }} />
 

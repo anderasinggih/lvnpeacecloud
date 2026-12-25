@@ -81,10 +81,32 @@ type Breadcrumb struct {
 
 type FolderCounts struct {
 	All     int `json:"all"`
+	Photos  int `json:"photos"`
 	Recent  int `json:"recent"`
 	Starred int `json:"starred"`
 	Shares  int `json:"shares"`
 	Trash   int `json:"trash"`
+}
+
+type FaceBox struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+	W float64 `json:"w"`
+	H float64 `json:"h"`
+}
+
+type PersonCluster struct {
+	ID          int64    `json:"id"`
+	Name        string   `json:"name"`
+	CoverFileID string   `json:"coverFileId"`
+	FaceBox     *FaceBox `json:"faceBox,omitempty"`
+	PhotoCount  int      `json:"photoCount"`
+	FileIDs     []string `json:"fileIds"`
+}
+
+type PeopleSummary struct {
+	People         []PersonCluster `json:"people"`
+	ScannedFileIDs []string        `json:"scannedFileIds"`
 }
 
 type Tag struct {

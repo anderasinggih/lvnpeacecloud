@@ -8,6 +8,7 @@ import { shareNativeFiles } from './lib/nativeShare';
 import { playDrop, playTrash } from './lib/sounds';
 import { buildRouteUrl, parseRoute, type AppRoute } from './lib/route';
 import type { Breadcrumb, FileRecord, Section, ThemeMode, ViewMode } from './lib/types';
+import { useBodyScrollLock } from './hooks/useBodyScrollLock';
 import { useFinderKeyboard } from './hooks/useFinderKeyboard';
 import { useMobileEdgeSwipe } from './hooks/useMobileEdgeSwipe';
 import { usePullToRefresh } from './hooks/usePullToRefresh';
@@ -36,6 +37,7 @@ import {
   RenameModal,
 } from './features/files/FileModals';
 import { OrganizeModal } from './features/files/OrganizeModal';
+import { PhotosView } from './features/photos/PhotosView';
 import { MediaPreviewModal } from './features/preview/MediaPreviewModal';
 import { PublicSharePage, ShareCreateModal, SharesView } from './features/shares/SharesFeature';
 import { SettingsPage } from './features/settings/SettingsPage';
@@ -993,6 +995,8 @@ function AuthenticatedApp() {
     },
   });
 
+  useBodyScrollLock(mobileSheetOpen || Boolean(previewFile));
+
   const edgeSwipe = useMobileEdgeSwipe({
     enabled: authenticated && !previewFile && !sidebarOpen && !mobileSheetOpen && !selectMode,
     onBack: () => window.history.back(),
@@ -1237,7 +1241,8 @@ function AuthenticatedApp() {
                 Boolean(activeAccount) &&
                 section !== 'dashboard' &&
                 section !== 'transfers' &&
-                section !== 'shares'
+                section !== 'shares' &&
+                section !== 'photos'
               }
               inspectorOpen={inspectorOpen}
               onToggleInspector={() => {
@@ -1418,6 +1423,30 @@ function AuthenticatedApp() {
                       onPreviewFile={(f) => setPreviewFile(f)}
                       onTrashFile={(f) => void handleTrashFile(f)}
                     />
+                  ) : section === 'photos' && !trimmedSearch ? (
+                    <PhotosView
+                      accountId={accId}
+                      files={files}
+                      loading={filesQuery.isLoading}
+                      gridScale={gridScale}
+                      selectMode={selectMode}
+                      selectedIds={selectedIds}
+                      onSelect={handleSelectFile}
+                      onToggleSelect={handleToggleSelect}
+                      onLongPressSelect={handleLongPressSelect}
+                      onBatchSelectChange={setSelectedIds}
+                      onPreview={(f) => setPreviewFile(f)}
+                      onContextMenu={(e, f) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (!selectedIds.has(f.id)) {
+                          setSelectedIds(new Set([f.id]));
+                          setLastSelectedId(f.id);
+                        }
+                        setContextMenu({ x: e.clientX, y: e.clientY, file: f });
+                      }}
+                      onToast={showToast}
+                    />
                   ) : section === 'shares' && !trimmedSearch ? (
                     <SharesView
                       shares={sharesQuery.data?.shares || []}
@@ -1576,7 +1605,7 @@ function AuthenticatedApp() {
         >
           <div
             style={{ background: 'var(--card)' }}
-            className="w-full sm:max-w-md rounded-t-[24px] b-t px-3.5 pt-2 pb-safe-sheet space-y-2 max-h-[90dvh] overflow-y-auto mobile-no-scrollbar ios-sheet-up"
+            className="w-full sm:max-w-md rounded-t-[24px] b-t px-3.5 pt-2 pb-safe-sheet space-y-2 max-h-[90dvh] overflow-y-auto overscroll-contain mobile-no-scrollbar ios-sheet-up"
           >
             <div className="relative flex items-center justify-center py-0.5">
               <div className="w-9 h-1 rounded-full" style={{ background: 'var(--border)' }} />

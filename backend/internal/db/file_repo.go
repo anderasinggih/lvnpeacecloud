@@ -169,6 +169,12 @@ func (d *DB) ListFiles(ctx context.Context, p ListFilesParams) ([]model.FileReco
 	} else {
 		args = append(args, p.AccountID)
 		switch p.Section {
+		case "photos":
+			where = append(where, "f.trashed = 0", "f.is_folder = 0", "f.file_type IN ('image', 'video')")
+			order = "ORDER BY COALESCE(f.created_time, f.modified_time) DESC"
+			if p.Limit < 2000 {
+				p.Limit = 2000
+			}
 		case "recent":
 			where = append(where, "f.trashed = 0", "f.is_folder = 0")
 			order = "ORDER BY f.modified_time DESC"
@@ -683,11 +689,12 @@ func (d *DB) GetFolderCounts(ctx context.Context, accountID int64) (model.Folder
 	err := d.sql.QueryRowContext(ctx, `
 		SELECT
 			COALESCE(SUM(CASE WHEN trashed = 0 THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN trashed = 0 AND is_folder = 0 AND file_type IN ('image', 'video') THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN trashed = 0 AND is_folder = 0 THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN trashed = 0 AND starred = 1 THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN trashed = 1 THEN 1 ELSE 0 END), 0)
 		FROM files WHERE account_id = ? AND owned_by_me = 1
-	`, accountID).Scan(&c.All, &c.Recent, &c.Starred, &c.Trash)
+	`, accountID).Scan(&c.All, &c.Photos, &c.Recent, &c.Starred, &c.Trash)
 	if err != nil {
 		return c, err
 	}

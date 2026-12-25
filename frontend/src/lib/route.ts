@@ -55,6 +55,7 @@ export function parseRoute(pathname: string, searchStr: string): AppRoute {
   }
 
   if (
+    cleanPath === '/photos' ||
     cleanPath === '/dashboard' ||
     cleanPath === '/transfers' ||
     cleanPath === '/recent' ||

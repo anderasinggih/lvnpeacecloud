@@ -6,6 +6,7 @@ import {
   Cloud,
   Folder,
   FolderPlus,
+  Images,
   Link2,
   Lock,
   Plus,
@@ -65,6 +66,7 @@ export function Sidebar({
 
   const navItems: Array<{ id: Section; label: string; icon: typeof Folder; count?: number }> = [
     { id: 'drive', label: 'My Drive', icon: Folder, count: counts?.all },
+    { id: 'photos', label: 'Photos', icon: Images, count: counts?.photos },
     { id: 'dashboard', label: 'Analytics', icon: BarChart3 },
     { id: 'transfers', label: 'Transfers', icon: ArrowUpDown, count: transferCount > 0 ? transferCount : undefined },
     { id: 'recent', label: 'Recent', icon: Clock, count: counts?.recent },

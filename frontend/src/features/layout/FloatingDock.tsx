@@ -1,4 +1,4 @@
-import { BarChart3, Clock, Folder, Plus, Star } from 'lucide-react';
+import { BarChart3, Folder, Images, Plus, Star } from 'lucide-react';
 import { hapticTap } from '../../lib/haptics';
 import type { Section } from '../../lib/types';
 
@@ -38,13 +38,13 @@ export function FloatingDock({ section, activeTagId, onSelectSection, onUploadCl
           type="button"
           onClick={() => {
             hapticTap();
-            onSelectSection('recent');
+            onSelectSection('photos');
           }}
-          style={tabStyle(!activeTagId && section === 'recent')}
+          style={tabStyle(!activeTagId && section === 'photos')}
           className="flex flex-col items-center justify-center gap-1 h-[50px] rounded-full active:scale-95 transition-all cursor-pointer"
         >
-          <Clock size={20} />
-          <span className="text-[11px] leading-none">Recent</span>
+          <Images size={20} />
+          <span className="text-[11px] leading-none">Photos</span>
         </button>
 
         <div className="flex items-center justify-center">

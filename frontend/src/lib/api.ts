@@ -5,12 +5,14 @@ import type {
   AuthStatus,
   Breadcrumb,
   DocumentPreview,
+  FaceBox,
   FileRecord,
   FolderCounts,
   OrganizeApplyResult,
   OrganizePlan,
   OrganizerConfig,
   PasskeyRecord,
+  PeopleSummary,
   PublicShareMeta,
   ShareLink,
   Tag,
@@ -216,6 +218,39 @@ export const api = {
   // Files, Analytics & Search
   analytics: (accountId: number) =>
     request<AnalyticsReport>('/api/analytics', { headers: withAccount(accountId) }),
+  listPeople: (accountId: number) =>
+    request<PeopleSummary>('/api/photos/people', { headers: withAccount(accountId) }),
+  upsertFaceBatch: (
+    accountId: number,
+    items: Array<{ fileId: string; faces: Array<{ box: FaceBox; descriptor: number[] }> }>
+  ) =>
+    request<{ ok: boolean; facesStored: number }>('/api/photos/people/batch', {
+      method: 'POST',
+      headers: withAccount(accountId),
+      body: JSON.stringify({ items }),
+    }),
+  renamePerson: (accountId: number, personId: number, name: string) =>
+    request<{ ok: boolean }>(`/api/photos/people/${personId}`, {
+      method: 'PATCH',
+      headers: withAccount(accountId),
+      body: JSON.stringify({ name }),
+    }),
+  mergePeople: (accountId: number, sourceId: number, targetId: number) =>
+    request<{ ok: boolean }>('/api/photos/people/merge', {
+      method: 'POST',
+      headers: withAccount(accountId),
+      body: JSON.stringify({ sourceId, targetId }),
+    }),
+  deletePerson: (accountId: number, personId: number) =>
+    request<{ ok: boolean }>(`/api/photos/people/${personId}`, {
+      method: 'DELETE',
+      headers: withAccount(accountId),
+    }),
+  resetFaceScan: (accountId: number) =>
+    request<{ ok: boolean }>('/api/photos/people', {
+      method: 'DELETE',
+      headers: withAccount(accountId),
+    }),
   listFiles: (
     accountId: number,
     params: {

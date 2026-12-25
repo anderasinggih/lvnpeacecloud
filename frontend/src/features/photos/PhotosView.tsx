@@ -1,0 +1,985 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Check,
+  ChevronLeft,
+  Merge,
+  Pencil,
+  Play,
+  RotateCcw,
+  ScanFace,
+  Square,
+  Trash2,
+} from 'lucide-react';
+import { api } from '../../lib/api';
+import { scanPhotosForFaces } from '../../lib/faceScanner';
+import { formatBytes } from '../../lib/format';
+import { hapticMedium, hapticTap } from '../../lib/haptics';
+import type { FileRecord, PersonCluster } from '../../lib/types';
+import { MediaThumb } from '../../ui/MediaThumb';
+import { FaceAvatar } from './FaceAvatar';
+import {
+  buildCategoryAlbums,
+  buildFolderAlbums,
+  buildTagAlbums,
+  groupByDay,
+  groupByMonth,
+  groupByYear,
+  type DateGroup,
+  type SmartAlbum,
+} from './photoGrouping';
+
+type PhotoTab = 'years' | 'months' | 'days' | 'albums' | 'people';
+
+interface PhotosViewProps {
+  accountId: number;
+  files: FileRecord[];
+  loading: boolean;
+  gridScale: number;
+  selectMode: boolean;
+  selectedIds: Set<string>;
+  onSelect: (file: FileRecord, e: React.MouseEvent | null, openSheet: boolean) => void;
+  onToggleSelect: (file: FileRecord) => void;
+  onLongPressSelect: (file: FileRecord) => void;
+  onBatchSelectChange: (ids: Set<string>) => void;
+  onPreview: (file: FileRecord) => void;
+  onContextMenu: (e: React.MouseEvent, file: FileRecord) => void;
+  onToast: (msg: string) => void;
+}
+
+const PHOTO_GRID_SCALES: Record<number, { col: number; vw: number }> = {
+  1: { col: 92, vw: 22 },
+  2: { col: 118, vw: 29 },
+  3: { col: 148, vw: 30 },
+  4: { col: 196, vw: 44 },
+  5: { col: 248, vw: 46 },
+};
+
+const TABS: Array<{ id: PhotoTab; label: string }> = [
+  { id: 'years', label: 'Years' },
+  { id: 'months', label: 'Months' },
+  { id: 'days', label: 'Days' },
+  { id: 'albums', label: 'Albums' },
+  { id: 'people', label: 'People' },
+];
+
+export function PhotosView({
+  accountId,
+  files,
+  loading,
+  gridScale,
+  selectMode,
+  selectedIds,
+  onSelect,
+  onToggleSelect,
+  onLongPressSelect,
+  onBatchSelectChange,
+  onPreview,
+  onContextMenu,
+  onToast,
+}: PhotosViewProps) {
+  const qc = useQueryClient();
+  const [tab, setTab] = useState<PhotoTab>('months');
+  const [selectedYear, setSelectedYear] = useState<string | null>(null);
+  const [activeAlbum, setActiveAlbum] = useState<SmartAlbum | null>(null);
+  const [activePersonId, setActivePersonId] = useState<number | null>(null);
+
+  const [scanning, setScanning] = useState(false);
+  const [scanStatus, setScanStatus] = useState('');
+  const [scanProgress, setScanProgress] = useState<{ done: number; total: number } | null>(null);
+  const scanAbortRef = useRef<AbortController | null>(null);
+
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
+  const [merging, setMerging] = useState(false);
+
+  const gridRef = useRef<HTMLDivElement>(null);
+  const longPressTimer = useRef<number | undefined>(undefined);
+  const longPressTriggered = useRef(false);
+  const touchStartPos = useRef<{ x: number; y: number } | null>(null);
+  const dragSelectJustEnded = useRef(false);
+  const selectedIdsRef = useRef(selectedIds);
+  selectedIdsRef.current = selectedIds;
+  const onBatchSelectRef = useRef(onBatchSelectChange);
+  onBatchSelectRef.current = onBatchSelectChange;
+
+  const peopleQuery = useQuery({
+    queryKey: ['people', accountId],
+    queryFn: () => api.listPeople(accountId),
+    enabled: accountId > 0 && tab === 'people',
+    staleTime: 20_000,
+  });
+
+  useEffect(() => {
+    return () => {
+      scanAbortRef.current?.abort();
+    };
+  }, []);
+
+  const fileById = useMemo(() => {
+    const m = new Map<string, FileRecord>();
+    for (const f of files) m.set(f.id, f);
+    return m;
+  }, [files]);
+
+  const yearGroups = useMemo(() => groupByYear(files), [files]);
+  const monthGroups = useMemo(() => groupByMonth(files, selectedYear), [files, selectedYear]);
+  const dayGroups = useMemo(() => groupByDay(files), [files]);
+  const categoryAlbums = useMemo(() => buildCategoryAlbums(files), [files]);
+  const folderAlbums = useMemo(() => buildFolderAlbums(files), [files]);
+  const tagAlbums = useMemo(() => buildTagAlbums(files), [files]);
+
+  const people: PersonCluster[] = peopleQuery.data?.people || [];
+  const scannedSet = useMemo(
+    () => new Set(peopleQuery.data?.scannedFileIds || []),
+    [peopleQuery.data?.scannedFileIds]
+  );
+  const activePerson = useMemo(
+    () => (activePersonId ? people.find((p) => p.id === activePersonId) || null : null),
+    [people, activePersonId]
+  );
+
+  const activePersonPhotos = useMemo(() => {
+    if (!activePerson) return [];
+    return activePerson.fileIds
+      .map((id) => fileById.get(id))
+      .filter((f): f is FileRecord => Boolean(f));
+  }, [activePerson, fileById]);
+
+  const scannablePhotos = useMemo(
+    () => files.filter((f) => f.fileType === 'image'),
+    [files]
+  );
+  const unscannedPhotos = useMemo(
+    () => scannablePhotos.filter((f) => !scannedSet.has(f.id)),
+    [scannablePhotos, scannedSet]
+  );
+
+  const visibleGridIds = useMemo(() => {
+    if (tab === 'months') return monthGroups.flatMap((g) => g.items.map((f) => f.id));
+    if (tab === 'days') return dayGroups.flatMap((g) => g.items.map((f) => f.id));
+    if (tab === 'albums' && activeAlbum) return activeAlbum.items.map((f) => f.id);
+    if (tab === 'people' && activePerson) return activePersonPhotos.map((f) => f.id);
+    return [];
+  }, [tab, monthGroups, dayGroups, activeAlbum, activePerson, activePersonPhotos]);
+
+  const visibleIdsRef = useRef<string[]>(visibleGridIds);
+  visibleIdsRef.current = visibleGridIds;
+
+  useEffect(() => {
+    const container = gridRef.current;
+    if (!selectMode || !container) return;
+
+    let active = false;
+    let axis: 'select' | 'scroll' | null = null;
+    let startX = 0;
+    let startY = 0;
+    let anchorIdx = -1;
+    let lastEndIdx = -1;
+    let targetSelected = true;
+    let baseIds = new Set<string>();
+    let lastClientX = 0;
+    let lastClientY = 0;
+    let scrollRaf = 0;
+
+    const findItemIdxAt = (x: number, y: number): number => {
+      const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-file-id]');
+      const id = el?.dataset.fileId;
+      if (!id) return -1;
+      return visibleIdsRef.current.indexOf(id);
+    };
+
+    const applyRange = (endIdx: number) => {
+      if (anchorIdx < 0 || endIdx < 0 || endIdx === lastEndIdx) return;
+      lastEndIdx = endIdx;
+      const ids = visibleIdsRef.current;
+      const next = new Set(baseIds);
+      const from = Math.min(anchorIdx, endIdx);
+      const to = Math.max(anchorIdx, endIdx);
+      for (let i = from; i <= to; i++) {
+        if (targetSelected) next.add(ids[i]);
+        else next.delete(ids[i]);
+      }
+      onBatchSelectRef.current(next);
+      hapticTap();
+    };
+
+    const stopAutoScroll = () => {
+      if (scrollRaf) {
+        cancelAnimationFrame(scrollRaf);
+        scrollRaf = 0;
+      }
+    };
+
+    const tickAutoScroll = () => {
+      if (axis !== 'select') {
+        scrollRaf = 0;
+        return;
+      }
+      const vh = window.innerHeight;
+      let delta = 0;
+      if (lastClientY < 88) delta = -Math.max(4, Math.round((88 - lastClientY) * 0.24));
+      else if (lastClientY > vh - 120) delta = Math.max(4, Math.round((lastClientY - (vh - 120)) * 0.24));
+      if (delta !== 0) {
+        window.scrollBy(0, delta);
+        const idx = findItemIdxAt(lastClientX, lastClientY);
+        if (idx !== -1) applyRange(idx);
+      }
+      scrollRaf = requestAnimationFrame(tickAutoScroll);
+    };
+
+    const onStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const idx = findItemIdxAt(t.clientX, t.clientY);
+      if (idx === -1) return;
+      active = true;
+      axis = null;
+      startX = t.clientX;
+      startY = t.clientY;
+      lastClientX = t.clientX;
+      lastClientY = t.clientY;
+      anchorIdx = idx;
+      lastEndIdx = -1;
+      baseIds = new Set(selectedIdsRef.current);
+      targetSelected = !baseIds.has(visibleIdsRef.current[idx]);
+    };
+
+    const onMove = (e: TouchEvent) => {
+      if (!active || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      lastClientX = t.clientX;
+      lastClientY = t.clientY;
+      const dx = t.clientX - startX;
+      const dy = t.clientY - startY;
+
+      if (!axis) {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        if (Math.abs(dy) > Math.abs(dx) * 1.15) {
+          axis = 'scroll';
+          active = false;
+          return;
+        }
+        axis = 'select';
+        applyRange(anchorIdx);
+        scrollRaf = requestAnimationFrame(tickAutoScroll);
+      }
+
+      if (axis === 'select') {
+        if (e.cancelable) e.preventDefault();
+        const idx = findItemIdxAt(t.clientX, t.clientY);
+        if (idx !== -1) applyRange(idx);
+      }
+    };
+
+    const onEnd = () => {
+      if (axis === 'select') {
+        dragSelectJustEnded.current = true;
+        window.setTimeout(() => {
+          dragSelectJustEnded.current = false;
+        }, 320);
+      }
+      active = false;
+      axis = null;
+      anchorIdx = -1;
+      lastEndIdx = -1;
+      stopAutoScroll();
+    };
+
+    container.addEventListener('touchstart', onStart, { passive: true });
+    container.addEventListener('touchmove', onMove, { passive: false });
+    container.addEventListener('touchend', onEnd, { passive: true });
+    container.addEventListener('touchcancel', onEnd, { passive: true });
+    return () => {
+      stopAutoScroll();
+      container.removeEventListener('touchstart', onStart);
+      container.removeEventListener('touchmove', onMove);
+      container.removeEventListener('touchend', onEnd);
+      container.removeEventListener('touchcancel', onEnd);
+    };
+  }, [selectMode, tab, activeAlbum, activePersonId]);
+
+  async function handleStartScan() {
+    if (scanning || unscannedPhotos.length === 0) return;
+    const controller = new AbortController();
+    scanAbortRef.current = controller;
+    setScanning(true);
+    setScanProgress({ done: 0, total: unscannedPhotos.length });
+    try {
+      const res = await scanPhotosForFaces({
+        accountId,
+        photos: unscannedPhotos,
+        signal: controller.signal,
+        onStatus: setScanStatus,
+        onProgress: (done, total) => setScanProgress({ done, total }),
+        onBatchSaved: () => {
+          void qc.invalidateQueries({ queryKey: ['people', accountId] });
+        },
+      });
+      void qc.invalidateQueries({ queryKey: ['people', accountId] });
+      if (!controller.signal.aborted) {
+        onToast(`Scanned ${res.scanned} photos · ${res.facesFound} faces grouped`);
+      }
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Face scan failed');
+    } finally {
+      setScanning(false);
+      setScanStatus('');
+      setScanProgress(null);
+      scanAbortRef.current = null;
+    }
+  }
+
+  function handleStopScan() {
+    scanAbortRef.current?.abort();
+    setScanning(false);
+    onToast('Scan paused — progress saved');
+  }
+
+  async function handleRenamePerson(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activePerson) return;
+    try {
+      await api.renamePerson(accountId, activePerson.id, nameDraft.trim());
+      setEditingName(false);
+      void qc.invalidateQueries({ queryKey: ['people', accountId] });
+      onToast('Person renamed');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Rename failed');
+    }
+  }
+
+  async function handleMergeInto(targetId: number) {
+    if (!activePerson || activePerson.id === targetId) return;
+    try {
+      await api.mergePeople(accountId, activePerson.id, targetId);
+      setMerging(false);
+      setActivePersonId(targetId);
+      void qc.invalidateQueries({ queryKey: ['people', accountId] });
+      onToast('Merged people');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Merge failed');
+    }
+  }
+
+  async function handleDeletePerson() {
+    if (!activePerson) return;
+    try {
+      await api.deletePerson(accountId, activePerson.id);
+      setActivePersonId(null);
+      void qc.invalidateQueries({ queryKey: ['people', accountId] });
+      onToast('Removed person');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Remove failed');
+    }
+  }
+
+  async function handleResetScan() {
+    try {
+      await api.resetFaceScan(accountId);
+      setActivePersonId(null);
+      void qc.invalidateQueries({ queryKey: ['people', accountId] });
+      onToast('Face index cleared');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Reset failed');
+    }
+  }
+
+  const touchLongPressProps = (f: FileRecord) => ({
+    onTouchStart: (e: React.TouchEvent) => {
+      if (selectMode || window.innerWidth >= 1024 || e.touches.length !== 1) return;
+      longPressTriggered.current = false;
+      const t = e.touches[0];
+      touchStartPos.current = { x: t.clientX, y: t.clientY };
+      window.clearTimeout(longPressTimer.current);
+      longPressTimer.current = window.setTimeout(() => {
+        longPressTriggered.current = true;
+        hapticMedium();
+        onLongPressSelect(f);
+      }, 400);
+    },
+    onTouchMove: (e: React.TouchEvent) => {
+      if (!touchStartPos.current || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      if (
+        Math.abs(t.clientX - touchStartPos.current.x) > 8 ||
+        Math.abs(t.clientY - touchStartPos.current.y) > 8
+      ) {
+        window.clearTimeout(longPressTimer.current);
+      }
+    },
+    onTouchEnd: () => {
+      window.clearTimeout(longPressTimer.current);
+      touchStartPos.current = null;
+    },
+    onTouchCancel: () => {
+      window.clearTimeout(longPressTimer.current);
+      touchStartPos.current = null;
+    },
+  });
+
+  const handleTileClick = (f: FileRecord, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (longPressTriggered.current || dragSelectJustEnded.current) {
+      longPressTriggered.current = false;
+      return;
+    }
+    if (selectMode) {
+      hapticTap();
+      onToggleSelect(f);
+      return;
+    }
+    if (window.innerWidth < 1024) {
+      hapticTap();
+      onSelect(f, e, true);
+      return;
+    }
+    onSelect(f, e, false);
+  };
+
+  const scale = PHOTO_GRID_SCALES[gridScale] || PHOTO_GRID_SCALES[3];
+
+  const renderTile = (f: FileRecord) => {
+    const selected = selectedIds.has(f.id);
+    return (
+      <div
+        key={f.id}
+        data-file-id={f.id}
+        data-selected={selected}
+        {...touchLongPressProps(f)}
+        onClick={(e) => handleTileClick(f, e)}
+        onDoubleClick={() => onPreview(f)}
+        onContextMenu={(e) => {
+          if (window.innerWidth < 1024) {
+            e.preventDefault();
+            return;
+          }
+          onContextMenu(e, f);
+        }}
+        className="photo-tile group bg-zinc-900"
+      >
+        <MediaThumb accountId={accountId} file={f} className="photo-img" iconSize={28} />
+
+        {f.fileType === 'video' && (
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+            <span className="w-9 h-9 rounded-full bg-black/50 text-white flex items-center justify-center pl-0.5">
+              <Play size={14} fill="currentColor" />
+            </span>
+          </div>
+        )}
+
+        {selectMode && (
+          <div className="absolute top-2 left-2 z-10 pointer-events-none">
+            <span
+              style={
+                selected
+                  ? { background: 'var(--primary)', borderColor: 'var(--primary)', color: '#ffffff' }
+                  : { background: 'rgba(0,0,0,0.35)', borderColor: 'rgba(255,255,255,0.85)' }
+              }
+              className="w-5 h-5 rounded-full border-[1.5px] inline-flex items-center justify-center"
+            >
+              {selected && <Check size={12} strokeWidth={3} />}
+            </span>
+          </div>
+        )}
+
+        {f.starred && (
+          <div className="absolute top-2 right-2 pointer-events-none">
+            <span className="w-5 h-5 rounded-full bg-black/45 text-amber-400 flex items-center justify-center text-[11px]">
+              ★
+            </span>
+          </div>
+        )}
+
+        <div className="photo-scrim absolute inset-x-0 bottom-0 px-2 pt-7 pb-1.5 text-white opacity-0 group-hover:opacity-100 transition-opacity duration-150 pointer-events-none">
+          <div className="text-[11px] font-medium truncate">{f.name}</div>
+          <div className="mono text-[10px] text-white/75">{formatBytes(f.size)}</div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderDateGroups = (groups: DateGroup[]) => (
+    <div ref={gridRef} className="space-y-5 select-none">
+      {groups.map((g) => (
+        <section key={g.key} className="space-y-2">
+          <div className="flex items-baseline justify-between gap-2 px-0.5">
+            <h2 className="text-sm font-semibold tracking-[-0.01em]">{g.label}</h2>
+            <span className="mono text-[11px]" style={{ color: 'var(--ink-3)' }}>
+              {g.items.length}
+            </span>
+          </div>
+          <div
+            className="grid gap-1.5 sm:gap-2"
+            style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.col}px, ${scale.vw}vw), 1fr))` }}
+          >
+            {g.items.map(renderTile)}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+
+  const renderAlbumGrid = (title: string, albums: SmartAlbum[]) => {
+    if (albums.length === 0) return null;
+    return (
+      <section className="space-y-2.5">
+        <div className="px-0.5 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+          {title}
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+          {albums.map((alb) => (
+            <button
+              key={alb.id}
+              type="button"
+              onClick={() => {
+                hapticTap();
+                setActiveAlbum(alb);
+              }}
+              className="text-left group space-y-1.5 cursor-pointer active:scale-[0.98] transition-transform"
+            >
+              <div className="relative aspect-square rounded-2xl overflow-hidden bg-zinc-900 b-all">
+                <MediaThumb
+                  accountId={accountId}
+                  file={alb.cover}
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  iconSize={28}
+                />
+                {alb.color && (
+                  <span
+                    className="absolute top-2.5 left-2.5 w-3 h-3 rounded-full ring-2 ring-white/80"
+                    style={{ background: alb.color }}
+                  />
+                )}
+              </div>
+              <div className="px-0.5 min-w-0">
+                <div className="text-[13px] font-medium truncate">{alb.title}</div>
+                <div className="mono text-[11px]" style={{ color: 'var(--ink-3)' }}>
+                  {alb.items.length} {alb.items.length === 1 ? 'item' : 'items'}
+                </div>
+              </div>
+            </button>
+          ))}
+        </div>
+      </section>
+    );
+  };
+
+  if (loading && files.length === 0) {
+    return (
+      <div className="space-y-4">
+        <div className="h-9 w-72 max-w-full rounded-full skeleton-shimmer" />
+        <div
+          className="grid gap-1.5 sm:gap-2"
+          style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.col}px, ${scale.vw}vw), 1fr))` }}
+        >
+          {Array.from({ length: 12 }).map((_, i) => (
+            <div key={i} className="aspect-square rounded-xl skeleton-shimmer" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (files.length === 0) {
+    return (
+      <div style={{ color: 'var(--ink-3)' }} className="py-28 px-6 text-center space-y-1.5">
+        <div className="text-[15px] font-semibold tracking-[-0.01em]" style={{ color: 'var(--ink-2)' }}>
+          No Photos
+        </div>
+        <div className="text-xs max-w-[260px] mx-auto leading-relaxed">
+          Upload photos or videos to see them organized by year, month, albums, and people.
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4 pb-4">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div
+          style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+          className="inline-flex items-center p-1 rounded-full border max-w-full overflow-x-auto no-scrollbar"
+        >
+          {TABS.map((t) => {
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  setTab(t.id);
+                  if (t.id !== 'months') setSelectedYear(null);
+                  setActiveAlbum(null);
+                  setActivePersonId(null);
+                  setEditingName(false);
+                  setMerging(false);
+                }}
+                style={
+                  active
+                    ? { background: 'var(--primary)', color: 'var(--primary-ink)' }
+                    : { color: 'var(--ink-2)' }
+                }
+                className="px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <span className="mono text-[11px] px-1 hidden sm:inline" style={{ color: 'var(--ink-3)' }}>
+          {files.length.toLocaleString()} items
+        </span>
+      </div>
+
+      {tab === 'years' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          {yearGroups.map((yg) => (
+            <button
+              key={yg.year}
+              type="button"
+              onClick={() => {
+                hapticTap();
+                setSelectedYear(yg.year);
+                setTab('months');
+              }}
+              className="relative h-48 sm:h-56 rounded-2xl overflow-hidden b-all text-left group cursor-pointer active:scale-[0.98] transition-transform bg-zinc-900"
+            >
+              <MediaThumb
+                accountId={accountId}
+                file={yg.covers[0]}
+                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                iconSize={36}
+              />
+              <div className="photo-scrim absolute inset-0" />
+              <div className="absolute inset-x-4 bottom-3.5 flex items-end justify-between text-white">
+                <div>
+                  <div className="text-2xl font-bold tracking-tight leading-none">{yg.year}</div>
+                  <div className="text-xs text-white/80 mono mt-1">
+                    {yg.count.toLocaleString()} {yg.count === 1 ? 'item' : 'items'}
+                  </div>
+                </div>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {tab === 'months' && (
+        <div className="space-y-3">
+          {selectedYear && (
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                setSelectedYear(null);
+                setTab('years');
+              }}
+              style={{ color: 'var(--primary)' }}
+              className="inline-flex items-center gap-1 text-xs font-medium cursor-pointer"
+            >
+              <ChevronLeft size={14} />
+              <span>All Years · {selectedYear}</span>
+            </button>
+          )}
+          {renderDateGroups(monthGroups)}
+        </div>
+      )}
+
+      {tab === 'days' && renderDateGroups(dayGroups)}
+
+      {tab === 'albums' &&
+        (activeAlbum ? (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  setActiveAlbum(null);
+                }}
+                style={{ color: 'var(--primary)' }}
+                className="inline-flex items-center gap-1 text-xs font-medium cursor-pointer"
+              >
+                <ChevronLeft size={14} />
+                <span>Albums</span>
+              </button>
+              <span className="text-xs font-semibold truncate">{activeAlbum.title}</span>
+              <span className="mono text-[11px]" style={{ color: 'var(--ink-3)' }}>
+                {activeAlbum.items.length}
+              </span>
+            </div>
+            <div
+              ref={gridRef}
+              className="grid gap-1.5 sm:gap-2 select-none"
+              style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.col}px, ${scale.vw}vw), 1fr))` }}
+            >
+              {activeAlbum.items.map(renderTile)}
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {renderAlbumGrid('Categories', categoryAlbums)}
+            {renderAlbumGrid('Folders', folderAlbums)}
+            {renderAlbumGrid('Tags', tagAlbums)}
+          </div>
+        ))}
+
+      {tab === 'people' && (
+        <div className="space-y-4">
+          {!activePerson && (
+            <div
+              style={{ background: 'var(--card)' }}
+              className="rounded-2xl b-all px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="min-w-0 space-y-0.5">
+                <div className="text-[13px] font-semibold">People &amp; Faces</div>
+                <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
+                  {scanning && scanProgress
+                    ? `${scanStatus} (${scanProgress.done} / ${scanProgress.total})`
+                    : `${scannedSet.size.toLocaleString()} of ${scannablePhotos.length.toLocaleString()} photos scanned on device`}
+                </div>
+                {scanning && scanProgress && scanProgress.total > 0 && (
+                  <div className="w-full max-w-xs h-1 rounded-full overflow-hidden mt-1.5" style={{ background: 'var(--surface)' }}>
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{
+                        width: `${Math.max(4, Math.round((scanProgress.done / scanProgress.total) * 100))}%`,
+                        background: 'var(--primary)',
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {scanning ? (
+                  <button
+                    type="button"
+                    onClick={handleStopScan}
+                    style={{ background: 'var(--surface)', color: 'var(--error)' }}
+                    className="h-8.5 px-3.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Square size={11} fill="currentColor" />
+                    <span>Stop</span>
+                  </button>
+                ) : (
+                  <>
+                    {unscannedPhotos.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => void handleStartScan()}
+                        style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+                        className="h-8.5 px-3.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 hover:brightness-95 cursor-pointer"
+                      >
+                        <ScanFace size={14} />
+                        <span>{scannedSet.size > 0 ? `Scan ${unscannedPhotos.length} New` : 'Scan Faces'}</span>
+                      </button>
+                    )}
+                    {scannedSet.size > 0 && (
+                      <button
+                        type="button"
+                        title="Clear & rescan all faces"
+                        onClick={() => void handleResetScan()}
+                        style={{ background: 'var(--surface)', color: 'var(--ink-2)' }}
+                        className="h-8.5 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <RotateCcw size={12} />
+                        <span>Reset</span>
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          {activePerson ? (
+            <div className="space-y-3.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap();
+                    setActivePersonId(null);
+                    setEditingName(false);
+                    setMerging(false);
+                  }}
+                  style={{ color: 'var(--primary)' }}
+                  className="inline-flex items-center gap-1 text-xs font-medium cursor-pointer"
+                >
+                  <ChevronLeft size={14} />
+                  <span>People</span>
+                </button>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNameDraft(activePerson.name);
+                      setEditingName((v) => !v);
+                      setMerging(false);
+                    }}
+                    style={{ background: 'var(--card)', color: 'var(--ink)' }}
+                    className="h-8 px-3 rounded-full b-all text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Pencil size={12} />
+                    <span>Rename</span>
+                  </button>
+                  {people.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMerging((v) => !v);
+                        setEditingName(false);
+                      }}
+                      style={{ background: 'var(--card)', color: 'var(--ink)' }}
+                      className="h-8 px-3 rounded-full b-all text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Merge size={12} />
+                      <span>Merge</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleDeletePerson()}
+                    style={{ background: 'var(--card)', color: 'var(--error)' }}
+                    className="h-8 px-2.5 rounded-full b-all text-xs font-medium inline-flex items-center cursor-pointer"
+                    title="Remove person"
+                  >
+                    <Trash2 size={12.5} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3.5 px-0.5">
+                <FaceAvatar
+                  accountId={accountId}
+                  fileId={activePerson.coverFileId}
+                  faceBox={activePerson.faceBox}
+                  size={60}
+                />
+                <div className="min-w-0">
+                  <div className="text-base font-semibold truncate">
+                    {activePerson.name || 'Unnamed Person'}
+                  </div>
+                  <div className="mono text-xs" style={{ color: 'var(--ink-3)' }}>
+                    {activePersonPhotos.length} {activePersonPhotos.length === 1 ? 'photo' : 'photos'}
+                  </div>
+                </div>
+              </div>
+
+              {editingName && (
+                <form onSubmit={handleRenamePerson} className="flex items-center gap-2 max-w-sm">
+                  <input
+                    type="text"
+                    autoFocus
+                    value={nameDraft}
+                    onChange={(e) => setNameDraft(e.target.value)}
+                    placeholder="Enter name..."
+                    style={{ background: 'var(--card)', color: 'var(--ink)' }}
+                    className="flex-1 h-9 px-3 rounded-xl b-all text-xs focus:outline-none focus:border-[var(--primary)]"
+                  />
+                  <button
+                    type="submit"
+                    style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+                    className="h-9 px-3.5 rounded-xl text-xs font-medium cursor-pointer"
+                  >
+                    Save
+                  </button>
+                </form>
+              )}
+
+              {merging && (
+                <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all p-3 space-y-2">
+                  <div className="text-xs font-medium" style={{ color: 'var(--ink-2)' }}>
+                    Merge into another person:
+                  </div>
+                  <div className="flex items-center gap-3 overflow-x-auto no-scrollbar py-1">
+                    {people
+                      .filter((p) => p.id !== activePerson.id)
+                      .map((other) => (
+                        <button
+                          key={other.id}
+                          type="button"
+                          onClick={() => void handleMergeInto(other.id)}
+                          className="flex flex-col items-center gap-1 shrink-0 cursor-pointer"
+                        >
+                          <FaceAvatar
+                            accountId={accountId}
+                            fileId={other.coverFileId}
+                            faceBox={other.faceBox}
+                            size={48}
+                          />
+                          <span className="text-[11px] max-w-[64px] truncate">
+                            {other.name || 'Unnamed'}
+                          </span>
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              )}
+
+              <div
+                ref={gridRef}
+                className="grid gap-1.5 sm:gap-2 select-none"
+                style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.col}px, ${scale.vw}vw), 1fr))` }}
+              >
+                {activePersonPhotos.map(renderTile)}
+              </div>
+            </div>
+          ) : peopleQuery.isLoading ? (
+            <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-6 gap-4">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="flex flex-col items-center gap-2">
+                  <div className="w-20 h-20 rounded-full skeleton-shimmer" />
+                  <div className="h-3 w-14 rounded skeleton-shimmer" />
+                </div>
+              ))}
+            </div>
+          ) : people.length === 0 ? (
+            <div style={{ color: 'var(--ink-3)' }} className="py-16 px-6 text-center space-y-1.5">
+              <div className="text-sm font-semibold" style={{ color: 'var(--ink-2)' }}>
+                No People Grouped Yet
+              </div>
+              <div className="text-xs max-w-[280px] mx-auto leading-relaxed">
+                Tap Scan Faces to detect and group faces privately on your device.
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-6 gap-x-3 gap-y-5 pt-1">
+              {people.map((person) => (
+                <button
+                  key={person.id}
+                  type="button"
+                  onClick={() => {
+                    hapticTap();
+                    setActivePersonId(person.id);
+                  }}
+                  className="flex flex-col items-center gap-1.5 text-center cursor-pointer active:scale-95 transition-transform"
+                >
+                  <FaceAvatar
+                    accountId={accountId}
+                    fileId={person.coverFileId}
+                    faceBox={person.faceBox}
+                    size={84}
+                  />
+                  <div className="min-w-0 max-w-full px-1">
+                    <div className="text-xs font-medium truncate">
+                      {person.name || 'Add Name'}
+                    </div>
+                    <div className="mono text-[10.5px]" style={{ color: 'var(--ink-3)' }}>
+                      {person.photoCount}
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

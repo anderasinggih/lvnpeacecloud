@@ -1,0 +1,182 @@
+import type { FileRecord } from '../../lib/types';
+
+export interface YearGroup {
+  year: string;
+  count: number;
+  covers: FileRecord[];
+  items: FileRecord[];
+}
+
+export interface DateGroup {
+  key: string;
+  label: string;
+  items: FileRecord[];
+}
+
+export interface SmartAlbum {
+  id: string;
+  title: string;
+  subtitle?: string;
+  color?: string;
+  cover: FileRecord;
+  items: FileRecord[];
+}
+
+function photoDate(f: FileRecord): Date | null {
+  const iso = f.createdTime || f.modifiedTime;
+  if (!iso) return null;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+export function sortPhotosChrono(files: FileRecord[]): FileRecord[] {
+  return [...files].sort((a, b) => {
+    const ta = photoDate(a)?.getTime() || 0;
+    const tb = photoDate(b)?.getTime() || 0;
+    return tb - ta;
+  });
+}
+
+export function groupByYear(files: FileRecord[]): YearGroup[] {
+  const sorted = sortPhotosChrono(files);
+  const map = new Map<string, FileRecord[]>();
+  for (const f of sorted) {
+    const d = photoDate(f);
+    const yr = d ? String(d.getFullYear()) : 'Undated';
+    const arr = map.get(yr);
+    if (arr) arr.push(f);
+    else map.set(yr, [f]);
+  }
+  return Array.from(map.entries()).map(([year, items]) => ({
+    year,
+    count: items.length,
+    covers: items.slice(0, 4),
+    items,
+  }));
+}
+
+export function groupByMonth(files: FileRecord[], yearFilter?: string | null): DateGroup[] {
+  const sorted = sortPhotosChrono(files);
+  const map = new Map<string, { label: string; items: FileRecord[] }>();
+  for (const f of sorted) {
+    const d = photoDate(f);
+    const yr = d ? String(d.getFullYear()) : 'Undated';
+    if (yearFilter && yr !== yearFilter) continue;
+    const key = d
+      ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+      : '0000-00';
+    const label = d
+      ? d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+      : 'Undated';
+    const bucket = map.get(key);
+    if (bucket) bucket.items.push(f);
+    else map.set(key, { label, items: [f] });
+  }
+  return Array.from(map.entries()).map(([key, v]) => ({ key, ...v }));
+}
+
+export function groupByDay(files: FileRecord[]): DateGroup[] {
+  const sorted = sortPhotosChrono(files);
+  const now = new Date();
+  const todayKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
+  const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const yestKey = `${yest.getFullYear()}-${yest.getMonth()}-${yest.getDate()}`;
+
+  const map = new Map<string, { label: string; items: FileRecord[] }>();
+  for (const f of sorted) {
+    const d = photoDate(f);
+    const key = d
+      ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      : '0000-00-00';
+    let label = 'Undated';
+    if (d) {
+      const cmp = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+      if (cmp === todayKey) label = 'Today';
+      else if (cmp === yestKey) label = 'Yesterday';
+      else {
+        label = d.toLocaleDateString('en-US', {
+          weekday: 'short',
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        });
+      }
+    }
+    const bucket = map.get(key);
+    if (bucket) bucket.items.push(f);
+    else map.set(key, { label, items: [f] });
+  }
+  return Array.from(map.entries()).map(([key, v]) => ({ key, ...v }));
+}
+
+const SCREENSHOT_RE = /(screenshot|screen.?shot|screen.?rec|tangkap|ss_|^img_\d+\.png$)/i;
+const SOCIAL_RE = /(wa\d{4}|whatsapp|telegram|ig_|fb_img|snapchat|line_)/i;
+const CAMERA_RE = /^(img_|dsc|pxl_|mvimg|vid_|dcim|dji_|gopr)/i;
+
+export function buildCategoryAlbums(files: FileRecord[]): SmartAlbum[] {
+  const sorted = sortPhotosChrono(files);
+  const videos = sorted.filter((f) => f.fileType === 'video');
+  const screenshots = sorted.filter((f) => SCREENSHOT_RE.test(f.name));
+  const favorites = sorted.filter((f) => f.starred);
+  const social = sorted.filter((f) => SOCIAL_RE.test(f.name));
+  const camera = sorted.filter((f) => !SCREENSHOT_RE.test(f.name) && !SOCIAL_RE.test(f.name) && CAMERA_RE.test(f.name));
+
+  const defs: Array<{ id: string; title: string; items: FileRecord[] }> = [
+    { id: 'cat-favorites', title: 'Favorites', items: favorites },
+    { id: 'cat-videos', title: 'Videos', items: videos },
+    { id: 'cat-screenshots', title: 'Screenshots', items: screenshots },
+    { id: 'cat-camera', title: 'Camera', items: camera },
+    { id: 'cat-social', title: 'WhatsApp & Social', items: social },
+  ];
+
+  return defs
+    .filter((d) => d.items.length > 0)
+    .map((d) => ({
+      id: d.id,
+      title: d.title,
+      cover: d.items[0],
+      items: d.items,
+    }));
+}
+
+export function buildFolderAlbums(files: FileRecord[]): SmartAlbum[] {
+  const sorted = sortPhotosChrono(files);
+  const map = new Map<string, { name: string; items: FileRecord[] }>();
+  for (const f of sorted) {
+    const key = f.parentId || 'root';
+    const name = f.parentName || 'My Drive';
+    const bucket = map.get(key);
+    if (bucket) bucket.items.push(f);
+    else map.set(key, { name, items: [f] });
+  }
+  return Array.from(map.entries())
+    .sort((a, b) => b[1].items.length - a[1].items.length)
+    .map(([key, v]) => ({
+      id: `fld-${key}`,
+      title: v.name,
+      cover: v.items[0],
+      items: v.items,
+    }));
+}
+
+export function buildTagAlbums(files: FileRecord[]): SmartAlbum[] {
+  const sorted = sortPhotosChrono(files);
+  const map = new Map<number, { name: string; color: string; items: FileRecord[] }>();
+  for (const f of sorted) {
+    if (!f.tags?.length) continue;
+    for (const t of f.tags) {
+      const bucket = map.get(t.id);
+      if (bucket) bucket.items.push(f);
+      else map.set(t.id, { name: t.name, color: t.color, items: [f] });
+    }
+  }
+  return Array.from(map.entries())
+    .sort((a, b) => b[1].items.length - a[1].items.length)
+    .map(([id, v]) => ({
+      id: `tag-${id}`,
+      title: v.name,
+      color: v.color,
+      cover: v.items[0],
+      items: v.items,
+    }));
+}

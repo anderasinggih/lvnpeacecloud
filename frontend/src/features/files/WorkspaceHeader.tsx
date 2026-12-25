@@ -62,7 +62,7 @@ export function WorkspaceHeader({
   onOpenOrganize,
 }: WorkspaceHeaderProps) {
   const isBrowserSection = section !== 'dashboard' && section !== 'shares' && section !== 'transfers';
-  const showMobileBreadcrumb = isBrowserSection && finderPathItems.length > 1;
+  const showMobileBreadcrumb = isBrowserSection && section !== 'photos' && finderPathItems.length > 1;
   const currentFolderName = crumbs[crumbs.length - 1]?.name || 'My Drive';
 
   return (
@@ -112,7 +112,9 @@ export function WorkspaceHeader({
                   ? 'Storage Analytics'
                   : section === 'transfers'
                     ? 'Transfers'
-                    : section}
+                    : section === 'photos'
+                      ? 'Photos'
+                      : section}
             </span>
           ) : (
             <span className="truncate">{currentFolderName}</span>
@@ -134,7 +136,7 @@ export function WorkspaceHeader({
                 Select
               </button>
             )}
-            {view === 'grid' && (
+            {(view === 'grid' || section === 'photos') && (
               <div
                 style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
                 className="md:hidden rounded-full h-8 px-1 border inline-flex items-center gap-0.5"
@@ -197,7 +199,7 @@ export function WorkspaceHeader({
         </button>
       )}
 
-      {isBrowserSection && section !== 'trash' && (
+      {isBrowserSection && section !== 'trash' && section !== 'photos' && (
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 -mx-2.5 px-2.5 sm:mx-0 sm:px-0">
           {TYPE_CHIPS.map(([key, label]) => {
             const active = fileType === key;

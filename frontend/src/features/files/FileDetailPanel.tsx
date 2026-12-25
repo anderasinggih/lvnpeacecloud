@@ -338,13 +338,13 @@ export function FileDetailContent({
               <MediaThumb
                 accountId={accountId}
                 file={file}
-                className={`block w-auto h-auto max-w-full ${isSheet ? 'max-h-36' : 'max-h-60'} object-contain`}
-                iconSize={34}
+                className={`block w-auto h-auto max-w-full ${isSheet ? 'max-h-56' : 'max-h-64'} object-contain`}
+                iconSize={36}
               />
               {file.fileType === 'video' && (
                 <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                  <span className="w-9 h-9 rounded-full bg-black/55 text-white flex items-center justify-center pl-0.5 backdrop-blur-xs">
-                    <Play size={15} fill="currentColor" />
+                  <span className="w-10 h-10 rounded-full bg-black/55 text-white flex items-center justify-center pl-0.5 backdrop-blur-xs">
+                    <Play size={16} fill="currentColor" />
                   </span>
                 </div>
               )}
@@ -532,18 +532,47 @@ export function FileDetailContent({
               </>
             )}
 
-            {secondaryRows.length > 0 && (
-              <div style={{ background: groupBg }} className={groupClass}>
-                {secondaryRows.map((row, idx) => (
-                  <ActionRow
-                    key={row.key}
-                    icon={row.icon}
-                    label={row.label}
-                    sheet={isSheet}
-                    divider={idx < secondaryRows.length - 1}
-                    onClick={row.onClick}
-                  />
-                ))}
+            {(secondaryRows.length > 0 || file.canTrash) && (
+              <div
+                style={{ background: groupBg }}
+                className={`${groupClass} grid divide-x divide-[var(--border)]`}
+              >
+                <div
+                  className="grid divide-x divide-[var(--border)]"
+                  style={{
+                    gridTemplateColumns: `repeat(${secondaryRows.length + (file.canTrash ? 1 : 0)}, minmax(0, 1fr))`,
+                  }}
+                >
+                  {secondaryRows.map((row) => (
+                    <button
+                      key={row.key}
+                      type="button"
+                      onClick={() => {
+                        hapticTap();
+                        row.onClick();
+                      }}
+                      style={{ color: 'var(--ink)' }}
+                      className="h-9 px-2 text-[11.5px] font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[var(--hover)] active:opacity-75 whitespace-nowrap cursor-pointer"
+                    >
+                      <span style={{ color: 'var(--ink-2)' }}>{row.icon}</span>
+                      <span className="truncate">{row.key === 'move' ? 'Move' : row.label}</span>
+                    </button>
+                  ))}
+                  {file.canTrash && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticTap();
+                        onTrash(file);
+                      }}
+                      style={{ color: 'var(--error)' }}
+                      className="h-9 px-2 text-[11.5px] font-medium inline-flex items-center justify-center gap-1.5 hover:bg-red-500/10 active:opacity-75 whitespace-nowrap cursor-pointer"
+                    >
+                      <Trash2 size={rowIconSz} />
+                      <span>Trash</span>
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -604,7 +633,7 @@ export function FileDetailContent({
         </div>
       </div>
 
-      {file.trashed ? (
+      {file.trashed && (
         <div className="space-y-2">
           {file.canTrash && (
             <button
@@ -632,18 +661,6 @@ export function FileDetailContent({
             </div>
           )}
         </div>
-      ) : (
-        file.canTrash && (
-          <div style={{ background: groupBg }} className={groupClass}>
-            <ActionRow
-              icon={<Trash2 size={rowIconSz} />}
-              label="Move to Trash"
-              danger
-              sheet={isSheet}
-              onClick={() => onTrash(file)}
-            />
-          </div>
-        )
       )}
     </div>
   );

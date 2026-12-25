@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { useEffect } from 'react';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
 interface ModalProps {
   open: boolean;
@@ -9,6 +10,8 @@ interface ModalProps {
 }
 
 export function Modal({ open, onClose, children, maxWidth = 'sm:max-w-md' }: ModalProps) {
+  useBodyScrollLock(open);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -29,7 +32,7 @@ export function Modal({ open, onClose, children, maxWidth = 'sm:max-w-md' }: Mod
     >
       <div
         style={{ background: 'var(--card)' }}
-        className={`w-full ${maxWidth} rounded-t-[24px] sm:rounded-2xl b-all shadow-xl overflow-hidden max-h-[85dvh] overflow-y-auto max-sm:pb-[env(safe-area-inset-bottom,0px)] ios-sheet-up sm:animate-none`}
+        className={`w-full ${maxWidth} rounded-t-[24px] sm:rounded-2xl b-all shadow-xl overflow-hidden max-h-[85dvh] overflow-y-auto overscroll-contain max-sm:pb-[env(safe-area-inset-bottom,0px)] ios-sheet-up sm:animate-none`}
       >
         {children}
       </div>

@@ -93,7 +93,7 @@ func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleFolderCounts(w http.ResponseWriter, r *http.Request) {
 	accountID, err := s.resolveAccountID(r)
 	if err != nil || accountID == 0 {
-		writeJSON(w, http.StatusOK, map[string]int{"all": 0, "recent": 0, "starred": 0, "shares": 0, "trash": 0})
+		writeJSON(w, http.StatusOK, map[string]int{"all": 0, "photos": 0, "recent": 0, "starred": 0, "shares": 0, "trash": 0})
 		return
 	}
 	counts, err := s.db.GetFolderCounts(r.Context(), accountID)

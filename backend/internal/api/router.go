@@ -93,6 +93,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/accounts/{id}", s.requireAuth(s.handleDeleteAccount))
 
 	mux.HandleFunc("GET /api/analytics", s.requireAuth(s.handleAnalytics))
+	mux.HandleFunc("GET /api/photos/people", s.requireAuth(s.handleListPeople))
+	mux.HandleFunc("POST /api/photos/people/batch", s.requireAuth(s.handleUpsertFaceBatch))
+	mux.HandleFunc("PATCH /api/photos/people/{id}", s.requireAuth(s.handleRenamePerson))
+	mux.HandleFunc("POST /api/photos/people/merge", s.requireAuth(s.handleMergePeople))
+	mux.HandleFunc("DELETE /api/photos/people/{id}", s.requireAuth(s.handleDeletePerson))
+	mux.HandleFunc("DELETE /api/photos/people", s.requireAuth(s.handleResetFaceScan))
 	mux.HandleFunc("GET /api/files", s.requireAuth(s.handleListFiles))
 	mux.HandleFunc("GET /api/files/counts", s.requireAuth(s.handleFolderCounts))
 	mux.HandleFunc("GET /api/files/folders", s.requireAuth(s.handleListFolders))
