@@ -321,15 +321,15 @@ html.dark .ios-dock-orb {
   .pt-safe-lightbox  { padding-top: calc(env(safe-area-inset-top, 0px) + 0.875rem); }
   .pb-safe           { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); }
   .pb-safe-sheet     { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 20px); }
-  .ios-floating-bottom { bottom: max(6px, calc(env(safe-area-inset-bottom, 0px) - 22px)); }
+  .ios-floating-bottom { bottom: max(12px, calc(env(safe-area-inset-bottom, 0px) - 16px)); }
   .toast-top-offset  { top: calc(env(safe-area-inset-top, 0px) + 70px); }
   .canvas-scroll-pad { padding-top: calc(env(safe-area-inset-top, 0px) + 76px); }
 }
 
 @media (max-width: 767px) {
   html            { font-size: 17.6px; }
-  .pb-safe-dock   { padding-bottom: calc(max(6px, calc(env(safe-area-inset-bottom, 0px) - 22px)) + 84px); }
-  .ios-above-dock { bottom: calc(max(6px, calc(env(safe-area-inset-bottom, 0px) - 22px)) + 76px); }
+  .pb-safe-dock   { padding-bottom: calc(max(12px, calc(env(safe-area-inset-bottom, 0px) - 16px)) + 84px); }
+  .ios-above-dock { bottom: calc(max(12px, calc(env(safe-area-inset-bottom, 0px) - 16px)) + 76px); }
 }
 
 .finder-slider {
