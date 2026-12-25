@@ -1,5 +1,5 @@
 import { LiquiGlass } from '@liqui-design/glass';
-import { Archive, ClipboardPaste, Copy, FolderInput, Info, RotateCcw, Share, Star, Tag as TagIcon, Trash2, X } from 'lucide-react';
+import { Archive, ClipboardPaste, Copy, FolderInput, Info, Pencil, RotateCcw, Share, Star, Tag as TagIcon, Trash2, X } from 'lucide-react';
 import type { ClipboardBuffer } from '../../lib/clipboard';
 import { hapticTap } from '../../lib/haptics';
 import type { FileRecord, Section } from '../../lib/types';
@@ -21,6 +21,7 @@ interface MobileBulkBarProps {
   onCopySelected: (targets: FileRecord[]) => void;
   onCompressSelected: (targets: FileRecord[]) => void;
   onMoveSelected: (targets: FileRecord[]) => void;
+  onBatchRenameSelected?: (targets: FileRecord[]) => void;
   onTagSelected?: (targets: FileRecord[]) => void;
   onTrashSelected: (targets: FileRecord[]) => void;
   onInspectSingle?: (file: FileRecord) => void;
@@ -44,6 +45,7 @@ export function MobileBulkBar({
   onCopySelected,
   onCompressSelected,
   onMoveSelected,
+  onBatchRenameSelected,
   onTagSelected,
   onTrashSelected,
   onInspectSingle,
@@ -118,6 +120,22 @@ export function MobileBulkBar({
             <div className="flex items-center gap-1 overflow-x-auto no-scrollbar whitespace-nowrap min-w-0 flex-1 pr-1">
               {section === 'trash' ? (
                 <>
+                  {selectedFiles.length > 1 &&
+                    onBatchRenameSelected &&
+                    selectedFiles.filter((f) => f.canRename).length > 1 && (
+                      <button
+                        type="button"
+                        disabled={bulkBusy}
+                        onClick={() => {
+                          hapticTap();
+                          onBatchRenameSelected(selectedFiles.filter((f) => f.canRename));
+                        }}
+                        className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] disabled:opacity-50 cursor-pointer shrink-0"
+                      >
+                        <Pencil size={13} />
+                        <span>Rename</span>
+                      </button>
+                    )}
                   {selectedFiles.some((f) => f.canTrash) && (
                     <button
                       type="button"
@@ -240,6 +258,22 @@ export function MobileBulkBar({
                       <span>Move</span>
                     </button>
                   )}
+                  {selectedFiles.length > 1 &&
+                    onBatchRenameSelected &&
+                    selectedFiles.filter((f) => f.canRename).length > 1 && (
+                      <button
+                        type="button"
+                        disabled={bulkBusy}
+                        onClick={() => {
+                          hapticTap();
+                          onBatchRenameSelected(selectedFiles.filter((f) => f.canRename));
+                        }}
+                        className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] disabled:opacity-50 cursor-pointer shrink-0"
+                      >
+                        <Pencil size={13} />
+                        <span>Rename</span>
+                      </button>
+                    )}
                   {selectedFiles.some((f) => f.canTrash) && (
                     <button
                       type="button"

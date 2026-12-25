@@ -85,6 +85,9 @@ type AnalyticsOverview struct {
 	DuplicateWastedBytes  int64 `json:"duplicateWastedBytes"`
 	DuplicateGroupsCount  int   `json:"duplicateGroupsCount"`
 	DuplicateExtraCount   int   `json:"duplicateExtraCount"`
+	OldScreenshotsCount   int   `json:"oldScreenshotsCount"`
+	OldScreenshotsBytes   int64 `json:"oldScreenshotsBytes"`
+	AutoCleanTrashDays    int   `json:"autoCleanTrashDays"`
 }
 
 type AnalyticsReport struct {
@@ -93,6 +96,7 @@ type AnalyticsReport struct {
 	LargestFiles    []model.FileRecord `json:"largestFiles"`
 	TopFolders      []FolderUsage      `json:"topFolders"`
 	Duplicates      []DuplicateGroup   `json:"duplicates"`
+	OldScreenshots  []model.FileRecord `json:"oldScreenshots"`
 	MonthlyActivity []MonthlyBucket    `json:"monthlyActivity"`
 	TopShares       []model.ShareLink  `json:"topShares"`
 }
@@ -105,13 +109,15 @@ func (d *DB) GetAnalytics(ctx context.Context, accountID int64, includeProtected
 
 	report := &AnalyticsReport{
 		Overview: AnalyticsOverview{
-			StorageUsed:  acc.StorageUsed,
-			StorageLimit: acc.StorageLimit,
+			StorageUsed:        acc.StorageUsed,
+			StorageLimit:       acc.StorageLimit,
+			AutoCleanTrashDays: acc.AutoCleanTrashDays,
 		},
 		ByType:          []TypeBreakdown{},
 		LargestFiles:    []model.FileRecord{},
 		TopFolders:      []FolderUsage{},
 		Duplicates:      []DuplicateGroup{},
+		OldScreenshots:  []model.FileRecord{},
 		MonthlyActivity: []MonthlyBucket{},
 		TopShares:       []model.ShareLink{},
 	}
@@ -355,7 +361,61 @@ func (d *DB) GetAnalytics(ctx context.Context, accountID int64, includeProtected
 		report.TopShares = shares
 	}
 
+	if oldShots, err := d.ListOldScreenshots(ctx, accountID, includeProtected, 500); err == nil && len(oldShots) > 0 {
+		var totalBytes int64
+		for _, f := range oldShots {
+			totalBytes += f.Size
+		}
+		report.Overview.OldScreenshotsCount = len(oldShots)
+		report.Overview.OldScreenshotsBytes = totalBytes
+		if len(oldShots) > 24 {
+			report.OldScreenshots = oldShots[:24]
+		} else {
+			report.OldScreenshots = oldShots
+		}
+	}
+
 	return report, nil
+}
+
+func (d *DB) ListOldScreenshots(ctx context.Context, accountID int64, includeProtected bool, limit int) ([]model.FileRecord, error) {
+	if limit <= 0 || limit > 1000 {
+		limit = 500
+	}
+	ctePrefix := ""
+	excludeSQL := ""
+	var args []any
+	if !includeProtected {
+		ctePrefix = protectedSubtreeCTE
+		excludeSQL = " AND f.id NOT IN (SELECT id FROM hidden_protected)"
+		args = append(args, accountID, accountID)
+	}
+	args = append(args, accountID, limit)
+
+	rows, err := d.sql.QueryContext(ctx, fmt.Sprintf(`
+		%s
+		SELECT %s
+		FROM files f
+		LEFT JOIN files p ON p.account_id = f.account_id AND p.id = f.parent_id
+		LEFT JOIN protected_folders pf ON pf.account_id = f.account_id AND pf.folder_id = f.id
+		WHERE f.account_id = ? AND f.owned_by_me = 1 AND f.trashed = 0 AND f.is_folder = 0
+		  AND f.file_type = 'image' AND f.can_trash = 1
+		  AND COALESCE(f.created_time, f.modified_time) < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 180 DAY)
+		  AND (
+			LOWER(f.name) LIKE '%%screenshot%%'
+			OR LOWER(f.name) LIKE '%%screen shot%%'
+			OR LOWER(f.name) LIKE '%%tangkap%%'
+			OR LOWER(f.name) LIKE 'ss_%%'
+			OR LOWER(f.name) REGEXP '^img_[0-9]+\\.png$'
+		  )%s
+		ORDER BY f.size DESC
+		LIMIT ?
+	`, ctePrefix, fileSelectCols, excludeSQL), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanFiles(rows)
 }
 
 func (d *DB) ListDuplicateExtraFiles(ctx context.Context, accountID int64, includeProtected bool) ([]model.FileRecord, error) {

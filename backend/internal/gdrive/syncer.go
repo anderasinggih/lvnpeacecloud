@@ -284,6 +284,7 @@ func (p *Provider) StopWebhook(ctx context.Context, accountID int64) error {
 
 func (p *Provider) StartScheduler(ctx context.Context) {
 	go p.runMediaDateBackfillLoop(ctx)
+	go p.runAutoCleanTrashLoop(ctx)
 
 	if p.cfg.SyncMode == config.SyncModeWebhook {
 		log.Printf("[sync] mode=webhook (endpoint: %s/api/webhook/gdrive)", p.cfg.BaseURL)
@@ -695,6 +696,57 @@ func (p *Provider) runMediaDateBackfillLoop(ctx context.Context) {
 			return
 		case <-ticker.C:
 			runAll()
+		}
+	}
+}
+
+func (p *Provider) runAutoCleanTrashLoop(ctx context.Context) {
+	cleanPass := func() {
+		accounts, err := p.db.ListAccounts(ctx)
+		if err != nil {
+			return
+		}
+		for _, acc := range accounts {
+			if ctx.Err() != nil {
+				return
+			}
+			if acc.Provider != "gdrive" || acc.AutoCleanTrashDays <= 0 {
+				continue
+			}
+			ids, err := p.db.ListOldTrashedFileIDs(ctx, acc.ID, acc.AutoCleanTrashDays, 100)
+			if err != nil || len(ids) == 0 {
+				continue
+			}
+			removed := 0
+			for _, id := range ids {
+				if ctx.Err() != nil {
+					return
+				}
+				if err := p.DeleteFile(ctx, acc.ID, id); err == nil {
+					removed++
+				}
+			}
+			if removed > 0 {
+				log.Printf("[auto-trash] permanently deleted %d items older than %d days (account %d)", removed, acc.AutoCleanTrashDays, acc.ID)
+			}
+		}
+	}
+
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(1 * time.Minute):
+	}
+	cleanPass()
+
+	ticker := time.NewTicker(6 * time.Hour)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			cleanPass()
 		}
 	}
 }

@@ -15,6 +15,7 @@ type SessionPrincipal struct {
 	IsOwner    bool
 	OwnerEmail string
 	MemberID   int64
+	SessionID  string
 }
 
 const (
@@ -38,7 +39,15 @@ func NewSessionManager(secret string, secure bool) *SessionManager {
 }
 
 func (m *SessionManager) SetOwnerSession(w http.ResponseWriter, email string) error {
-	tok, err := crypto.SignToken(m.secret, "owner:"+email, SessionTTL)
+	return m.SetOwnerSessionWithID(w, email, "")
+}
+
+func (m *SessionManager) SetOwnerSessionWithID(w http.ResponseWriter, email, sessionID string) error {
+	sub := "owner:" + email
+	if sessionID != "" {
+		sub += "|" + sessionID
+	}
+	tok, err := crypto.SignToken(m.secret, sub, SessionTTL)
 	if err != nil {
 		return err
 	}
@@ -55,7 +64,15 @@ func (m *SessionManager) SetOwnerSession(w http.ResponseWriter, email string) er
 }
 
 func (m *SessionManager) SetMemberSession(w http.ResponseWriter, memberID int64) error {
-	tok, err := crypto.SignToken(m.secret, "member:"+strconv.FormatInt(memberID, 10), SessionTTL)
+	return m.SetMemberSessionWithID(w, memberID, "")
+}
+
+func (m *SessionManager) SetMemberSessionWithID(w http.ResponseWriter, memberID int64, sessionID string) error {
+	sub := "member:" + strconv.FormatInt(memberID, 10)
+	if sessionID != "" {
+		sub += "|" + sessionID
+	}
+	tok, err := crypto.SignToken(m.secret, sub, SessionTTL)
 	if err != nil {
 		return err
 	}
@@ -72,6 +89,13 @@ func (m *SessionManager) SetMemberSession(w http.ResponseWriter, memberID int64)
 	return nil
 }
 
+func splitSessionSub(raw string) (val string, sid string) {
+	if idx := strings.LastIndex(raw, "|"); idx > 0 {
+		return raw[:idx], raw[idx+1:]
+	}
+	return raw, ""
+}
+
 func (m *SessionManager) VerifySession(r *http.Request) (SessionPrincipal, bool) {
 	c, err := r.Cookie(SessionCookieName)
 	if err != nil || c.Value == "" {
@@ -82,12 +106,14 @@ func (m *SessionManager) VerifySession(r *http.Request) (SessionPrincipal, bool)
 		return SessionPrincipal{}, false
 	}
 	if strings.HasPrefix(sub, "owner:") && len(sub) > 6 {
-		return SessionPrincipal{IsOwner: true, OwnerEmail: sub[6:]}, true
+		email, sid := splitSessionSub(sub[6:])
+		return SessionPrincipal{IsOwner: true, OwnerEmail: email, SessionID: sid}, true
 	}
 	if strings.HasPrefix(sub, "member:") && len(sub) > 7 {
-		id, err := strconv.ParseInt(sub[7:], 10, 64)
+		rawID, sid := splitSessionSub(sub[7:])
+		id, err := strconv.ParseInt(rawID, 10, 64)
 		if err == nil && id > 0 {
-			return SessionPrincipal{IsOwner: false, MemberID: id}, true
+			return SessionPrincipal{IsOwner: false, MemberID: id, SessionID: sid}, true
 		}
 	}
 	return SessionPrincipal{}, false
@@ -149,15 +175,11 @@ func (m *SessionManager) VerifyVaultUnlock(r *http.Request) bool {
 }
 
 func (m *SessionManager) VerifyOwnerSession(r *http.Request) (string, bool) {
-	c, err := r.Cookie(SessionCookieName)
-	if err != nil || c.Value == "" {
+	sp, ok := m.VerifySession(r)
+	if !ok || !sp.IsOwner || sp.OwnerEmail == "" {
 		return "", false
 	}
-	sub, ok := crypto.VerifyToken(m.secret, c.Value)
-	if !ok || len(sub) <= 6 || sub[:6] != "owner:" {
-		return "", false
-	}
-	return sub[6:], true
+	return sp.OwnerEmail, true
 }
 
 func (m *SessionManager) SetShareUnlock(w http.ResponseWriter, slug string) error {

@@ -8,8 +8,9 @@ import (
 )
 
 type requestPrincipal struct {
-	IsOwner bool
-	Member  *model.Member
+	IsOwner   bool
+	Member    *model.Member
+	SessionID string
 }
 
 type principalCtxKey struct{}
@@ -26,14 +27,21 @@ func (s *Server) resolveSessionPrincipal(r *http.Request) (requestPrincipal, boo
 	if !ok {
 		return requestPrincipal{}, false
 	}
+	if sp.SessionID != "" {
+		active, err := s.db.IsSessionActive(r.Context(), sp.SessionID)
+		if err != nil || !active {
+			return requestPrincipal{}, false
+		}
+		s.touchSessionThrottled(sp.SessionID, clientIP(r))
+	}
 	if sp.IsOwner {
-		return requestPrincipal{IsOwner: true}, true
+		return requestPrincipal{IsOwner: true, SessionID: sp.SessionID}, true
 	}
 	m, err := s.db.GetMemberByID(r.Context(), sp.MemberID)
 	if err != nil || !m.Active {
 		return requestPrincipal{}, false
 	}
-	return requestPrincipal{IsOwner: false, Member: m}, true
+	return requestPrincipal{IsOwner: false, Member: m, SessionID: sp.SessionID}, true
 }
 
 func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {

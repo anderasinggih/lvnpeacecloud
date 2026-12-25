@@ -1,5 +1,6 @@
 import type {
   Account,
+  ActiveSessionRecord,
   AnalyticsReport,
   ArchiveInspectResult,
   AuthStatus,
@@ -15,6 +16,7 @@ import type {
   PasskeyRecord,
   PeopleSummary,
   PublicShareMeta,
+  SecurityAuditLog,
   ShareLink,
   Tag,
   UploadConflict,
@@ -246,7 +248,17 @@ export const api = {
 
   // Storage Accounts
   listAccounts: () => request<{ accounts: Account[] }>('/api/accounts'),
+  updateAutoCleanTrash: (accountId: number, days: number) =>
+    request<{ ok: boolean; autoCleanTrashDays: number }>(`/api/accounts/${accountId}/auto-clean-trash`, {
+      method: 'PUT',
+      body: JSON.stringify({ days }),
+    }),
   deleteAccount: (id: number) => request<{ ok: boolean }>(`/api/accounts/${id}`, { method: 'DELETE' }),
+  listSessions: () =>
+    request<{ sessions: ActiveSessionRecord[]; currentSessionId: string }>('/api/security/sessions'),
+  revokeSession: (id: string) =>
+    request<{ ok: boolean }>(`/api/security/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  listAuditLogs: () => request<{ logs: SecurityAuditLog[] }>('/api/security/audit'),
   triggerSync: (accountId: number, full = false) =>
     request<{ started: boolean }>(`/api/sync?full=${full}`, {
       method: 'POST',
@@ -261,6 +273,11 @@ export const api = {
       method: 'POST',
       headers: withAccount(accountId),
       body: JSON.stringify(fileIds && fileIds.length > 0 ? { fileIds } : {}),
+    }),
+  trashOldScreenshots: (accountId: number) =>
+    request<{ trashed: number; failed: number; reclaimedBytes: number }>('/api/analytics/screenshots/trash', {
+      method: 'POST',
+      headers: withAccount(accountId),
     }),
   getSemanticStatus: (accountId: number) =>
     request<{
@@ -419,6 +436,12 @@ export const api = {
       method: 'POST',
       headers: withAccount(accountId),
       body: JSON.stringify({ fileIds, trashed }),
+    }),
+  batchRenameFiles: (accountId: number, items: Array<{ id: string; name: string }>) =>
+    request<{ renamed: number; failed: number; lastError?: string }>('/api/files/batch-rename', {
+      method: 'POST',
+      headers: withAccount(accountId),
+      body: JSON.stringify({ items }),
     }),
   emptyTrash: (accountId: number) =>
     request<{ ok: boolean }>('/api/trash/empty', {

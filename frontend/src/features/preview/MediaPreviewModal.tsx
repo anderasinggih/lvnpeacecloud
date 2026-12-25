@@ -10,6 +10,7 @@ import {
   Minus,
   Music,
   PackageOpen,
+  PictureInPicture2,
   Plus,
   Share,
   X,
@@ -55,6 +56,47 @@ function isOfficeDoc(f: FileRecord): boolean {
     f.mimeType === 'text/csv';
 }
 
+const VIDEO_POS_KEY = 'lvn-video-pos-v1';
+const PLAYBACK_SPEEDS = [1, 1.25, 1.5, 2] as const;
+
+function readVideoPosition(fileId: string): number {
+  try {
+    const raw = localStorage.getItem(VIDEO_POS_KEY);
+    if (!raw) return 0;
+    const map = JSON.parse(raw) as Record<string, { t: number; ts: number }>;
+    return typeof map[fileId]?.t === 'number' ? map[fileId].t : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveVideoPosition(fileId: string, seconds: number) {
+  try {
+    const raw = localStorage.getItem(VIDEO_POS_KEY);
+    const map: Record<string, { t: number; ts: number }> = raw ? JSON.parse(raw) : {};
+    if (seconds <= 0) {
+      delete map[fileId];
+    } else {
+      map[fileId] = { t: Math.floor(seconds), ts: Date.now() };
+      const keys = Object.keys(map);
+      if (keys.length > 80) {
+        keys
+          .sort((a, b) => (map[a]?.ts || 0) - (map[b]?.ts || 0))
+          .slice(0, keys.length - 80)
+          .forEach((k) => delete map[k]);
+      }
+    }
+    localStorage.setItem(VIDEO_POS_KEY, JSON.stringify(map));
+  } catch {}
+}
+
+function formatClock(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${String(r).padStart(2, '0')}`;
+}
+
 export function MediaPreviewModal({
   accountId,
   file,
@@ -81,17 +123,66 @@ export function MediaPreviewModal({
   const [liveMounted, setLiveMounted] = useState(false);
   const [livePlaying, setLivePlaying] = useState(false);
   const [liveReady, setLiveReady] = useState(false);
+  const [dismissY, setDismissY] = useState(0);
+  const [dismissDragging, setDismissDragging] = useState(false);
+  const [videoSpeed, setVideoSpeed] = useState<number>(1);
+  const [seekBadge, setSeekBadge] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [loadErr, setLoadErr] = useState('');
   const swipeX = useRef(0);
   const touchOrigin = useRef<{ x: number; y: number } | null>(null);
-  const lastTapRef = useRef(0);
+  const touchAxis = useRef<'dismiss' | 'swipe' | null>(null);
+  const lastTapRef = useRef<{ ts: number; x: number }>({ ts: 0, x: 0 });
   const pinchStartDist = useRef<number | null>(null);
   const pinchStartZoom = useRef(1);
   const dragOrigin = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const liveVideoRef = useRef<HTMLVideoElement | null>(null);
+  const mainVideoRef = useRef<HTMLVideoElement | null>(null);
+  const lastSavedSecRef = useRef(0);
+  const seekBadgeTimerRef = useRef<number | undefined>(undefined);
   const liveHoldTimer = useRef<number | undefined>(undefined);
   const liveHoldActive = useRef(false);
+
+  const flashSeekBadge = (label: string) => {
+    setSeekBadge(label);
+    window.clearTimeout(seekBadgeTimerRef.current);
+    seekBadgeTimerRef.current = window.setTimeout(() => setSeekBadge(''), 900);
+  };
+
+  const handleCycleSpeed = () => {
+    const idx = PLAYBACK_SPEEDS.indexOf(videoSpeed as (typeof PLAYBACK_SPEEDS)[number]);
+    const next = PLAYBACK_SPEEDS[(idx + 1) % PLAYBACK_SPEEDS.length];
+    setVideoSpeed(next);
+    if (mainVideoRef.current) {
+      mainVideoRef.current.playbackRate = next;
+    }
+    hapticTap();
+  };
+
+  const handleTogglePiP = async () => {
+    const v = mainVideoRef.current as (HTMLVideoElement & {
+      webkitSupportsPresentationMode?: (mode: string) => boolean;
+      webkitSetPresentationMode?: (mode: string) => void;
+      webkitPresentationMode?: string;
+    }) | null;
+    if (!v) return;
+    hapticTap();
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+      } else if (typeof v.requestPictureInPicture === 'function') {
+        await v.requestPictureInPicture();
+      } else if (v.webkitSupportsPresentationMode?.('picture-in-picture')) {
+        v.webkitSetPresentationMode?.(
+          v.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture'
+        );
+      } else {
+        onToast('Picture-in-Picture is not supported on this browser');
+      }
+    } catch {
+      onToast('Unable to open Picture-in-Picture');
+    }
+  };
 
   const playLiveClip = (isHold: boolean) => {
     if (!liveVideoFile) return;
@@ -161,7 +252,13 @@ export function MediaPreviewModal({
     setLiveMounted(false);
     setLivePlaying(false);
     setLiveReady(false);
+    setDismissY(0);
+    setDismissDragging(false);
+    setVideoSpeed(1);
+    setSeekBadge('');
+    lastSavedSecRef.current = 0;
     window.clearTimeout(liveHoldTimer.current);
+    window.clearTimeout(seekBadgeTimerRef.current);
     liveHoldActive.current = false;
     setLoadErr('');
     setLoading(false);
@@ -266,9 +363,25 @@ export function MediaPreviewModal({
   const isOffice = isOfficeDoc(file);
   const isArchive = isExtractableArchive(file.name);
 
+  const backdropAlpha = Math.max(0.18, 0.94 - dismissY / 420);
+  const canSwipeDismiss =
+    (file.fileType === 'image' && imgZoom <= 1) || file.fileType === 'video' || isAudio;
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/92 flex flex-col">
-      <div className="flex items-center justify-between px-3 sm:px-4 pb-3 pt-safe-lightbox text-white bg-black/40 border-b border-white/10">
+    <div
+      style={{
+        backgroundColor: `rgba(0, 0, 0, ${backdropAlpha.toFixed(2)})`,
+        transition: dismissDragging ? 'none' : 'background-color 220ms ease',
+      }}
+      className="fixed inset-0 z-50 flex flex-col"
+    >
+      <div
+        style={{
+          opacity: dismissY > 12 ? Math.max(0, 1 - dismissY / 140) : 1,
+          transition: dismissDragging ? 'none' : 'opacity 200ms ease',
+        }}
+        className="flex items-center justify-between px-3 sm:px-4 pb-3 pt-safe-lightbox text-white bg-black/40 border-b border-white/10"
+      >
         <div className="min-w-0 flex items-center gap-2.5">
           <span className="text-sm font-medium truncate">{file.name}</span>
           <span className="mono text-xs text-white/55 hidden sm:inline shrink-0">
@@ -321,6 +434,26 @@ export function MediaPreviewModal({
                 <Plus size={13} />
               </button>
             </div>
+          )}
+          {file.fileType === 'video' && (
+            <>
+              <button
+                type="button"
+                title="Playback speed"
+                onClick={handleCycleSpeed}
+                className="h-8 px-2.5 rounded-full bg-white/10 hover:bg-white/20 mono text-[11px] font-medium flex items-center justify-center cursor-pointer"
+              >
+                {videoSpeed}x
+              </button>
+              <button
+                type="button"
+                title="Picture-in-Picture"
+                onClick={() => void handleTogglePiP()}
+                className="h-8 w-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+              >
+                <PictureInPicture2 size={14.5} />
+              </button>
+            </>
           )}
           {onNativeShare && (
             <button
@@ -422,6 +555,7 @@ export function MediaPreviewModal({
         }}
         onTouchStart={(e) => {
           window.clearTimeout(liveHoldTimer.current);
+          touchAxis.current = null;
           if (file.fileType === 'image' && e.touches.length === 2) {
             const dx = e.touches[0].clientX - e.touches[1].clientX;
             const dy = e.touches[0].clientY - e.touches[1].clientY;
@@ -431,19 +565,17 @@ export function MediaPreviewModal({
             setImgInteracting(true);
             return;
           }
-          if (file.fileType === 'image' && e.touches.length === 1) {
+          if (e.touches.length === 1) {
             const t = e.touches[0];
             touchOrigin.current = { x: t.clientX, y: t.clientY };
-            if (imgZoom > 1) {
+            swipeX.current = t.screenX;
+            if (file.fileType === 'image' && imgZoom > 1) {
               setImgInteracting(true);
               dragOrigin.current = { x: t.clientX, y: t.clientY, panX: imgPan.x, panY: imgPan.y };
-            } else {
-              swipeX.current = t.screenX;
-              if (liveVideoFile) {
-                liveHoldTimer.current = window.setTimeout(() => {
-                  playLiveClip(true);
-                }, 220);
-              }
+            } else if (file.fileType === 'image' && liveVideoFile) {
+              liveHoldTimer.current = window.setTimeout(() => {
+                playLiveClip(true);
+              }, 220);
             }
             return;
           }
@@ -452,11 +584,24 @@ export function MediaPreviewModal({
         onTouchMove={(e) => {
           if (e.touches.length === 1 && touchOrigin.current) {
             const t = e.touches[0];
-            if (
-              Math.abs(t.clientX - touchOrigin.current.x) > 10 ||
-              Math.abs(t.clientY - touchOrigin.current.y) > 10
-            ) {
+            const dx = t.clientX - touchOrigin.current.x;
+            const dy = t.clientY - touchOrigin.current.y;
+            if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
               window.clearTimeout(liveHoldTimer.current);
+            }
+            if (canSwipeDismiss && !liveHoldActive.current && !dragOrigin.current) {
+              if (!touchAxis.current && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) {
+                if (dy > 0 && dy > Math.abs(dx) * 1.15) {
+                  touchAxis.current = 'dismiss';
+                  setDismissDragging(true);
+                } else {
+                  touchAxis.current = 'swipe';
+                }
+              }
+              if (touchAxis.current === 'dismiss') {
+                setDismissY(Math.max(0, dy));
+                return;
+              }
             }
           }
           if (file.fileType === 'image' && e.touches.length === 2 && pinchStartDist.current) {
@@ -476,7 +621,20 @@ export function MediaPreviewModal({
         }}
         onTouchEnd={(e) => {
           window.clearTimeout(liveHoldTimer.current);
+          const wasDismiss = touchAxis.current === 'dismiss';
+          touchAxis.current = null;
           touchOrigin.current = null;
+          if (wasDismiss) {
+            setDismissDragging(false);
+            if (dismissY > 95) {
+              hapticTap();
+              setDismissY(0);
+              onClose();
+            } else {
+              setDismissY(0);
+            }
+            return;
+          }
           if (liveHoldActive.current) {
             stopLiveClip();
             return;
@@ -495,15 +653,42 @@ export function MediaPreviewModal({
             const diff = e.changedTouches[0].screenX - swipeX.current;
             if (Math.abs(diff) < 12) {
               const now = Date.now();
-              if (now - lastTapRef.current < 280) {
-                lastTapRef.current = 0;
+              if (now - lastTapRef.current.ts < 280) {
+                lastTapRef.current = { ts: 0, x: 0 };
                 toggleDoubleZoom();
                 return;
               }
-              lastTapRef.current = now;
+              lastTapRef.current = { ts: now, x: e.changedTouches[0].clientX };
               return;
             }
             if (imgZoom <= 1 && Math.abs(diff) > 60) {
+              onStep(diff < 0 ? 1 : -1);
+            }
+            return;
+          }
+          if (file.fileType === 'video' && e.changedTouches.length === 1) {
+            const touch = e.changedTouches[0];
+            const diff = touch.screenX - swipeX.current;
+            if (Math.abs(diff) < 12) {
+              const now = Date.now();
+              const vw = window.innerWidth || 1;
+              const isLeft = touch.clientX < vw * 0.35;
+              const isRight = touch.clientX > vw * 0.65;
+              if ((isLeft || isRight) && now - lastTapRef.current.ts < 300 && Math.abs(touch.clientX - lastTapRef.current.x) < 90) {
+                lastTapRef.current = { ts: 0, x: 0 };
+                const v = mainVideoRef.current;
+                if (v) {
+                  const delta = isRight ? 10 : -10;
+                  v.currentTime = Math.max(0, Math.min(v.duration || v.currentTime + 10, v.currentTime + delta));
+                  hapticTap();
+                  flashSeekBadge(isRight ? '+10s' : '-10s');
+                }
+                return;
+              }
+              lastTapRef.current = { ts: now, x: touch.clientX };
+              return;
+            }
+            if (Math.abs(diff) > 70) {
               onStep(diff < 0 ? 1 : -1);
             }
             return;
@@ -513,12 +698,21 @@ export function MediaPreviewModal({
         }}
         onTouchCancel={() => {
           window.clearTimeout(liveHoldTimer.current);
+          touchAxis.current = null;
           touchOrigin.current = null;
+          setDismissDragging(false);
+          setDismissY(0);
           if (liveHoldActive.current) stopLiveClip();
         }}
       >
         {file.fileType === 'image' ? (
-          <div className="relative inline-flex items-center justify-center max-h-[82dvh] max-w-full">
+          <div
+            style={{
+              transform: dismissY > 0 ? `translate3d(0, ${dismissY}px, 0) scale(${Math.max(0.86, 1 - dismissY / 900)})` : undefined,
+              transition: dismissDragging ? 'none' : 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)',
+            }}
+            className="relative inline-flex items-center justify-center max-h-[82dvh] max-w-full"
+          >
             {!imgStageLoaded && (
               <img
                 src={smThumbUrl}
@@ -609,14 +803,48 @@ export function MediaPreviewModal({
             )}
           </div>
         ) : file.fileType === 'video' ? (
-          <video
-            key={file.id}
-            src={streamUrl}
-            controls
-            autoPlay
-            playsInline
-            className="max-h-[82dvh] max-w-full rounded-xl shadow-2xl bg-black"
-          />
+          <div
+            style={{
+              transform: dismissY > 0 ? `translate3d(0, ${dismissY}px, 0) scale(${Math.max(0.86, 1 - dismissY / 900)})` : undefined,
+              transition: dismissDragging ? 'none' : 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)',
+            }}
+            className="relative inline-flex items-center justify-center max-h-[82dvh] max-w-full"
+          >
+            <video
+              ref={mainVideoRef}
+              key={file.id}
+              src={streamUrl}
+              controls
+              autoPlay
+              playsInline
+              onLoadedMetadata={(e) => {
+                const v = e.currentTarget;
+                v.playbackRate = videoSpeed;
+                const saved = readVideoPosition(file.id);
+                if (saved > 5 && v.duration && saved < v.duration - 8) {
+                  v.currentTime = saved;
+                  flashSeekBadge(`Resumed ${formatClock(saved)}`);
+                }
+              }}
+              onTimeUpdate={(e) => {
+                const v = e.currentTarget;
+                const cur = Math.floor(v.currentTime);
+                if (Math.abs(cur - lastSavedSecRef.current) >= 2) {
+                  lastSavedSecRef.current = cur;
+                  if (v.duration && cur > 4 && cur < v.duration - 5) {
+                    saveVideoPosition(file.id, cur);
+                  }
+                }
+              }}
+              onEnded={() => saveVideoPosition(file.id, 0)}
+              className="max-h-[82dvh] max-w-full rounded-xl shadow-2xl bg-black"
+            />
+            {seekBadge && (
+              <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-black/70 backdrop-blur-md text-white text-xs font-medium mono ios-pop-in">
+                {seekBadge}
+              </div>
+            )}
+          </div>
         ) : isAudio ? (
           <div className="bg-zinc-900/95 border border-white/10 rounded-2xl p-6 sm:p-8 text-center text-white space-y-5 max-w-md w-full shadow-2xl">
             <div className="w-20 h-20 mx-auto rounded-2xl bg-blue-500/15 border border-blue-400/25 text-blue-400 flex items-center justify-center">

@@ -57,6 +57,28 @@ export interface Account {
   storageLimit: number;
   lastFullSyncAt?: string | null;
   lastDeltaSyncAt?: string | null;
+  autoCleanTrashDays?: number;
+}
+
+export interface ActiveSessionRecord {
+  id: string;
+  role: string;
+  memberId?: number | null;
+  actorLabel: string;
+  deviceLabel: string;
+  ipAddress: string;
+  createdAt: string;
+  lastSeenAt: string;
+  expiresAt: string;
+}
+
+export interface SecurityAuditLog {
+  id: number;
+  actor: string;
+  action: string;
+  target: string;
+  ipAddress: string;
+  createdAt: string;
 }
 
 export interface Tag {
@@ -259,6 +281,9 @@ export interface AnalyticsOverview {
   duplicateWastedBytes: number;
   duplicateGroupsCount: number;
   duplicateExtraCount?: number;
+  oldScreenshotsCount?: number;
+  oldScreenshotsBytes?: number;
+  autoCleanTrashDays?: number;
 }
 
 export interface TransferItem {
@@ -322,6 +347,7 @@ export interface AnalyticsReport {
   largestFiles: FileRecord[];
   topFolders: FolderUsage[];
   duplicates: DuplicateGroup[];
+  oldScreenshots?: FileRecord[];
   monthlyActivity: MonthlyBucket[];
   topShares: ShareLink[];
 }

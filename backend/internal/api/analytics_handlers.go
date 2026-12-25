@@ -117,3 +117,62 @@ func (s *Server) handleTrashDuplicates(w http.ResponseWriter, r *http.Request) {
 		"reclaimedBytes": reclaimed.Load(),
 	})
 }
+
+func (s *Server) handleTrashOldScreenshots(w http.ResponseWriter, r *http.Request) {
+	accountID, err := s.resolveAccountID(r)
+	if err != nil || accountID == 0 {
+		writeError(w, http.StatusBadRequest, "account required")
+		return
+	}
+	vaultUnlocked := s.auth.Sessions().VerifyVaultUnlock(r)
+	items, err := s.db.ListOldScreenshots(r.Context(), accountID, vaultUnlocked, 500)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if len(items) == 0 {
+		writeJSON(w, http.StatusOK, map[string]any{"trashed": 0, "failed": 0, "reclaimedBytes": 0})
+		return
+	}
+
+	trashedVal := true
+	patch := storage.UpdatePatch{Trashed: &trashedVal}
+
+	workers := 8
+	if len(items) < workers {
+		workers = len(items)
+	}
+	type shotTarget struct {
+		id   string
+		size int64
+	}
+	jobs := make(chan shotTarget, len(items))
+	for _, f := range items {
+		jobs <- shotTarget{id: f.ID, size: f.Size}
+	}
+	close(jobs)
+
+	var trashed, failed, reclaimed atomic.Int64
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for item := range jobs {
+				if _, err := s.provider.UpdateFile(r.Context(), accountID, item.id, patch); err != nil {
+					failed.Add(1)
+					continue
+				}
+				trashed.Add(1)
+				reclaimed.Add(item.size)
+			}
+		}()
+	}
+	wg.Wait()
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"trashed":        trashed.Load(),
+		"failed":         failed.Load(),
+		"reclaimedBytes": reclaimed.Load(),
+	})
+}

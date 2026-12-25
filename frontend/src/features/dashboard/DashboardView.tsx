@@ -88,11 +88,13 @@ export function DashboardView({
   onToast,
 }: DashboardViewProps) {
   const [cleaningDups, setCleaningDups] = useState(false);
+  const [cleaningShots, setCleaningShots] = useState(false);
   const [confirmCleanup, setConfirmCleanup] = useState<{
     title: string;
     message: string;
     fileIds?: string[];
   } | null>(null);
+  const [confirmShots, setConfirmShots] = useState(false);
   if (loading && !report) {
     return (
       <div className="w-full space-y-5">
@@ -241,6 +243,11 @@ export function DashboardView({
                     ({overview.trashCount})
                   </span>
                 </div>
+                {(overview.autoCleanTrashDays || 0) > 0 && (
+                  <div className="text-[10px] mt-0.5 truncate" style={{ color: 'var(--primary)' }}>
+                    Auto-clean {overview.autoCleanTrashDays}d
+                  </div>
+                )}
               </button>
 
               <button
@@ -573,6 +580,75 @@ export function DashboardView({
                 onToast?.(err instanceof Error ? err.message : 'Failed to remove duplicates');
               } finally {
                 setCleaningDups(false);
+              }
+            }}
+          />
+
+          {(overview.oldScreenshotsCount || 0) > 0 && (
+            <section className="space-y-2">
+              <div className="flex items-center justify-between px-1 gap-2">
+                <span className="text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
+                  Old Screenshots (&gt; 6 months)
+                </span>
+                <div className="flex items-center gap-2">
+                  <span className="mono text-[11px]" style={{ color: 'var(--ink-3)' }}>
+                    {overview.oldScreenshotsCount} · {formatBytes(overview.oldScreenshotsBytes || 0)}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={cleaningShots}
+                    onClick={() => {
+                      hapticTap();
+                      setConfirmShots(true);
+                    }}
+                    style={{ background: 'rgba(255, 69, 58, 0.14)', color: 'var(--error)' }}
+                    className="px-2.5 py-1 rounded-full text-[11px] font-semibold hover:brightness-95 disabled:opacity-50 cursor-pointer"
+                  >
+                    {cleaningShots ? 'Moving...' : 'Trash All'}
+                  </button>
+                </div>
+              </div>
+              <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all p-3">
+                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+                  {(report.oldScreenshots || []).slice(0, 12).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => onPreviewFile(f)}
+                      className="w-12 h-12 rounded-xl overflow-hidden bg-zinc-900 shrink-0 cursor-pointer active:scale-95 transition-transform"
+                      title={`${f.name} (${formatBytes(f.size)})`}
+                    >
+                      <MediaThumb accountId={accountId} file={f} className="w-full h-full object-cover" iconSize={16} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </section>
+          )}
+
+          <ConfirmDialog
+            open={confirmShots}
+            title={`Move ${overview.oldScreenshotsCount || 0} old screenshots to Trash?`}
+            message={`Moves screenshots older than 6 months (${formatBytes(overview.oldScreenshotsBytes || 0)}) to Trash. You can restore them anytime.`}
+            confirmLabel="Move to Trash"
+            onClose={() => setConfirmShots(false)}
+            onConfirm={async () => {
+              setCleaningShots(true);
+              try {
+                const res = await api.trashOldScreenshots(accountId);
+                if (res.trashed > 0) {
+                  playTrash();
+                  onRefresh?.();
+                  onToast?.(
+                    `Moved ${res.trashed} old screenshots to Trash · Saved ${formatBytes(res.reclaimedBytes)}`
+                  );
+                } else {
+                  onToast?.('No old screenshots to move');
+                }
+              } catch (err) {
+                onToast?.(err instanceof Error ? err.message : 'Failed to clean screenshots');
+              } finally {
+                setCleaningShots(false);
               }
             }}
           />

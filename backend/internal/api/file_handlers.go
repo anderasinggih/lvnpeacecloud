@@ -567,6 +567,80 @@ func (s *Server) handleBatchTrashFiles(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) handleBatchRenameFiles(w http.ResponseWriter, r *http.Request) {
+	accountID, err := s.resolveAccountID(r)
+	if err != nil || accountID == 0 {
+		writeError(w, http.StatusBadRequest, "account required")
+		return
+	}
+	var body struct {
+		Items []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"items"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Items) == 0 {
+		writeError(w, http.StatusBadRequest, "items required")
+		return
+	}
+	if len(body.Items) > 500 {
+		writeError(w, http.StatusBadRequest, "maximum 500 items per batch")
+		return
+	}
+
+	type renameJob struct {
+		id   string
+		name string
+	}
+	jobsList := make([]renameJob, 0, len(body.Items))
+	for _, it := range body.Items {
+		id := strings.TrimSpace(it.ID)
+		name := strings.TrimSpace(it.Name)
+		if id == "" || name == "" {
+			continue
+		}
+		if !s.canMutateItem(w, r, accountID, id, false) {
+			return
+		}
+		jobsList = append(jobsList, renameJob{id: id, name: name})
+	}
+
+	var (
+		mu      sync.Mutex
+		wg      sync.WaitGroup
+		sem     = make(chan struct{}, 8)
+		renamed int
+		failed  int
+		lastErr string
+	)
+	for _, job := range jobsList {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(j renameJob) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			n := j.name
+			if _, err := s.provider.UpdateFile(r.Context(), accountID, j.id, storage.UpdatePatch{Name: &n}); err != nil {
+				mu.Lock()
+				failed++
+				lastErr = err.Error()
+				mu.Unlock()
+				return
+			}
+			mu.Lock()
+			renamed++
+			mu.Unlock()
+		}(job)
+	}
+	wg.Wait()
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"renamed":   renamed,
+		"failed":    failed,
+		"lastError": lastErr,
+	})
+}
+
 func (s *Server) handleEmptyTrash(w http.ResponseWriter, r *http.Request) {
 	accountID, err := s.resolveAccountID(r)
 	if err != nil || accountID == 0 {
@@ -581,6 +655,7 @@ func (s *Server) handleEmptyTrash(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	s.logSecurityEvent(r, "Owner", "empty_trash", "Emptied Trash")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

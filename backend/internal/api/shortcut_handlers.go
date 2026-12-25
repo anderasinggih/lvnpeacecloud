@@ -533,6 +533,9 @@ func (s *Server) handleShortcutUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.db.TouchShortcutToken(r.Context(), tok.AccountID, uploaded)
+	if uploaded > 0 {
+		s.logSecurityEvent(r, "Shortcut", "shortcut_upload", fmt.Sprintf("%d item(s) to %s", uploaded, folderName))
+	}
 
 	var msg string
 	switch {

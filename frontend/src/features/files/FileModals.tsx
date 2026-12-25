@@ -125,6 +125,148 @@ export function RenameModal({
   );
 }
 
+function buildBatchRenamedName(original: string, isFolder: boolean, prefix: string, num: number, pad: number): string {
+  const seq = String(num).padStart(pad, '0');
+  if (isFolder) return `${prefix}${seq}`;
+  const dot = original.lastIndexOf('.');
+  const ext = dot > 0 ? original.slice(dot) : '';
+  return `${prefix}${seq}${ext}`;
+}
+
+export function BatchRenameModal({
+  files,
+  onClose,
+  onApply,
+}: {
+  files: FileRecord[];
+  onClose: () => void;
+  onApply: (items: Array<{ id: string; name: string }>) => Promise<void>;
+}) {
+  const open = files.length > 0;
+  const [prefix, setPrefix] = useState('Photo_');
+  const [startNum, setStartNum] = useState(1);
+  const [padDigits, setPadDigits] = useState(3);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setPrefix('Photo_');
+    setStartNum(1);
+    setPadDigits(Math.max(2, String(files.length).length));
+  }, [open, files.length]);
+
+  const plan = files.map((f, idx) => ({
+    id: f.id,
+    oldName: f.name,
+    name: buildBatchRenamedName(f.name, f.isFolder, prefix, startNum + idx, padDigits),
+  }));
+
+  return (
+    <Modal open={open} onClose={onClose}>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!prefix.trim() || plan.length === 0) return;
+          setBusy(true);
+          try {
+            await onApply(plan.map((p) => ({ id: p.id, name: p.name })));
+            onClose();
+          } finally {
+            setBusy(false);
+          }
+        }}
+        className="p-5 space-y-4"
+      >
+        <div>
+          <div className="text-sm font-semibold">Batch Rename ({files.length} items)</div>
+          <div className="text-xs mt-0.5" style={{ color: 'var(--ink-3)' }}>
+            Original file extensions are preserved automatically.
+          </div>
+        </div>
+
+        <div className="space-y-2.5 text-xs">
+          <div className="space-y-1">
+            <label style={{ color: 'var(--ink-3)' }}>Name prefix</label>
+            <input
+              type="text"
+              required
+              autoFocus
+              value={prefix}
+              onChange={(e) => setPrefix(e.target.value)}
+              placeholder="e.g. Bali_2026_"
+              style={{ background: 'var(--bg)', color: 'var(--ink)' }}
+              className="w-full h-9.5 px-3 rounded-xl b-all text-sm focus:outline-none focus:border-[var(--primary)]"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="space-y-1">
+              <label style={{ color: 'var(--ink-3)' }}>Start at</label>
+              <input
+                type="number"
+                min={0}
+                max={99999}
+                value={startNum}
+                onChange={(e) => setStartNum(Math.max(0, Number(e.target.value) || 0))}
+                style={{ background: 'var(--bg)', color: 'var(--ink)' }}
+                className="w-full h-9 px-3 rounded-xl b-all text-xs mono focus:outline-none focus:border-[var(--primary)]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label style={{ color: 'var(--ink-3)' }}>Digits</label>
+              <select
+                value={padDigits}
+                onChange={(e) => setPadDigits(Number(e.target.value))}
+                style={{ background: 'var(--bg)', color: 'var(--ink)' }}
+                className="w-full h-9 px-2.5 rounded-xl b-all text-xs focus:outline-none focus:border-[var(--primary)]"
+              >
+                <option value={1}>1 (1, 2, 3)</option>
+                <option value={2}>2 (01, 02, 03)</option>
+                <option value={3}>3 (001, 002, 003)</option>
+                <option value={4}>4 (0001, 0002)</option>
+              </select>
+            </div>
+          </div>
+
+          <div style={{ background: 'var(--bg)' }} className="rounded-xl b-all p-2.5 space-y-1">
+            <div className="text-[11px]" style={{ color: 'var(--ink-3)' }}>
+              Preview
+            </div>
+            {plan.slice(0, 4).map((p) => (
+              <div key={p.id} className="flex items-center justify-between gap-2 text-[11px] mono">
+                <span className="truncate opacity-60">{p.oldName}</span>
+                <span className="shrink-0 opacity-40">→</span>
+                <span className="truncate font-medium" style={{ color: 'var(--primary)' }}>
+                  {p.name}
+                </span>
+              </div>
+            ))}
+            {plan.length > 4 && (
+              <div className="text-[10.5px]" style={{ color: 'var(--ink-3)' }}>
+                +{plan.length - 4} more items
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2 text-xs">
+          <button type="button" onClick={onClose} className="px-3.5 py-2 rounded-lg b-all cursor-pointer">
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={busy || !prefix.trim()}
+            style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+            className="px-4 py-2 rounded-lg font-medium cursor-pointer disabled:opacity-50"
+          >
+            {busy ? 'Renaming...' : `Rename ${files.length}`}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 export function MoveModal({
   accountId,
   rootFolderId,

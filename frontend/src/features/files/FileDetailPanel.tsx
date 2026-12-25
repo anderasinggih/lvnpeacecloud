@@ -1,5 +1,8 @@
+import { useEffect, useState } from 'react';
 import {
   Archive,
+  CheckCircle2,
+  CloudDownload,
   Copy,
   Download,
   Eye,
@@ -20,6 +23,12 @@ import {
 } from 'lucide-react';
 import { formatBytes, formatDate, formatDateFull, getExt, isExtractableArchive } from '../../lib/format';
 import { hapticTap } from '../../lib/haptics';
+import {
+  isPinnedOffline,
+  pinFileOffline,
+  subscribeOfflineVault,
+  unpinFileOffline,
+} from '../../lib/offlineVault';
 import type { FileRecord } from '../../lib/types';
 import { FileIcon } from '../../ui/FileIcon';
 import { LivePhotoIcon } from '../../ui/LivePhotoIcon';
@@ -51,9 +60,11 @@ interface FileDetailContentProps {
   onBulkCopy?: (files: FileRecord[]) => void;
   onBulkCompress?: (files: FileRecord[]) => void;
   onBulkMove?: (files: FileRecord[]) => void;
+  onBulkRename?: (files: FileRecord[]) => void;
   onBulkTrash?: (files: FileRecord[]) => void;
   onBulkRestore?: (files: FileRecord[]) => void;
   onBulkDeletePermanent?: (files: FileRecord[]) => void;
+  onToast?: (msg: string) => void;
 }
 
 interface ActionTileProps {
@@ -143,10 +154,38 @@ export function FileDetailContent({
   onBulkCopy,
   onBulkCompress,
   onBulkMove,
+  onBulkRename,
   onBulkTrash,
   onBulkRestore,
   onBulkDeletePermanent,
+  onToast,
 }: FileDetailContentProps) {
+  const [offlinePinned, setOfflinePinned] = useState(false);
+  const [offlineBusy, setOfflineBusy] = useState(false);
+
+  useEffect(() => {
+    const sync = () => setOfflinePinned(file ? isPinnedOffline(file.id) : false);
+    sync();
+    return subscribeOfflineVault(sync);
+  }, [file]);
+
+  const handleToggleOffline = async () => {
+    if (!file || file.isFolder || offlineBusy) return;
+    setOfflineBusy(true);
+    try {
+      if (offlinePinned) {
+        await unpinFileOffline(accountId, file.id);
+        onToast?.('Removed offline copy');
+      } else {
+        await pinFileOffline(accountId, file);
+        onToast?.(`Saved "${file.name}" for offline use`);
+      }
+    } catch (err) {
+      onToast?.(err instanceof Error ? err.message : 'Offline save failed');
+    } finally {
+      setOfflineBusy(false);
+    }
+  };
   const isSheet = variant === 'sheet';
   const groupBg = isSheet ? 'var(--surface)' : 'var(--card)';
   const groupClass = isSheet ? 'rounded-xl overflow-hidden' : 'rounded-xl b-all overflow-hidden';
@@ -163,6 +202,7 @@ export function FileDetailContent({
     const canTrashTargets = selectedFiles.filter((f) => f.canTrash);
     const canDeleteTargets = selectedFiles.filter((f) => f.canDelete);
     const canMoveTargets = selectedFiles.filter((f) => f.canMove);
+    const canRenameTargets = selectedFiles.filter((f) => f.canRename);
     const shareableFiles = selectedFiles.filter((f) => !f.isFolder);
 
     return (
@@ -262,6 +302,15 @@ export function FileDetailContent({
                     onClick={() => onBulkCompress(selectedFiles)}
                   />
                 )}
+                {canRenameTargets.length > 1 && onBulkRename && (
+                  <ActionRow
+                    icon={<Pencil size={14} />}
+                    label={`Batch Rename (${canRenameTargets.length})`}
+                    sheet={isSheet}
+                    divider={Boolean(canMoveTargets.length > 0 && onBulkMove)}
+                    onClick={() => onBulkRename(canRenameTargets)}
+                  />
+                )}
                 {canMoveTargets.length > 0 && onBulkMove && (
                   <ActionRow
                     icon={<FolderInput size={14} />}
@@ -312,6 +361,22 @@ export function FileDetailContent({
   const rowIconSz = isSheet ? 14 : 13.5;
 
   const secondaryRows: Array<{ key: string; label: string; icon: React.ReactNode; onClick: () => void }> = [];
+  if (!file.isFolder && !file.trashed && file.size <= 150 * 1024 * 1024) {
+    secondaryRows.push({
+      key: 'offline',
+      label: offlineBusy
+        ? 'Saving offline...'
+        : offlinePinned
+          ? 'Saved Offline (Tap to Remove)'
+          : 'Make Available Offline',
+      icon: offlinePinned ? (
+        <CheckCircle2 size={rowIconSz} style={{ color: 'var(--success)' }} />
+      ) : (
+        <CloudDownload size={rowIconSz} />
+      ),
+      onClick: () => void handleToggleOffline(),
+    });
+  }
   if (file.canRename) {
     secondaryRows.push({
       key: 'rename',

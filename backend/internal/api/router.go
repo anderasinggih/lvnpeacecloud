@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"lvnpeace/backend/internal/archive"
@@ -33,8 +34,9 @@ type Server struct {
 	organizer   *organizer.Service
 	semantic    *semantic.Service
 	webdav      *webdav.Service
-	broker      *realtime.Broker
-	authLimiter *ipRateLimiter
+	broker         *realtime.Broker
+	authLimiter    *ipRateLimiter
+	sessionTouches sync.Map
 }
 
 func NewServer(
@@ -99,10 +101,16 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/accounts", s.requireAuth(s.handleListAccounts))
 	mux.HandleFunc("GET /api/accounts/connect/google", s.requireOwner(s.handleGoogleConnectDrive))
+	mux.HandleFunc("PUT /api/accounts/{id}/auto-clean-trash", s.requireOwner(s.handleUpdateAutoCleanTrash))
 	mux.HandleFunc("DELETE /api/accounts/{id}", s.requireOwner(s.handleDeleteAccount))
+
+	mux.HandleFunc("GET /api/security/sessions", s.requireOwner(s.handleListSessions))
+	mux.HandleFunc("DELETE /api/security/sessions/{id}", s.requireOwner(s.handleRevokeSession))
+	mux.HandleFunc("GET /api/security/audit", s.requireOwner(s.handleListAuditLogs))
 
 	mux.HandleFunc("GET /api/analytics", s.requireOwner(s.handleAnalytics))
 	mux.HandleFunc("POST /api/analytics/duplicates/trash", s.requireOwner(s.handleTrashDuplicates))
+	mux.HandleFunc("POST /api/analytics/screenshots/trash", s.requireOwner(s.handleTrashOldScreenshots))
 	mux.HandleFunc("GET /api/semantic/status", s.requireOwner(s.handleSemanticStatus))
 	mux.HandleFunc("POST /api/semantic/reindex", s.requireOwner(s.handleSemanticReindex))
 	mux.HandleFunc("DELETE /api/semantic/index", s.requireOwner(s.handleSemanticClear))
@@ -131,6 +139,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/files/{id}", s.requireOwner(s.handleDeleteFile))
 	mux.HandleFunc("POST /api/files/batch-delete", s.requireOwner(s.handleBatchDeleteFiles))
 	mux.HandleFunc("POST /api/files/batch-trash", s.requireAuth(s.handleBatchTrashFiles))
+	mux.HandleFunc("POST /api/files/batch-rename", s.requireAuth(s.handleBatchRenameFiles))
 	mux.HandleFunc("POST /api/trash/empty", s.requireOwner(s.handleEmptyTrash))
 
 	mux.HandleFunc("POST /api/uploads/check-conflicts", s.requireAuth(s.handleCheckUploadConflicts))

@@ -31,6 +31,7 @@ import { ContextMenu, type ContextMenuState } from './features/files/ContextMenu
 import { FileDetailContent } from './features/files/FileDetailPanel';
 import {
   AssignTagsModal,
+  BatchRenameModal,
   CompressModal,
   ConfirmDeleteModal,
   MoveModal,
@@ -105,6 +106,7 @@ function AuthenticatedApp() {
   const [newTagOpen, setNewTagOpen] = useState(false);
   const [memberPasskeyOpen, setMemberPasskeyOpen] = useState(false);
   const [renameFile, setRenameFile] = useState<FileRecord | null>(null);
+  const [batchRenameFiles, setBatchRenameFiles] = useState<FileRecord[]>([]);
   const [moveFiles, setMoveFiles] = useState<FileRecord[]>([]);
   const [compressFiles, setCompressFiles] = useState<FileRecord[]>([]);
   const [trashConfirmFiles, setTrashConfirmFiles] = useState<FileRecord[]>([]);
@@ -1761,9 +1763,11 @@ function AuthenticatedApp() {
                   onBulkCopy={(targets) => handleCopyFiles(targets)}
                   onBulkCompress={(targets) => setCompressFiles(targets)}
                   onBulkMove={(targets) => setMoveFiles(targets)}
+                  onBulkRename={(targets) => setBatchRenameFiles(targets)}
                   onBulkTrash={(targets) => requestTrashFiles(targets)}
                   onBulkRestore={(targets) => void handleBulkRestore(targets)}
                   onBulkDeletePermanent={(targets) => setDeleteConfirmFiles(targets)}
+                  onToast={showToast}
                 />
             </aside>
           )}
@@ -1858,6 +1862,7 @@ function AuthenticatedApp() {
               onTrash={handleTrashFile}
               onRestore={handleRestoreFile}
               onDeletePermanent={handleDeletePermanentFile}
+              onToast={showToast}
             />
           </div>
         </div>
@@ -1912,6 +1917,10 @@ function AuthenticatedApp() {
             onExtract={handleExtractArchive}
             onToggleProtect={(f) => void handleToggleProtect(f)}
             onRename={(f) => setRenameFile(f)}
+            onBatchRename={() => {
+              const targets = selectedFiles.filter((x) => x.canRename);
+              if (targets.length > 1) setBatchRenameFiles(targets);
+            }}
             onMove={(f) => {
               const targets = selectedIds.has(f.id) && selectedFiles.length > 1
                 ? selectedFiles.filter((x) => x.canMove)
@@ -1993,6 +2002,20 @@ function AuthenticatedApp() {
               await api.updateFile(accId, id, { name });
               refreshData();
               showToast(`Renamed to "${name}"`);
+            }}
+          />
+          <BatchRenameModal
+            files={batchRenameFiles}
+            onClose={() => setBatchRenameFiles([])}
+            onApply={async (items) => {
+              const res = await api.batchRenameFiles(accId, items);
+              clearSelection();
+              refreshData();
+              showToast(
+                res.failed > 0
+                  ? `Renamed ${res.renamed} items (${res.failed} failed)`
+                  : `Renamed ${res.renamed} items`
+              );
             }}
           />
           <MoveModal
@@ -2143,6 +2166,7 @@ function AuthenticatedApp() {
           onCopySelected={handleCopyFiles}
           onCompressSelected={(targets) => setCompressFiles(targets)}
           onMoveSelected={(targets) => setMoveFiles(targets)}
+          onBatchRenameSelected={(targets) => setBatchRenameFiles(targets)}
           onTagSelected={(targets) => setTagFiles(targets)}
           onTrashSelected={requestTrashFiles}
           onInspectSingle={(f) => {

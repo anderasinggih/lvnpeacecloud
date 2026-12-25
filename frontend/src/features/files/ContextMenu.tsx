@@ -59,6 +59,7 @@ interface ContextMenuProps {
   onToggleStar: (f: FileRecord) => void;
   onEditTags: (f: FileRecord) => void;
   onRename: (f: FileRecord) => void;
+  onBatchRename?: () => void;
   onMove: (f: FileRecord) => void;
   onCompress: (f: FileRecord) => void;
   onExtract: (f: FileRecord) => void;
@@ -97,6 +98,7 @@ export function ContextMenu({
   onToggleStar,
   onEditTags,
   onRename,
+  onBatchRename,
   onMove,
   onCompress,
   onExtract,
@@ -336,9 +338,13 @@ export function ContextMenu({
           {(f.canRename || f.canMove || f.canTrash) && <div className="my-1 b-t" />}
 
           {f.canRename && (
-            <button type="button" className={itemCls} onClick={() => run(() => onRename(f))}>
+            <button
+              type="button"
+              className={itemCls}
+              onClick={() => run(() => (isBulk && onBatchRename ? onBatchRename() : onRename(f)))}
+            >
               <Pencil size={14} />
-              <span>Rename</span>
+              <span>{isBulk && onBatchRename ? `Batch Rename (${selectedCount})` : 'Rename'}</span>
             </button>
           )}
           {f.canMove && (

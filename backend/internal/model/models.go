@@ -42,9 +42,10 @@ type Account struct {
 	StorageLimit     int64      `json:"storageLimit"`
 	LastFullSyncAt   *time.Time `json:"lastFullSyncAt"`
 	LastDeltaSyncAt  *time.Time `json:"lastDeltaSyncAt"`
-	MediaDatesSynced bool       `json:"-"`
-	MediaGeoSynced   bool       `json:"-"`
-	CreatedAt        time.Time  `json:"createdAt"`
+	MediaDatesSynced   bool       `json:"-"`
+	MediaGeoSynced     bool       `json:"-"`
+	AutoCleanTrashDays int        `json:"autoCleanTrashDays"`
+	CreatedAt          time.Time  `json:"createdAt"`
 }
 
 type FileRecord struct {

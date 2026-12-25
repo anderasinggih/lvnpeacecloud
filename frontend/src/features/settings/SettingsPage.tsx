@@ -3,12 +3,15 @@ import {
   ArrowLeft,
   Check,
   Cloud,
+  CloudDownload,
   Copy,
   Download,
   Fingerprint,
   HardDrive,
+  History,
   KeyRound,
   LogOut,
+  MonitorSmartphone,
   Plus,
   RefreshCw,
   Shield,
@@ -19,9 +22,26 @@ import {
 import { api } from '../../lib/api';
 import { formatBytes, formatRelative } from '../../lib/format';
 import { hapticTap } from '../../lib/haptics';
+import {
+  clearOfflineVault,
+  getOfflineTotalBytes,
+  listOfflineItems,
+  subscribeOfflineVault,
+  unpinFileOffline,
+  type OfflineItemMeta,
+} from '../../lib/offlineVault';
 import { isSoundsEnabled, playDrop, setSoundsEnabled } from '../../lib/sounds';
 import { createPasskeyCredential, isWebAuthnSupported } from '../../lib/webauthn';
-import type { Account, AuthStatus, PasskeyRecord, SettingsTab, ThemeMode, ViewMode } from '../../lib/types';
+import type {
+  Account,
+  ActiveSessionRecord,
+  AuthStatus,
+  PasskeyRecord,
+  SecurityAuditLog,
+  SettingsTab,
+  ThemeMode,
+  ViewMode,
+} from '../../lib/types';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
 import { RecoveryPhraseGrid } from '../auth/AuthScreens';
 import { FamilyAccessDeck } from './FamilyAccessDeck';
@@ -109,6 +129,10 @@ export function SettingsPage({
   } | null>(null);
   const [shortcutToken, setShortcutToken] = useState('');
   const [shortcutFolders, setShortcutFolders] = useState<Array<{ id: string; name: string }>>([]);
+  const [offlineItems, setOfflineItems] = useState<OfflineItemMeta[]>(() => listOfflineItems());
+  const [sessions, setSessions] = useState<ActiveSessionRecord[]>([]);
+  const [currentSessionId, setCurrentSessionId] = useState('');
+  const [auditLogs, setAuditLogs] = useState<SecurityAuditLog[]>([]);
   const [orgConfigured, setOrgConfigured] = useState(false);
   const [orgEditing, setOrgEditing] = useState(false);
   const [orgApiKey, setOrgApiKey] = useState('');
@@ -138,6 +162,17 @@ export function SettingsPage({
       .then((res) => setPasskeys(res.passkeys))
       .catch(() => {});
     api
+      .listSessions()
+      .then((res) => {
+        setSessions(res.sessions);
+        setCurrentSessionId(res.currentSessionId || '');
+      })
+      .catch(() => {});
+    api
+      .listAuditLogs()
+      .then((res) => setAuditLogs(res.logs))
+      .catch(() => {});
+    api
       .getOrganizerConfig()
       .then((cfg) => {
         setOrgConfigured(cfg.configured);
@@ -145,6 +180,7 @@ export function SettingsPage({
         setOrgEndpoint(cfg.endpoint || '');
       })
       .catch(() => {});
+    return subscribeOfflineVault(() => setOfflineItems(listOfflineItems()));
   }, []);
 
   useEffect(() => {
@@ -1074,10 +1110,92 @@ export function SettingsPage({
 
       {activeAccountId && (
         <div className="space-y-2">
+          <div className="px-1 flex items-center justify-between">
+            <span className="text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
+              Offline Files on This Device
+            </span>
+            {offlineItems.length > 0 && (
+              <span className="mono text-[11px]" style={{ color: 'var(--ink-3)' }}>
+                {offlineItems.length} · {formatBytes(getOfflineTotalBytes())}
+              </span>
+            )}
+          </div>
+          <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden divide-y divide-[var(--border)]">
+            {offlineItems.length === 0 ? (
+              <div className="p-4 flex items-center gap-3 text-xs" style={{ color: 'var(--ink-3)' }}>
+                <CloudDownload size={16} className="shrink-0" />
+                <span>Pin important files from Details to open them without internet.</span>
+              </div>
+            ) : (
+              <>
+                {offlineItems.slice(0, 8).map((item) => (
+                  <div key={item.id} className="px-4 py-2.5 flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <div className="font-medium truncate">{item.name}</div>
+                      <div className="mono text-[11px]" style={{ color: 'var(--ink-3)' }}>
+                        {formatBytes(item.size)}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      title="Remove offline copy"
+                      onClick={() => void unpinFileOffline(item.accountId, item.id)}
+                      style={{ color: 'var(--ink-3)' }}
+                      className="p-1.5 rounded-full hover:bg-[var(--hover)] cursor-pointer shrink-0"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    void clearOfflineVault();
+                    onToast('Offline files cleared');
+                  }}
+                  style={{ color: 'var(--error)' }}
+                  className="w-full px-4 py-2.5 text-left text-xs font-medium hover:bg-red-500/5 cursor-pointer"
+                >
+                  Clear All Offline Files
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeAccountId && (
+        <div className="space-y-2">
           <div className="px-1 text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
             Maintenance
           </div>
           <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden divide-y divide-[var(--border)]">
+            <div className="p-4 flex items-center justify-between gap-3">
+              <div>
+                <div className="text-[13px] font-medium">Auto-Clean Trash (30 Days)</div>
+                <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
+                  Permanently remove trashed items older than 30 days
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(
+                  accounts.find((a) => a.id === activeAccountId)?.autoCleanTrashDays
+                )}
+                onChange={async (e) => {
+                  const days = e.target.checked ? 30 : 0;
+                  try {
+                    await api.updateAutoCleanTrash(activeAccountId, days);
+                    onAccountsChanged();
+                    onToast(days > 0 ? 'Auto-clean Trash enabled (30 days)' : 'Auto-clean Trash disabled');
+                  } catch (err) {
+                    onToast(err instanceof Error ? err.message : 'Failed to update');
+                  }
+                }}
+                className="accent-blue-600 w-4 h-4 shrink-0 cursor-pointer"
+              />
+            </div>
+
             <button
               type="button"
               onClick={() => onSyncNow(true)}
@@ -1271,6 +1389,102 @@ export function SettingsPage({
           </button>
         </div>
       </div>
+
+      <div className="space-y-2">
+        <div className="px-1 text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
+          Active Devices
+        </div>
+        <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden divide-y divide-[var(--border)]">
+          {sessions.length === 0 ? (
+            <div className="p-4 text-xs" style={{ color: 'var(--ink-3)' }}>
+              Active sessions appear here after your next sign-in.
+            </div>
+          ) : (
+            sessions.map((sess) => {
+              const isCurrent = Boolean(currentSessionId && sess.id === currentSessionId);
+              return (
+                <div key={sess.id} className="p-3.5 px-4 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
+                      style={{
+                        background: isCurrent ? 'var(--primary-soft)' : 'var(--surface)',
+                        color: isCurrent ? 'var(--primary)' : 'var(--ink-2)',
+                      }}
+                    >
+                      <MonitorSmartphone size={15} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-[13px] font-medium truncate">{sess.deviceLabel}</span>
+                        {isCurrent && (
+                          <span
+                            className="text-[10px] px-1.5 py-0.5 rounded-full font-medium shrink-0"
+                            style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
+                          >
+                            This device
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] mono truncate" style={{ color: 'var(--ink-3)' }}>
+                        {sess.actorLabel} · {sess.ipAddress || 'local'} · {formatRelative(sess.lastSeenAt)}
+                      </div>
+                    </div>
+                  </div>
+                  {!isCurrent && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        hapticTap();
+                        try {
+                          await api.revokeSession(sess.id);
+                          setSessions((prev) => prev.filter((x) => x.id !== sess.id));
+                          onToast('Device signed out');
+                        } catch (err) {
+                          onToast(err instanceof Error ? err.message : 'Failed to revoke session');
+                        }
+                      }}
+                      style={{ color: 'var(--error)' }}
+                      className="px-2.5 py-1 rounded-lg text-xs font-medium hover:bg-red-500/10 cursor-pointer shrink-0"
+                    >
+                      Sign Out
+                    </button>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+
+      {auditLogs.length > 0 && (
+        <div className="space-y-2">
+          <div className="px-1 flex items-center gap-1.5 text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
+            <History size={12.5} />
+            <span>Recent Security Activity</span>
+          </div>
+          <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden divide-y divide-[var(--border)]">
+            {auditLogs.slice(0, 15).map((log) => (
+              <div key={log.id} className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
+                <div className="min-w-0">
+                  <div className="font-medium truncate">
+                    {log.actor} · {log.action.replace(/_/g, ' ')}
+                  </div>
+                  {log.target && (
+                    <div className="text-[11px] truncate" style={{ color: 'var(--ink-3)' }}>
+                      {log.target}
+                    </div>
+                  )}
+                </div>
+                <div className="text-right shrink-0 mono text-[10.5px]" style={{ color: 'var(--ink-3)' }}>
+                  <div>{formatRelative(log.createdAt)}</div>
+                  {log.ipAddress && <div>{log.ipAddress}</div>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 

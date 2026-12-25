@@ -71,7 +71,7 @@ func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := s.auth.Sessions().SetOwnerSession(w, owner.OwnerEmail); err != nil {
+	if err := s.issueTrackedOwnerSession(w, r, owner.OwnerEmail, "Setup"); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create session")
 		return
 	}
@@ -104,7 +104,7 @@ func (s *Server) handlePassphraseLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if owner, err := s.auth.VerifyPassphrase(r.Context(), raw); err == nil {
-		if err := s.auth.Sessions().SetOwnerSession(w, owner.OwnerEmail); err != nil {
+		if err := s.issueTrackedOwnerSession(w, r, owner.OwnerEmail, "Passphrase"); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to create session")
 			return
 		}
@@ -115,7 +115,8 @@ func (s *Server) handlePassphraseLogin(w http.ResponseWriter, r *http.Request) {
 	if members, err := s.db.ListActiveMembers(r.Context()); err == nil {
 		for _, m := range members {
 			if crypto.VerifyArgon2id(m.PassphraseHash, raw) {
-				if err := s.auth.Sessions().SetMemberSession(w, m.ID); err != nil {
+				mCopy := m
+				if err := s.issueTrackedMemberSession(w, r, &mCopy, "Passphrase"); err != nil {
 					writeError(w, http.StatusInternalServerError, "failed to create session")
 					return
 				}
@@ -139,6 +140,10 @@ func (s *Server) handleRegenerateRecoveryPhrase(w http.ResponseWriter, r *http.R
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if sp, ok := s.auth.Sessions().VerifySession(r); ok && sp.SessionID != "" {
+		_ = s.db.RevokeActiveSession(r.Context(), sp.SessionID)
+		s.sessionTouches.Delete(sp.SessionID)
+	}
 	s.auth.Sessions().ClearOwnerSession(w)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -160,6 +165,7 @@ func (s *Server) handleVaultUnlockPassphrase(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusInternalServerError, "failed to unlock vault")
 		return
 	}
+	s.logSecurityEvent(r, "Owner", "vault_unlocked", "Passphrase")
 	writeJSON(w, http.StatusOK, map[string]bool{"vaultUnlocked": true})
 }
 
@@ -190,6 +196,7 @@ func (s *Server) handleVaultUnlockPasskeyFinish(w http.ResponseWriter, r *http.R
 		writeError(w, http.StatusInternalServerError, "failed to unlock vault")
 		return
 	}
+	s.logSecurityEvent(r, "Owner", "vault_unlocked", "Passkey")
 	writeJSON(w, http.StatusOK, map[string]bool{"vaultUnlocked": true})
 }
 
@@ -232,6 +239,11 @@ func (s *Server) handleDeletePasskey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	actor := "Owner"
+	if !p.IsOwner && p.Member != nil {
+		actor = p.Member.DisplayName
+	}
+	s.logSecurityEvent(r, actor, "passkey_deleted", "Passkey #"+strconv.FormatInt(id, 10))
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -265,6 +277,11 @@ func (s *Server) handleFinishPasskeyRegister(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	actor := "Owner"
+	if !p.IsOwner && p.Member != nil {
+		actor = p.Member.DisplayName
+	}
+	s.logSecurityEvent(r, actor, "passkey_added", rec.Name)
 	writeJSON(w, http.StatusCreated, rec)
 }
 
@@ -288,7 +305,7 @@ func (s *Server) handleFinishPasskeyLogin(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if res.Member != nil {
-		if err := s.auth.Sessions().SetMemberSession(w, res.Member.ID); err != nil {
+		if err := s.issueTrackedMemberSession(w, r, res.Member, "Passkey"); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to create session")
 			return
 		}
@@ -296,7 +313,7 @@ func (s *Server) handleFinishPasskeyLogin(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "member"})
 		return
 	}
-	if err := s.auth.Sessions().SetOwnerSession(w, res.Owner.OwnerEmail); err != nil {
+	if err := s.issueTrackedOwnerSession(w, r, res.Owner.OwnerEmail, "Passkey"); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create session")
 		return
 	}
@@ -379,7 +396,7 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, s.cfg.FrontendURL+"/?error=unauthorized_google_account", http.StatusFound)
 		return
 	}
-	if err := s.auth.Sessions().SetOwnerSession(w, owner.OwnerEmail); err != nil {
+	if err := s.issueTrackedOwnerSession(w, r, owner.OwnerEmail, "Google"); err != nil {
 		http.Redirect(w, r, s.cfg.FrontendURL+"/?error=session_error", http.StatusFound)
 		return
 	}
