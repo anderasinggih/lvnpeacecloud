@@ -17,11 +17,11 @@ type ListFilesParams struct {
 	AccountID        int64
 	ParentID         string
 	RootID           string
-	Section          string // drive | recent | starred | trash
-	FileType         string // "" | all | folder | image | video | pdf | doc | code | archive | other
+	Section          string
+	FileType         string
 	TagID            int64
-	SortBy           string // name | modified | size
-	SortDir          string // asc | desc
+	SortBy           string
+	SortDir          string
 	Limit            int
 	Offset           int
 	IncludeProtected bool
@@ -115,8 +115,14 @@ func SanitizeSort(sortBy, sortDir string) (string, string) {
 	switch strings.ToLower(sortBy) {
 	case "modified":
 		col = "f.modified_time"
+	case "created":
+		col = "f.created_time"
 	case "size":
 		col = "f.size"
+	case "kind":
+		col = "f.file_type"
+	case "starred":
+		col = "f.starred"
 	}
 	dir := "ASC"
 	if strings.EqualFold(sortDir, "desc") {
@@ -149,12 +155,17 @@ func (d *DB) ListFiles(ctx context.Context, p ListFilesParams) ([]model.FileReco
 		args = append(args, p.AccountID, p.AccountID)
 	}
 
+	secondaryOrder := ""
+	if col != "f.name" {
+		secondaryOrder = ", f.name ASC"
+	}
+
 	where = append(where, "f.account_id = ?", "f.owned_by_me = 1")
 	if p.TagID > 0 {
 		join = "INNER JOIN file_tags ft ON ft.account_id = f.account_id AND ft.file_id = f.id AND ft.tag_id = ?"
 		args = append(args, p.TagID, p.AccountID)
 		where = append(where, "f.trashed = 0")
-		order = fmt.Sprintf("ORDER BY f.is_folder DESC, %s %s", col, dir)
+		order = fmt.Sprintf("ORDER BY f.is_folder DESC, %s %s%s", col, dir, secondaryOrder)
 	} else {
 		args = append(args, p.AccountID)
 		switch p.Section {
@@ -166,10 +177,10 @@ func (d *DB) ListFiles(ctx context.Context, p ListFilesParams) ([]model.FileReco
 			}
 		case "starred":
 			where = append(where, "f.trashed = 0", "f.starred = 1")
-			order = fmt.Sprintf("ORDER BY f.is_folder DESC, %s %s", col, dir)
+			order = fmt.Sprintf("ORDER BY f.is_folder DESC, %s %s%s", col, dir, secondaryOrder)
 		case "trash":
 			where = append(where, "f.trashed = 1")
-			order = "ORDER BY f.modified_time DESC"
+			order = fmt.Sprintf("ORDER BY f.is_folder DESC, %s %s%s", col, dir, secondaryOrder)
 		default:
 			where = append(where, "f.trashed = 0")
 			if p.FileType != "" && p.FileType != "all" {
@@ -183,7 +194,7 @@ func (d *DB) ListFiles(ctx context.Context, p ListFilesParams) ([]model.FileReco
 				where = append(where, "f.parent_id = ?")
 				args = append(args, parentID)
 			}
-			order = fmt.Sprintf("ORDER BY f.is_folder DESC, %s %s", col, dir)
+			order = fmt.Sprintf("ORDER BY f.is_folder DESC, %s %s%s", col, dir, secondaryOrder)
 		}
 	}
 
@@ -309,6 +320,25 @@ func (d *DB) SearchFiles(ctx context.Context, accountID int64, rawQuery, fileTyp
 		return nil, mode, err
 	}
 	return items, mode, nil
+}
+
+func (d *DB) GetFileMeta(ctx context.Context, accountID int64, fileID string) (*model.FileRecord, error) {
+	row := d.sql.QueryRowContext(ctx, fmt.Sprintf(`
+		SELECT %s
+		FROM files f
+		LEFT JOIN files p ON p.account_id = f.account_id AND p.id = f.parent_id
+		LEFT JOIN protected_folders pf ON pf.account_id = f.account_id AND pf.folder_id = f.id
+		WHERE f.account_id = ? AND f.id = ?
+	`, fileSelectCols), accountID, fileID)
+
+	f, err := scanFile(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &f, nil
 }
 
 func (d *DB) GetFile(ctx context.Context, accountID int64, fileID string) (*model.FileRecord, error) {

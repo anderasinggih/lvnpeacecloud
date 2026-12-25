@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 
 	"lvnpeace/backend/internal/db"
 	"lvnpeace/backend/internal/storage"
@@ -27,7 +28,7 @@ func (s *Server) requireVaultForItem(w http.ResponseWriter, r *http.Request, acc
 	if itemID == "" || itemID == "root" {
 		return true
 	}
-	if f, err := s.db.GetFile(r.Context(), accountID, itemID); err == nil && f.Trashed {
+	if f, err := s.db.GetFileMeta(r.Context(), accountID, itemID); err == nil && f.Trashed {
 		writeVaultLocked(w, "trash")
 		return false
 	}
@@ -352,19 +353,94 @@ func (s *Server) handleBatchDeleteFiles(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	deleted := 0
-	failed := 0
-	var lastErr string
+	var (
+		mu      sync.Mutex
+		wg      sync.WaitGroup
+		sem     = make(chan struct{}, 8)
+		deleted int
+		failed  int
+		lastErr string
+	)
 	for _, id := range body.FileIDs {
-		if err := s.provider.DeleteFile(r.Context(), accountID, id); err != nil {
-			failed++
-			lastErr = err.Error()
-			continue
-		}
-		deleted++
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(fileID string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if err := s.provider.DeleteFile(r.Context(), accountID, fileID); err != nil {
+				mu.Lock()
+				failed++
+				lastErr = err.Error()
+				mu.Unlock()
+				return
+			}
+			mu.Lock()
+			deleted++
+			mu.Unlock()
+		}(id)
 	}
+	wg.Wait()
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"deleted":   deleted,
+		"failed":    failed,
+		"lastError": lastErr,
+	})
+}
+
+func (s *Server) handleBatchTrashFiles(w http.ResponseWriter, r *http.Request) {
+	accountID, err := s.resolveAccountID(r)
+	if err != nil || accountID == 0 {
+		writeError(w, http.StatusBadRequest, "account required")
+		return
+	}
+	var body struct {
+		FileIDs []string `json:"fileIds"`
+		Trashed bool     `json:"trashed"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.FileIDs) == 0 {
+		writeError(w, http.StatusBadRequest, "fileIds is required")
+		return
+	}
+	for _, id := range body.FileIDs {
+		if !s.requireVaultForItem(w, r, accountID, id) {
+			return
+		}
+	}
+
+	trashedVal := body.Trashed
+	patch := storage.UpdatePatch{Trashed: &trashedVal}
+
+	var (
+		mu      sync.Mutex
+		wg      sync.WaitGroup
+		sem     = make(chan struct{}, 8)
+		updated int
+		failed  int
+		lastErr string
+	)
+	for _, id := range body.FileIDs {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(fileID string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if _, err := s.provider.UpdateFile(r.Context(), accountID, fileID, patch); err != nil {
+				mu.Lock()
+				failed++
+				lastErr = err.Error()
+				mu.Unlock()
+				return
+			}
+			mu.Lock()
+			updated++
+			mu.Unlock()
+		}(id)
+	}
+	wg.Wait()
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"updated":   updated,
 		"failed":    failed,
 		"lastError": lastErr,
 	})

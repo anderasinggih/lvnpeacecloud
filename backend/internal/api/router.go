@@ -110,6 +110,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/files/copy", s.requireAuth(s.handleCopyFiles))
 	mux.HandleFunc("DELETE /api/files/{id}", s.requireAuth(s.handleDeleteFile))
 	mux.HandleFunc("POST /api/files/batch-delete", s.requireAuth(s.handleBatchDeleteFiles))
+	mux.HandleFunc("POST /api/files/batch-trash", s.requireAuth(s.handleBatchTrashFiles))
 	mux.HandleFunc("POST /api/trash/empty", s.requireAuth(s.handleEmptyTrash))
 
 	mux.HandleFunc("POST /api/uploads/check-conflicts", s.requireAuth(s.handleCheckUploadConflicts))

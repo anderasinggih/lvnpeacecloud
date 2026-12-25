@@ -308,6 +308,12 @@ export const api = {
       headers: withAccount(accountId),
       body: JSON.stringify({ fileIds }),
     }),
+  batchTrashFiles: (accountId: number, fileIds: string[], trashed: boolean) =>
+    request<{ updated: number; failed: number; lastError?: string }>('/api/files/batch-trash', {
+      method: 'POST',
+      headers: withAccount(accountId),
+      body: JSON.stringify({ fileIds, trashed }),
+    }),
   emptyTrash: (accountId: number) =>
     request<{ ok: boolean }>('/api/trash/empty', {
       method: 'POST',

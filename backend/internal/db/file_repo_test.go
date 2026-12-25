@@ -45,3 +45,25 @@ func TestSearchStrategy(t *testing.T) {
 		t.Fatalf("unexpected like strategy for short token: mode=%q expr=%q", mode, expr)
 	}
 }
+
+func TestSanitizeSort(t *testing.T) {
+	cases := []struct {
+		by, dir   string
+		wantCol   string
+		wantOrder string
+	}{
+		{"name", "asc", "f.name", "ASC"},
+		{"modified", "desc", "f.modified_time", "DESC"},
+		{"created", "desc", "f.created_time", "DESC"},
+		{"size", "desc", "f.size", "DESC"},
+		{"kind", "asc", "f.file_type", "ASC"},
+		{"starred", "desc", "f.starred", "DESC"},
+		{"unknown", "invalid", "f.name", "ASC"},
+	}
+	for _, tc := range cases {
+		col, dir := SanitizeSort(tc.by, tc.dir)
+		if col != tc.wantCol || dir != tc.wantOrder {
+			t.Errorf("SanitizeSort(%q, %q) = (%q, %q), want (%q, %q)", tc.by, tc.dir, col, dir, tc.wantCol, tc.wantOrder)
+		}
+	}
+}

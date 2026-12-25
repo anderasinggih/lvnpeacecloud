@@ -94,7 +94,7 @@ func (p *Provider) UpdateFile(ctx context.Context, accountID int64, fileID strin
 	if err != nil {
 		return model.FileRecord{}, err
 	}
-	existing, err := p.db.GetFile(ctx, accountID, fileID)
+	existing, err := p.db.GetFileMeta(ctx, accountID, fileID)
 	if err != nil {
 		return model.FileRecord{}, err
 	}
@@ -248,7 +248,7 @@ func copyFileName(name string, isFolder bool) string {
 
 func (p *Provider) DeleteFile(ctx context.Context, accountID int64, fileID string) error {
 	var deletedSize int64
-	if existing, err := p.db.GetFile(ctx, accountID, fileID); err == nil && !existing.IsFolder {
+	if existing, err := p.db.GetFileMeta(ctx, accountID, fileID); err == nil && !existing.IsFolder {
 		deletedSize = existing.Size
 	}
 	srv, err := p.oauth.DriveService(ctx, accountID)

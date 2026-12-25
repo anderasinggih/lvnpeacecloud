@@ -187,11 +187,28 @@ html.dark .ios-glass {
   animation: ios-toast-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes ios-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--surface) 25%,
+    var(--hover) 50%,
+    var(--surface) 75%
+  );
+  background-size: 200% 100%;
+  animation: ios-shimmer 1.5s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ios-backdrop-in,
   .ios-sheet-up,
   .ios-pop-in,
-  .ios-toast-in {
+  .ios-toast-in,
+  .skeleton-shimmer {
     animation: none !important;
   }
 }
@@ -246,7 +263,7 @@ html.dark .ios-glass {
 
 .photo-tile {
   position: relative;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 1 / 1;
   border-radius: 12px;
   overflow: hidden;
   cursor: pointer;

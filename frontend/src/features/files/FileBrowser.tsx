@@ -33,13 +33,13 @@ interface FileBrowserProps {
 
 const SCALE_PRESETS: Record<
   number,
-  { folderIcon: number; folderCol: number; mediaCol: number; docCol: number; docPreviewH: string }
+  { folderIcon: number; folderCol: number; mediaCol: number; mediaVw: number; docCol: number }
 > = {
-  1: { folderIcon: 48, folderCol: 88, mediaCol: 112, docCol: 136, docPreviewH: 'h-16' },
-  2: { folderIcon: 58, folderCol: 102, mediaCol: 148, docCol: 162, docPreviewH: 'h-20' },
-  3: { folderIcon: 68, folderCol: 112, mediaCol: 186, docCol: 188, docPreviewH: 'h-24' },
-  4: { folderIcon: 78, folderCol: 132, mediaCol: 232, docCol: 220, docPreviewH: 'h-28' },
-  5: { folderIcon: 90, folderCol: 156, mediaCol: 288, docCol: 256, docPreviewH: 'h-32' },
+  1: { folderIcon: 48, folderCol: 88, mediaCol: 96, mediaVw: 22, docCol: 124 },
+  2: { folderIcon: 58, folderCol: 102, mediaCol: 124, mediaVw: 29, docCol: 148 },
+  3: { folderIcon: 68, folderCol: 112, mediaCol: 156, mediaVw: 30, docCol: 168 },
+  4: { folderIcon: 78, folderCol: 132, mediaCol: 204, mediaVw: 44, docCol: 204 },
+  5: { folderIcon: 90, folderCol: 156, mediaCol: 256, mediaVw: 46, docCol: 240 },
 };
 
 function monthGroupKey(f: FileRecord): { key: string; label: string; sortTs: number } {
@@ -214,11 +214,48 @@ export function FileBrowser({
   }, [photoTimeline, files]);
 
   if (loading && files.length === 0) {
+    if (view === 'list') {
+      return (
+        <div style={{ background: 'var(--card)' }} className="rounded-xl b-all overflow-hidden divide-y divide-[var(--border)]">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className="px-3.5 py-3 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 flex-1 min-w-0">
+                <div className="w-8 h-8 rounded-lg skeleton-shimmer shrink-0" />
+                <div className="flex-1 space-y-1.5 min-w-0">
+                  <div className="h-3.5 rounded-md skeleton-shimmer" style={{ width: `${42 + ((i * 19) % 38)}%` }} />
+                  <div className="h-2.5 w-24 rounded-md skeleton-shimmer sm:hidden" />
+                </div>
+              </div>
+              <div className="hidden sm:block h-3 w-20 rounded-md skeleton-shimmer shrink-0" />
+              <div className="hidden sm:block h-3 w-12 rounded-md skeleton-shimmer shrink-0" />
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    const skScale = SCALE_PRESETS[gridScale] || SCALE_PRESETS[3];
     return (
-      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
-        {Array.from({ length: 8 }).map((_, i) => (
-          <div key={i} style={{ background: 'var(--card)' }} className="h-32 rounded-xl b-all animate-pulse" />
-        ))}
+      <div className="space-y-5">
+        <div
+          className="grid gap-2"
+          style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${skScale.folderCol}px, 28vw), 1fr))` }}
+        >
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="flex flex-col items-center gap-2 p-2">
+              <div className="w-16 h-13 rounded-xl skeleton-shimmer" />
+              <div className="h-3 w-14 rounded-md skeleton-shimmer" />
+            </div>
+          ))}
+        </div>
+        <div
+          className="grid gap-2"
+          style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${skScale.mediaCol}px, ${skScale.mediaVw}vw), 1fr))` }}
+        >
+          {Array.from({ length: 9 }).map((_, i) => (
+            <div key={i} className="aspect-square rounded-xl skeleton-shimmer" />
+          ))}
+        </div>
       </div>
     );
   }
@@ -279,7 +316,7 @@ export function FileBrowser({
   if (view === 'list') {
     return (
       <div style={{ background: 'var(--card)' }} className="rounded-xl b-all overflow-hidden select-none">
-        <table className="w-full text-left border-collapse text-[13px]">
+        <table className="w-full table-fixed text-left border-collapse text-[13px]">
           <thead className="hidden sm:table-header-group">
             <tr className="b-b text-xs" style={{ background: 'var(--bg)', color: 'var(--ink-3)' }}>
               <th className="py-2.5 px-3.5 font-medium">
@@ -315,7 +352,7 @@ export function FileBrowser({
                   <SortArrow col="size" />
                 </button>
               </th>
-              <th className="py-2.5 px-3 w-16 text-right" />
+              <th className="py-2.5 px-2 w-10 sm:w-14 text-right" />
             </tr>
           </thead>
           <tbody>
@@ -357,7 +394,12 @@ export function FileBrowser({
                           )}
                         </div>
                       ) : (
-                        <FileIcon fileType={f.fileType} size={18} locked={f.isFolder && f.protected} />
+                        <FileIcon
+                          fileType={f.fileType}
+                          size={18}
+                          locked={f.isFolder && f.protected}
+                          color={f.isFolder ? f.tags?.[0]?.color : undefined}
+                        />
                       )}
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 min-w-0">
@@ -390,7 +432,7 @@ export function FileBrowser({
                   <td className="py-2.5 px-3 mono text-xs text-right hidden sm:table-cell whitespace-nowrap" style={{ color: 'var(--ink-2)' }}>
                     {f.isFolder && f.size === 0 ? 'Empty' : formatBytes(f.size)}
                   </td>
-                  <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                  <td className="py-2.5 px-2 sm:px-3 w-10 sm:w-14 text-right whitespace-nowrap">
                     <div className="inline-flex items-center gap-1">
                       <button
                         type="button"
@@ -498,7 +540,7 @@ export function FileBrowser({
             </div>
             <div
               className="grid gap-2"
-              style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.mediaCol}px, 44vw), 1fr))` }}
+              style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.mediaCol}px, ${scale.mediaVw}vw), 1fr))` }}
             >
               {group.items.map(renderPhotoTile)}
             </div>
@@ -559,7 +601,11 @@ export function FileBrowser({
                       background: selected ? 'var(--selected)' : 'transparent',
                     }}
                   >
-                    <MacFolderIcon size={scale.folderIcon} locked={f.protected} />
+                    <MacFolderIcon
+                      size={scale.folderIcon}
+                      locked={f.protected}
+                      color={f.tags?.[0]?.color}
+                    />
                     {selectMode && (
                       <div className="absolute -top-0.5 -right-0.5 pointer-events-none">
                         <SelectBadge checked={selected} />
@@ -598,7 +644,7 @@ export function FileBrowser({
           )}
           <div
             className="grid gap-2"
-            style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.mediaCol}px, 45vw), 1fr))` }}
+            style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.mediaCol}px, ${scale.mediaVw}vw), 1fr))` }}
           >
             {media.map(renderPhotoTile)}
           </div>
@@ -640,7 +686,7 @@ export function FileBrowser({
               >
                 <div
                   style={{ background: 'var(--bg)' }}
-                  className={`${scale.docPreviewH} b-b flex flex-col items-center justify-center gap-1 relative overflow-hidden`}
+                  className="aspect-square b-b flex flex-col items-center justify-center gap-1.5 relative overflow-hidden"
                 >
                   {f.thumbnailLink ? (
                     <img

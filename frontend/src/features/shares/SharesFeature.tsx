@@ -19,12 +19,32 @@ import { Modal } from '../../ui/Modal';
 
 interface SharesViewProps {
   shares: ShareLink[];
+  loading?: boolean;
   onRevoke: (id: number) => Promise<void> | void;
   onToast: (msg: string) => void;
 }
 
-export function SharesView({ shares, onRevoke, onToast }: SharesViewProps) {
+export function SharesView({ shares, loading = false, onRevoke, onToast }: SharesViewProps) {
   const [revokeTarget, setRevokeTarget] = useState<ShareLink | null>(null);
+
+  if (loading && shares.length === 0) {
+    return (
+      <div className="space-y-2.5">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <div key={i} style={{ background: 'var(--card)' }} className="p-3.5 rounded-xl b-all flex items-center justify-between gap-3">
+            <div className="space-y-2 flex-1 min-w-0">
+              <div className="h-4 w-44 rounded-md skeleton-shimmer" />
+              <div className="h-3 w-56 max-w-full rounded-md skeleton-shimmer" />
+            </div>
+            <div className="flex gap-1.5 shrink-0">
+              <div className="h-8 w-16 rounded-lg skeleton-shimmer" />
+              <div className="h-8 w-16 rounded-lg skeleton-shimmer" />
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
 
   if (shares.length === 0) {
     return (

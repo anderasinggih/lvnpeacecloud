@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { hapticTap } from '../lib/haptics';
 
 interface UseMobileEdgeSwipeArgs {
   enabled: boolean;
@@ -6,18 +7,29 @@ interface UseMobileEdgeSwipeArgs {
   onForward: () => void;
 }
 
-const EDGE_PX = 26;
-const TRIGGER_DX = 56;
+export interface EdgeSwipeState {
+  edge: 'left' | 'right' | null;
+  progress: number;
+  ready: boolean;
+}
 
-export function useMobileEdgeSwipe({ enabled, onBack, onForward }: UseMobileEdgeSwipeArgs) {
+const EDGE_PX = 26;
+const TRIGGER_DX = 64;
+
+export function useMobileEdgeSwipe({ enabled, onBack, onForward }: UseMobileEdgeSwipeArgs): EdgeSwipeState {
+  const [state, setState] = useState<EdgeSwipeState>({ edge: null, progress: 0, ready: false });
+
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      setState({ edge: null, progress: 0, ready: false });
+      return;
+    }
 
     let edge: 'left' | 'right' | null = null;
     let startX = 0;
     let startY = 0;
     let lockedHorizontal = false;
-    let triggered = false;
+    let isReady = false;
 
     const onStart = (e: TouchEvent) => {
       if (window.innerWidth >= 768 || e.touches.length !== 1) return;
@@ -33,7 +45,7 @@ export function useMobileEdgeSwipe({ enabled, onBack, onForward }: UseMobileEdge
       startX = t.clientX;
       startY = t.clientY;
       lockedHorizontal = false;
-      triggered = false;
+      isReady = false;
     };
 
     const onMove = (e: TouchEvent) => {
@@ -53,21 +65,25 @@ export function useMobileEdgeSwipe({ enabled, onBack, onForward }: UseMobileEdge
 
       if (e.cancelable) e.preventDefault();
 
-      if (!triggered) {
-        if (edge === 'left' && dx >= TRIGGER_DX) {
-          triggered = true;
-          onBack();
-        } else if (edge === 'right' && dx <= -TRIGGER_DX) {
-          triggered = true;
-          onForward();
-        }
+      const signed = edge === 'left' ? Math.max(0, dx) : Math.max(0, -dx);
+      const progress = Math.min(1, signed / TRIGGER_DX);
+      const nextReady = signed >= TRIGGER_DX;
+      if (nextReady && !isReady) {
+        hapticTap();
       }
+      isReady = nextReady;
+      setState({ edge, progress, ready: nextReady });
     };
 
     const onEnd = () => {
+      if (edge && lockedHorizontal && isReady) {
+        if (edge === 'left') onBack();
+        else onForward();
+      }
       edge = null;
       lockedHorizontal = false;
-      triggered = false;
+      isReady = false;
+      setState({ edge: null, progress: 0, ready: false });
     };
 
     window.addEventListener('touchstart', onStart, { passive: true });
@@ -81,4 +97,6 @@ export function useMobileEdgeSwipe({ enabled, onBack, onForward }: UseMobileEdge
       window.removeEventListener('touchcancel', onEnd);
     };
   }, [enabled, onBack, onForward]);
+
+  return state;
 }

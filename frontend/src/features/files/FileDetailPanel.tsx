@@ -17,7 +17,7 @@ import {
   Share,
   Trash2,
 } from 'lucide-react';
-import { formatBytes, formatDate, getExt, isExtractableArchive } from '../../lib/format';
+import { formatBytes, formatDate, formatDateFull, getExt, isExtractableArchive } from '../../lib/format';
 import { hapticTap } from '../../lib/haptics';
 import type { FileRecord } from '../../lib/types';
 import { FileIcon } from '../../ui/FileIcon';
@@ -351,7 +351,12 @@ export function FileDetailContent({
             style={{ background: isSheet ? 'var(--surface)' : 'var(--bg)' }}
             className="h-24 rounded-2xl flex flex-col items-center justify-center gap-1.5"
           >
-            <FileIcon fileType={file.fileType} size={file.isFolder ? 52 : 34} locked={file.isFolder && file.protected} />
+            <FileIcon
+              fileType={file.fileType}
+              size={file.isFolder ? 52 : 34}
+              locked={file.isFolder && file.protected}
+              color={file.isFolder ? file.tags?.[0]?.color : undefined}
+            />
             {!file.isFolder && (
               <span className="mono text-[11px] font-medium" style={{ color: 'var(--ink-3)' }}>
                 {getExt(file.name)}
@@ -574,15 +579,22 @@ export function FileDetailContent({
             )}
           </div>
 
-          <div className={`flex items-center justify-between px-3.5 py-2.5 ${file.md5Checksum ? 'b-b' : ''}`}>
-            <span style={{ color: 'var(--ink-3)' }}>Modified</span>
-            <span className="mono">{formatDate(file.modifiedTime)}</span>
+          <div className={`flex items-center justify-between gap-2 px-3.5 py-2.5 ${file.createdTime || file.md5Checksum ? 'b-b' : ''}`}>
+            <span style={{ color: 'var(--ink-3)' }} className="shrink-0">Modified</span>
+            <span className="mono text-right truncate">{formatDateFull(file.modifiedTime)}</span>
           </div>
 
+          {file.createdTime && (
+            <div className={`flex items-center justify-between gap-2 px-3.5 py-2.5 ${file.md5Checksum ? 'b-b' : ''}`}>
+              <span style={{ color: 'var(--ink-3)' }} className="shrink-0">Created</span>
+              <span className="mono text-right truncate">{formatDateFull(file.createdTime)}</span>
+            </div>
+          )}
+
           {file.md5Checksum && (
-            <div className="flex items-center justify-between px-3.5 py-2.5">
-              <span style={{ color: 'var(--ink-3)' }}>MD5</span>
-              <span className="mono" style={{ color: 'var(--ink-2)' }}>
+            <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+              <span style={{ color: 'var(--ink-3)' }} className="shrink-0">MD5</span>
+              <span className="mono text-right truncate" style={{ color: 'var(--ink-2)' }}>
                 {file.md5Checksum.slice(0, 12)}…
               </span>
             </div>

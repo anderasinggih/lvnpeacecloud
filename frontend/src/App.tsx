@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Cloud, Lock, RefreshCw, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Cloud, Lock, RefreshCw, X } from 'lucide-react';
 import { ApiError, api } from './lib/api';
 import { copyFileToOSClipboard, type ClipboardBuffer } from './lib/clipboard';
 import { extractInputFiles } from './lib/folderUpload';
@@ -615,16 +615,54 @@ function AuthenticatedApp() {
     [requestTrashFiles]
   );
 
+  const removeFilesOptimistically = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 0) return;
+      const removeSet = new Set(ids);
+      qc.setQueriesData<FileRecord[]>({ queryKey: ['files'] }, (old) =>
+        Array.isArray(old) ? old.filter((f) => !removeSet.has(f.id)) : old
+      );
+    },
+    [qc]
+  );
+
   const handleRestoreFile = useCallback(
     async (f: FileRecord) => {
       if (!accId) return;
-      await api.updateFile(accId, f.id, { trashed: false });
+      removeFilesOptimistically([f.id]);
       clearSelection();
       setMobileSheetOpen(false);
-      refreshData();
       showToast(`Restored "${f.name}"`);
+      try {
+        await api.updateFile(accId, f.id, { trashed: false });
+        refreshData();
+      } catch (err) {
+        refreshData();
+        showToast(err instanceof Error ? err.message : 'Restore failed');
+      }
     },
-    [accId, clearSelection, refreshData, showToast]
+    [accId, clearSelection, refreshData, removeFilesOptimistically, showToast]
+  );
+
+  const handleBulkRestore = useCallback(
+    async (targets: FileRecord[]) => {
+      if (!accId || targets.length === 0) return;
+      const ids = targets.map((f) => f.id);
+      removeFilesOptimistically(ids);
+      clearSelection();
+      showToast(ids.length === 1 ? `Restored "${targets[0].name}"` : `Restored ${ids.length} items`);
+      try {
+        const res = await api.batchTrashFiles(accId, ids, false);
+        refreshData();
+        if (res.failed > 0) {
+          showToast(`Restored ${res.updated} items (${res.failed} failed)`);
+        }
+      } catch (err) {
+        refreshData();
+        showToast(err instanceof Error ? err.message : 'Restore failed');
+      }
+    },
+    [accId, clearSelection, refreshData, removeFilesOptimistically, showToast]
   );
 
   const handleDeletePermanentFile = useCallback((f: FileRecord) => {
@@ -640,6 +678,7 @@ function AuthenticatedApp() {
       if (section === 'trash' && files.length > 1 && total >= files.length) {
         onProgress(Math.max(1, Math.floor(total / 2)), total);
         await api.emptyTrash(accId);
+        removeFilesOptimistically(targets.map((f) => f.id));
         onProgress(total, total);
         clearSelection();
         refreshData();
@@ -650,6 +689,7 @@ function AuthenticatedApp() {
 
       if (total === 1) {
         await api.deleteFile(accId, targets[0].id);
+        removeFilesOptimistically([targets[0].id]);
         onProgress(1, 1);
         clearSelection();
         refreshData();
@@ -658,7 +698,7 @@ function AuthenticatedApp() {
         return;
       }
 
-      const batchSize = 10;
+      const batchSize = 24;
       let done = 0;
       let succeeded = 0;
       let failed = 0;
@@ -666,13 +706,12 @@ function AuthenticatedApp() {
 
       for (let i = 0; i < total; i += batchSize) {
         const chunk = targets.slice(i, i + batchSize);
-        const res = await api.batchDeleteFiles(
-          accId,
-          chunk.map((f) => f.id)
-        );
+        const ids = chunk.map((f) => f.id);
+        const res = await api.batchDeleteFiles(accId, ids);
         succeeded += res.deleted;
         failed += res.failed;
         if (res.lastError) lastError = res.lastError;
+        if (res.deleted > 0) removeFilesOptimistically(ids);
         done += chunk.length;
         onProgress(done, total);
       }
@@ -727,22 +766,30 @@ function AuthenticatedApp() {
   const executeTrashFiles = useCallback(
     async (targets: FileRecord[]) => {
       if (!accId || targets.length === 0) return;
-      if (targets.length === 1) {
-        await api.updateFile(accId, targets[0].id, { trashed: true });
-        clearSelection();
-        refreshData();
-        playTrash();
-        showToast('Moved to Trash');
-        return;
-      }
+      const ids = targets.map((f) => f.id);
+      removeFilesOptimistically(ids);
+      clearSelection();
       playTrash();
-      await runBatchAction(
-        targets,
-        (f) => api.updateFile(accId, f.id, { trashed: true }),
-        `Moved ${targets.length} items to Trash`
-      );
+      showToast(ids.length === 1 ? 'Moved to Trash' : `Moved ${ids.length} items to Trash`);
+
+      void (async () => {
+        try {
+          if (ids.length === 1) {
+            await api.updateFile(accId, ids[0], { trashed: true });
+          } else {
+            const res = await api.batchTrashFiles(accId, ids, true);
+            if (res.failed > 0) {
+              showToast(`Moved ${res.updated} items (${res.failed} failed)`);
+            }
+          }
+          refreshData();
+        } catch (err) {
+          refreshData();
+          showToast(err instanceof Error ? err.message : 'Failed to move to Trash');
+        }
+      })();
     },
-    [accId, clearSelection, refreshData, runBatchAction, showToast]
+    [accId, clearSelection, refreshData, removeFilesOptimistically, showToast]
   );
 
   const openFolder = useCallback(
@@ -946,7 +993,7 @@ function AuthenticatedApp() {
     },
   });
 
-  useMobileEdgeSwipe({
+  const edgeSwipe = useMobileEdgeSwipe({
     enabled: authenticated && !previewFile && !sidebarOpen && !mobileSheetOpen,
     onBack: () => window.history.back(),
     onForward: () => window.history.forward(),
@@ -1010,8 +1057,14 @@ function AuthenticatedApp() {
 
   if (authQuery.isLoading) {
     return (
-      <div className="min-h-[100svh] md:h-full flex items-center justify-center text-xs" style={{ color: 'var(--ink-3)', background: 'var(--bg)' }}>
-        Loading LVN Drive...
+      <div className="min-h-[100svh] md:h-full flex flex-col items-center justify-center gap-3 p-6" style={{ background: 'var(--bg)' }}>
+        <div
+          className="w-11 h-11 rounded-2xl flex items-center justify-center animate-pulse"
+          style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
+        >
+          <Cloud size={22} />
+        </div>
+        <div className="h-2.5 w-24 rounded-full skeleton-shimmer" />
       </div>
     );
   }
@@ -1214,7 +1267,18 @@ function AuthenticatedApp() {
 
             <main
               ref={mainScrollRef}
-              className="flex-1 min-w-0 md:overflow-y-auto mobile-no-scrollbar px-2.5 sm:px-5 canvas-scroll-pad pb-safe-dock md:pb-6"
+              style={
+                edgeSwipe.edge
+                  ? {
+                      transform: `translate3d(${(edgeSwipe.edge === 'left' ? 1 : -1) * Math.round(edgeSwipe.progress * 18)}px, 0, 0)`,
+                      transition: 'none',
+                    }
+                  : {
+                      transform: 'translate3d(0, 0, 0)',
+                      transition: 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                    }
+              }
+              className="flex-1 min-w-0 overflow-x-clip md:overflow-y-auto mobile-no-scrollbar px-2.5 sm:px-5 canvas-scroll-pad pb-safe-dock md:pb-6"
               onClick={() => {
                 if (!selectMode && selectedIds.size > 0) clearSelection();
               }}
@@ -1250,24 +1314,19 @@ function AuthenticatedApp() {
                 <>
                   {(pullPx > 8 || pullRefreshing) && (
                     <div
-                      style={{ height: Math.max(pullRefreshing ? 36 : 0, Math.min(pullPx, 48)) }}
-                      className="md:hidden flex items-center justify-center overflow-hidden transition-all duration-150 mb-1"
+                      style={{ height: Math.max(pullRefreshing ? 32 : 0, Math.min(pullPx, 44)), color: 'var(--ink-3)' }}
+                      className="md:hidden flex items-center justify-center gap-1.5 overflow-hidden transition-all duration-150 mb-1 text-xs font-medium"
                     >
-                      <span
-                        style={{ background: 'var(--card)', color: 'var(--ink-2)', borderColor: 'var(--border)' }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-medium"
-                      >
-                        <RefreshCw
-                          size={12}
-                          className={pullRefreshing ? 'animate-spin' : ''}
-                          style={{
-                            color: 'var(--primary)',
-                            transform: pullRefreshing ? undefined : `rotate(${Math.min(180, pullPx * 2.5)}deg)`,
-                          }}
-                        />
-                        <span>
-                          {pullRefreshing ? 'Syncing...' : readyToRelease ? 'Release to sync' : 'Pull to sync'}
-                        </span>
+                      <RefreshCw
+                        size={13}
+                        className={pullRefreshing ? 'animate-spin' : ''}
+                        style={{
+                          color: pullRefreshing || readyToRelease ? 'var(--primary)' : 'var(--ink-3)',
+                          transform: pullRefreshing ? undefined : `rotate(${Math.min(180, pullPx * 2.5)}deg)`,
+                        }}
+                      />
+                      <span>
+                        {pullRefreshing ? 'Syncing...' : readyToRelease ? 'Release to sync' : 'Pull to sync'}
                       </span>
                     </div>
                   )}
@@ -1360,6 +1419,7 @@ function AuthenticatedApp() {
                   ) : section === 'shares' && !trimmedSearch ? (
                     <SharesView
                       shares={sharesQuery.data?.shares || []}
+                      loading={sharesQuery.isLoading}
                       onRevoke={async (id) => {
                         await api.deleteShare(accId, id);
                         refreshData();
@@ -1489,19 +1549,36 @@ function AuthenticatedApp() {
                   onBulkCompress={(targets) => setCompressFiles(targets)}
                   onBulkMove={(targets) => setMoveFiles(targets)}
                   onBulkTrash={(targets) => requestTrashFiles(targets)}
-                  onBulkRestore={(targets) =>
-                    void runBatchAction(
-                      targets,
-                      (f) => api.updateFile(accId, f.id, { trashed: false }),
-                      `Restored ${targets.length} items`
-                    )
-                  }
+                  onBulkRestore={(targets) => void handleBulkRestore(targets)}
                   onBulkDeletePermanent={(targets) => setDeleteConfirmFiles(targets)}
                 />
             </aside>
           )}
         </div>
       </div>
+
+      {edgeSwipe.edge && edgeSwipe.progress > 0.06 && (
+        <div
+          className={`md:hidden fixed top-1/2 -translate-y-1/2 z-40 pointer-events-none ${
+            edgeSwipe.edge === 'left' ? 'left-2' : 'right-2'
+          }`}
+          style={{
+            opacity: Math.min(1, edgeSwipe.progress * 1.4),
+            transform: `translate3d(${(edgeSwipe.edge === 'left' ? 1 : -1) * Math.round((edgeSwipe.progress - 1) * 14)}px, -50%, 0) scale(${edgeSwipe.ready ? 1.08 : 0.92 + edgeSwipe.progress * 0.12})`,
+            transition: 'transform 90ms ease-out',
+          }}
+        >
+          <div
+            className="ios-glass w-10 h-10 rounded-full flex items-center justify-center"
+            style={{
+              background: edgeSwipe.ready ? 'var(--primary)' : undefined,
+              color: edgeSwipe.ready ? 'var(--primary-ink)' : 'var(--ink)',
+            }}
+          >
+            {edgeSwipe.edge === 'left' ? <ChevronLeft size={20} strokeWidth={2.4} /> : <ChevronRight size={20} strokeWidth={2.4} />}
+          </div>
+        </div>
+      )}
 
       <FloatingDock
         section={section}
@@ -1651,7 +1728,7 @@ function AuthenticatedApp() {
                 ? selectedFiles.filter((x) => x.canTrash)
                 : [f];
               if (targets.length > 1) {
-                void runBatchAction(targets, (x) => api.updateFile(accId, x.id, { trashed: false }), `Restored ${targets.length} items`);
+                void handleBulkRestore(targets);
               } else {
                 void handleRestoreFile(f);
               }
@@ -1832,13 +1909,7 @@ function AuthenticatedApp() {
           bulkBusy={bulkBusy}
           onPaste={() => void handlePasteInternal()}
           onClearClipboard={() => setClipboard(null)}
-          onRestoreSelected={(targets) =>
-            void runBatchAction(
-              targets,
-              (f) => api.updateFile(accId, f.id, { trashed: false }),
-              `Restored ${targets.length} items`
-            )
-          }
+          onRestoreSelected={(targets) => void handleBulkRestore(targets)}
           onDeletePermanentSelected={(targets) => setDeleteConfirmFiles(targets)}
           onToggleStarSelected={async (targets) => {
             const shouldStar = targets.some((f) => !f.starred);

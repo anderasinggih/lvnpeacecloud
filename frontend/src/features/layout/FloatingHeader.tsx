@@ -45,10 +45,13 @@ interface FloatingHeaderProps {
   onOpenMobileSheet: () => void;
 }
 
-const SORT_FIELDS: Array<{ key: 'name' | 'modified' | 'size'; label: string }> = [
-  { key: 'name', label: 'Name' },
-  { key: 'modified', label: 'Date Modified' },
-  { key: 'size', label: 'Size' },
+const SORT_FIELDS: Array<{ key: 'name' | 'kind' | 'modified' | 'created' | 'size' | 'starred'; label: string; defaultDir: 'asc' | 'desc' }> = [
+  { key: 'name', label: 'Name', defaultDir: 'asc' },
+  { key: 'kind', label: 'Kind', defaultDir: 'asc' },
+  { key: 'modified', label: 'Date Modified', defaultDir: 'desc' },
+  { key: 'created', label: 'Date Created', defaultDir: 'desc' },
+  { key: 'size', label: 'Size', defaultDir: 'desc' },
+  { key: 'starred', label: 'Starred', defaultDir: 'desc' },
 ];
 
 export function FloatingHeader({
@@ -284,7 +287,7 @@ export function FloatingHeader({
           {openMenu === 'sort' && (
             <div
               style={{ background: 'var(--card)' }}
-              className="ios-pop-in absolute right-0 top-11 w-48 rounded-2xl b-all shadow-2xl p-1.5 text-xs z-40"
+              className="ios-pop-in absolute right-0 top-11 w-48 max-h-[70dvh] overflow-y-auto rounded-2xl b-all shadow-2xl p-1.5 text-xs z-40"
             >
               <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
                 Sort By
@@ -296,7 +299,8 @@ export function FloatingHeader({
                     key={item.key}
                     type="button"
                     onClick={() => {
-                      onSortChange(item.key, active ? sortDir : item.key === 'name' ? 'asc' : 'desc');
+                      hapticTap();
+                      onSortChange(item.key, active ? sortDir : item.defaultDir);
                       setOpenMenu(null);
                     }}
                     className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-[var(--hover)] cursor-pointer"
@@ -349,7 +353,7 @@ export function FloatingHeader({
           {openMenu === 'more' && (
             <div
               style={{ background: 'var(--card)' }}
-              className="ios-pop-in absolute right-0 top-11 w-48 rounded-2xl b-all shadow-2xl p-1.5 text-xs z-40"
+              className="ios-pop-in absolute right-0 top-11 w-48 max-h-[70dvh] overflow-y-auto rounded-2xl b-all shadow-2xl p-1.5 text-xs z-40"
             >
               <button
                 type="button"

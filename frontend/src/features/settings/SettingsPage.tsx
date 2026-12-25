@@ -379,8 +379,11 @@ export function SettingsPage({
             >
               <option value="name:asc">Name (A–Z)</option>
               <option value="name:desc">Name (Z–A)</option>
-              <option value="modified:desc">Recently Modified</option>
+              <option value="kind:asc">Kind</option>
+              <option value="modified:desc">Date Modified</option>
+              <option value="created:desc">Date Created</option>
               <option value="size:desc">Largest Size</option>
+              <option value="starred:desc">Starred First</option>
             </select>
           </div>
         </div>

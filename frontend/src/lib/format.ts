@@ -12,7 +12,6 @@ export function formatBytes(bytes: number): string {
 
 export function formatEtaSeconds(secs?: number | null): string {
   if (!secs || !Number.isFinite(secs) || secs <= 0) return '';
-  // Finder-style step rounding so ETA counts down calmly instead of jittering every second
   let rounded = Math.ceil(secs);
   if (rounded >= 600) {
     rounded = Math.round(rounded / 60) * 60;
@@ -39,9 +38,31 @@ export function formatDate(iso?: string | null): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  if (sameYear) {
+    return d.toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+  }
   return d.toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+export function formatDateFull(iso?: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('en-US', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,

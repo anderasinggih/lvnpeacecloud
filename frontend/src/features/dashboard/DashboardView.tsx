@@ -82,12 +82,47 @@ export function DashboardView({
     return (
       <div className="w-full space-y-5">
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-          <div style={{ background: 'var(--card)' }} className="xl:col-span-7 h-44 rounded-2xl b-all animate-pulse" />
-          <div style={{ background: 'var(--card)' }} className="xl:col-span-5 h-44 rounded-2xl b-all animate-pulse" />
+          <div style={{ background: 'var(--card)' }} className="xl:col-span-7 rounded-2xl b-all p-5 space-y-4">
+            <div className="flex justify-between">
+              <div className="h-4 w-24 rounded-md skeleton-shimmer" />
+              <div className="h-4 w-32 rounded-md skeleton-shimmer" />
+            </div>
+            <div className="h-2.5 w-full rounded-full skeleton-shimmer" />
+            <div className="flex gap-3">
+              <div className="h-3 w-16 rounded-md skeleton-shimmer" />
+              <div className="h-3 w-16 rounded-md skeleton-shimmer" />
+              <div className="h-3 w-16 rounded-md skeleton-shimmer" />
+            </div>
+          </div>
+          <div style={{ background: 'var(--card)' }} className="xl:col-span-5 rounded-2xl b-all p-5 flex items-end justify-between gap-2.5 h-44">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="flex-1 flex flex-col items-center gap-2">
+                <div className="w-full max-w-[28px] rounded-lg skeleton-shimmer" style={{ height: `${36 + ((i * 23) % 52)}px` }} />
+                <div className="h-2.5 w-6 rounded skeleton-shimmer" />
+              </div>
+            ))}
+          </div>
         </div>
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-          <div style={{ background: 'var(--card)' }} className="xl:col-span-7 h-64 rounded-2xl b-all animate-pulse" />
-          <div style={{ background: 'var(--card)' }} className="xl:col-span-5 h-64 rounded-2xl b-all animate-pulse" />
+          <div style={{ background: 'var(--card)' }} className="xl:col-span-7 rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="px-4 py-3 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 flex-1 min-w-0">
+                  <div className="w-9 h-9 rounded-lg skeleton-shimmer shrink-0" />
+                  <div className="space-y-1.5 flex-1">
+                    <div className="h-3.5 w-40 rounded skeleton-shimmer" />
+                    <div className="h-2.5 w-20 rounded skeleton-shimmer" />
+                  </div>
+                </div>
+                <div className="h-3 w-14 rounded skeleton-shimmer shrink-0" />
+              </div>
+            ))}
+          </div>
+          <div style={{ background: 'var(--card)' }} className="xl:col-span-5 h-60 rounded-2xl b-all p-4 space-y-3">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="h-10 rounded-xl skeleton-shimmer" />
+            ))}
+          </div>
         </div>
       </div>
     );
@@ -167,23 +202,23 @@ export function DashboardView({
             </div>
 
             <div className="grid grid-cols-3 divide-x divide-[var(--border)] b-t text-xs">
-              <div className="px-4 py-3">
-                <div className="text-[11px]" style={{ color: 'var(--ink-3)' }}>
+              <div className="px-2.5 sm:px-4 py-3 min-w-0">
+                <div className="text-[11px] truncate" style={{ color: 'var(--ink-3)' }}>
                   Indexed
                 </div>
                 <div className="mono font-semibold mt-0.5 truncate">
-                  {overview.totalFiles} files · {overview.totalFolders} folders
+                  {overview.totalFiles} · {overview.totalFolders} dir
                 </div>
               </div>
 
               <button
                 type="button"
                 onClick={onOpenTrash}
-                className="px-4 py-3 text-left hover:bg-[var(--hover)] transition-colors cursor-pointer"
+                className="px-2.5 sm:px-4 py-3 text-left hover:bg-[var(--hover)] transition-colors cursor-pointer min-w-0"
               >
-                <div className="text-[11px] flex items-center justify-between" style={{ color: 'var(--ink-3)' }}>
-                  <span>Trash</span>
-                  <ChevronRight size={12} />
+                <div className="text-[11px] flex items-center justify-between gap-1" style={{ color: 'var(--ink-3)' }}>
+                  <span className="truncate">Trash</span>
+                  <ChevronRight size={12} className="shrink-0" />
                 </div>
                 <div className="mono font-semibold mt-0.5 truncate">
                   {formatBytes(overview.trashBytes)}{' '}
@@ -196,16 +231,16 @@ export function DashboardView({
               <button
                 type="button"
                 onClick={onOpenShares}
-                className="px-4 py-3 text-left hover:bg-[var(--hover)] transition-colors cursor-pointer"
+                className="px-2.5 sm:px-4 py-3 text-left hover:bg-[var(--hover)] transition-colors cursor-pointer min-w-0"
               >
-                <div className="text-[11px] flex items-center justify-between" style={{ color: 'var(--ink-3)' }}>
-                  <span>Vault &amp; Shares</span>
-                  <ChevronRight size={12} />
+                <div className="text-[11px] flex items-center justify-between gap-1" style={{ color: 'var(--ink-3)' }}>
+                  <span className="truncate">Shares</span>
+                  <ChevronRight size={12} className="shrink-0" />
                 </div>
-                <div className="mono font-semibold mt-0.5 flex items-center gap-1.5 truncate">
+                <div className="mono font-semibold mt-0.5 flex items-center gap-1 truncate">
                   <Lock size={11} style={{ color: 'var(--primary)' }} className="shrink-0" />
                   <span className="truncate">
-                    {overview.protectedFoldersCount} · {overview.shareLinksCount} links
+                    {overview.protectedFoldersCount} · {overview.shareLinksCount}
                   </span>
                 </div>
               </button>
