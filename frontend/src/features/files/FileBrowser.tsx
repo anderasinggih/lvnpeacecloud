@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, MoreVertical, Play, Star } from 'lucide-react';
 import { api } from '../../lib/api';
 import { getDraggedFileIds, isInternalDrag, LVN_DRAG_MIME } from '../../lib/folderUpload';
@@ -23,6 +23,7 @@ interface FileBrowserProps {
   onSelect: (file: FileRecord, e: React.MouseEvent | null, openSheet: boolean) => void;
   onToggleSelect?: (file: FileRecord) => void;
   onLongPressSelect?: (file: FileRecord) => void;
+  onBatchSelectChange?: (ids: Set<string>) => void;
   onOpenFolder: (folderId: string) => void;
   onPreview: (file: FileRecord) => void;
   onToggleStar: (file: FileRecord) => void;
@@ -84,6 +85,7 @@ export function FileBrowser({
   onSelect,
   onToggleSelect,
   onLongPressSelect,
+  onBatchSelectChange,
   onOpenFolder,
   onPreview,
   onToggleStar,
@@ -95,6 +97,12 @@ export function FileBrowser({
   const longPressTimer = useRef<number | undefined>(undefined);
   const longPressTriggered = useRef(false);
   const touchStartPos = useRef<{ x: number; y: number } | null>(null);
+  const browserRef = useRef<HTMLDivElement>(null);
+  const dragSelectJustEnded = useRef(false);
+  const selectedIdsRef = useRef(selectedIds);
+  selectedIdsRef.current = selectedIds;
+  const onBatchSelectRef = useRef(onBatchSelectChange);
+  onBatchSelectRef.current = onBatchSelectChange;
 
   const touchLongPressProps = (f: FileRecord) => ({
     onTouchStart: (e: React.TouchEvent) => {
@@ -213,6 +221,153 @@ export function FileBrowser({
     return Array.from(map.entries()).map(([key, val]) => ({ key, ...val }));
   }, [photoTimeline, files]);
 
+  const orderedIds = useMemo(() => {
+    if (view === 'list') return files.map((f) => f.id);
+    if (photoTimeline && timelineGroups.length > 0) {
+      return timelineGroups.flatMap((g) => g.items.map((f) => f.id));
+    }
+    const flds = files.filter((f) => f.isFolder);
+    const med = files.filter((f) => !f.isFolder && (f.fileType === 'image' || f.fileType === 'video'));
+    const oth = files.filter((f) => !f.isFolder && f.fileType !== 'image' && f.fileType !== 'video');
+    return [...flds, ...med, ...oth].map((f) => f.id);
+  }, [view, photoTimeline, timelineGroups, files]);
+
+  const orderedIdsRef = useRef<string[]>(orderedIds);
+  orderedIdsRef.current = orderedIds;
+
+  useEffect(() => {
+    const container = browserRef.current;
+    if (!selectMode || !container) return;
+
+    let active = false;
+    let axis: 'select' | 'scroll' | null = null;
+    let startX = 0;
+    let startY = 0;
+    let anchorIdx = -1;
+    let lastEndIdx = -1;
+    let targetSelected = true;
+    let baseIds = new Set<string>();
+    let lastClientX = 0;
+    let lastClientY = 0;
+    let scrollRaf = 0;
+
+    const findItemIdxAt = (x: number, y: number): number => {
+      const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-file-id]');
+      const id = el?.dataset.fileId;
+      if (!id) return -1;
+      return orderedIdsRef.current.indexOf(id);
+    };
+
+    const applyRange = (endIdx: number) => {
+      if (anchorIdx < 0 || endIdx < 0 || endIdx === lastEndIdx) return;
+      lastEndIdx = endIdx;
+      const ids = orderedIdsRef.current;
+      const next = new Set(baseIds);
+      const from = Math.min(anchorIdx, endIdx);
+      const to = Math.max(anchorIdx, endIdx);
+      for (let i = from; i <= to; i++) {
+        if (targetSelected) next.add(ids[i]);
+        else next.delete(ids[i]);
+      }
+      onBatchSelectRef.current?.(next);
+      hapticTap();
+    };
+
+    const stopAutoScroll = () => {
+      if (scrollRaf) {
+        cancelAnimationFrame(scrollRaf);
+        scrollRaf = 0;
+      }
+    };
+
+    const tickAutoScroll = () => {
+      if (axis !== 'select') {
+        scrollRaf = 0;
+        return;
+      }
+      const vh = window.innerHeight;
+      let delta = 0;
+      if (lastClientY < 88) delta = -Math.max(4, Math.round((88 - lastClientY) * 0.24));
+      else if (lastClientY > vh - 120) delta = Math.max(4, Math.round((lastClientY - (vh - 120)) * 0.24));
+      if (delta !== 0) {
+        window.scrollBy(0, delta);
+        const idx = findItemIdxAt(lastClientX, lastClientY);
+        if (idx !== -1) applyRange(idx);
+      }
+      scrollRaf = requestAnimationFrame(tickAutoScroll);
+    };
+
+    const onStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const idx = findItemIdxAt(t.clientX, t.clientY);
+      if (idx === -1) return;
+      active = true;
+      axis = null;
+      startX = t.clientX;
+      startY = t.clientY;
+      lastClientX = t.clientX;
+      lastClientY = t.clientY;
+      anchorIdx = idx;
+      lastEndIdx = -1;
+      baseIds = new Set(selectedIdsRef.current);
+      targetSelected = !baseIds.has(orderedIdsRef.current[idx]);
+    };
+
+    const onMove = (e: TouchEvent) => {
+      if (!active || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      lastClientX = t.clientX;
+      lastClientY = t.clientY;
+      const dx = t.clientX - startX;
+      const dy = t.clientY - startY;
+
+      if (!axis) {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        if (Math.abs(dy) > Math.abs(dx) * 1.15) {
+          axis = 'scroll';
+          active = false;
+          return;
+        }
+        axis = 'select';
+        applyRange(anchorIdx);
+        scrollRaf = requestAnimationFrame(tickAutoScroll);
+      }
+
+      if (axis === 'select') {
+        if (e.cancelable) e.preventDefault();
+        const idx = findItemIdxAt(t.clientX, t.clientY);
+        if (idx !== -1) applyRange(idx);
+      }
+    };
+
+    const onEnd = () => {
+      if (axis === 'select') {
+        dragSelectJustEnded.current = true;
+        window.setTimeout(() => {
+          dragSelectJustEnded.current = false;
+        }, 320);
+      }
+      active = false;
+      axis = null;
+      anchorIdx = -1;
+      lastEndIdx = -1;
+      stopAutoScroll();
+    };
+
+    container.addEventListener('touchstart', onStart, { passive: true });
+    container.addEventListener('touchmove', onMove, { passive: false });
+    container.addEventListener('touchend', onEnd, { passive: true });
+    container.addEventListener('touchcancel', onEnd, { passive: true });
+    return () => {
+      stopAutoScroll();
+      container.removeEventListener('touchstart', onStart);
+      container.removeEventListener('touchmove', onMove);
+      container.removeEventListener('touchend', onEnd);
+      container.removeEventListener('touchcancel', onEnd);
+    };
+  }, [selectMode, view, photoTimeline]);
+
   if (loading && files.length === 0) {
     if (view === 'list') {
       return (
@@ -278,7 +433,7 @@ export function FileBrowser({
 
   const handleClick = (f: FileRecord, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (longPressTriggered.current) {
+    if (longPressTriggered.current || dragSelectJustEnded.current) {
       longPressTriggered.current = false;
       return;
     }
@@ -315,7 +470,7 @@ export function FileBrowser({
 
   if (view === 'list') {
     return (
-      <div style={{ background: 'var(--card)' }} className="rounded-xl b-all overflow-hidden select-none">
+      <div ref={browserRef} style={{ background: 'var(--card)' }} className="rounded-xl b-all overflow-hidden select-none">
         <table className="w-full table-fixed text-left border-collapse text-[13px]">
           <thead className="hidden sm:table-header-group">
             <tr className="b-b text-xs" style={{ background: 'var(--bg)', color: 'var(--ink-3)' }}>
@@ -361,6 +516,7 @@ export function FileBrowser({
               return (
                 <tr
                   key={f.id}
+                  data-file-id={f.id}
                   draggable={!f.trashed}
                   onDragStart={(e) => handleDragStart(e, f)}
                   {...folderDropProps(f)}
@@ -480,6 +636,7 @@ export function FileBrowser({
     return (
       <div
         key={f.id}
+        data-file-id={f.id}
         draggable={!f.trashed}
         onDragStart={(e) => handleDragStart(e, f)}
         {...touchLongPressProps(f)}
@@ -529,7 +686,7 @@ export function FileBrowser({
 
   if (photoTimeline && timelineGroups.length > 0) {
     return (
-      <div className="space-y-6 select-none">
+      <div ref={browserRef} className="space-y-6 select-none">
         {timelineGroups.map((group) => (
           <section key={group.key} className="space-y-2.5">
             <div className="flex items-baseline justify-between gap-2">
@@ -556,7 +713,7 @@ export function FileBrowser({
   const multiSection = [folders.length > 0, media.length > 0, others.length > 0].filter(Boolean).length > 1;
 
   return (
-    <div className="space-y-5 select-none">
+    <div ref={browserRef} className="space-y-5 select-none">
       {folders.length > 0 && (
         <section className="space-y-2">
           {multiSection && (
@@ -574,6 +731,7 @@ export function FileBrowser({
               return (
                 <div
                   key={f.id}
+                  data-file-id={f.id}
                   draggable={!f.trashed}
                   onDragStart={(e) => handleDragStart(e, f)}
                   {...folderDropProps(f)}
@@ -665,6 +823,7 @@ export function FileBrowser({
             {others.map((f) => (
               <div
                 key={f.id}
+                data-file-id={f.id}
                 draggable={!f.trashed}
                 onDragStart={(e) => handleDragStart(e, f)}
                 {...touchLongPressProps(f)}

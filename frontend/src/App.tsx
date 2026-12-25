@@ -994,7 +994,7 @@ function AuthenticatedApp() {
   });
 
   const edgeSwipe = useMobileEdgeSwipe({
-    enabled: authenticated && !previewFile && !sidebarOpen && !mobileSheetOpen,
+    enabled: authenticated && !previewFile && !sidebarOpen && !mobileSheetOpen && !selectMode,
     onBack: () => window.history.back(),
     onForward: () => window.history.forward(),
   });
@@ -1479,6 +1479,7 @@ function AuthenticatedApp() {
                       onSelect={handleSelectFile}
                       onToggleSelect={handleToggleSelect}
                       onLongPressSelect={handleLongPressSelect}
+                      onBatchSelectChange={setSelectedIds}
                       onOpenFolder={openFolder}
                       onPreview={(f) => setPreviewFile(f)}
                       onToggleStar={handleToggleStar}
