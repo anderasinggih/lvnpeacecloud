@@ -48,6 +48,6 @@ else
   echo "WARN: .env not found yet — create $ROOT_DIR/.env before starting the app."
 fi
 
-# Trigger zero-downtime Phusion Passenger restart in cPanel
 touch tmp/restart.txt
-echo "==> Done! Restart triggered (check lvn-drive.log and https://lvnpeace.com/health)."
+pkill -TERM -f "$ROOT_DIR/bin/lvn-drive-linux-amd64" 2>/dev/null || true
+echo "==> Done! Reloaded Go binary (check lvn-drive.log and https://lvnpeace.com/health)."
