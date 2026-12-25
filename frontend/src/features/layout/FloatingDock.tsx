@@ -313,9 +313,10 @@ export function FloatingDock({
             hapticTap();
             onUploadClick();
           }}
-          className="ios-dock-orb w-[58px] h-[58px] shrink-0 rounded-full flex items-center justify-center active:scale-90 disabled:opacity-35 transition-transform duration-200 cursor-pointer"
+          style={{ color: 'var(--ink)' }}
+          className="ios-dock-glass w-[60px] h-[60px] shrink-0 rounded-full flex items-center justify-center active:scale-92 disabled:opacity-35 transition-transform duration-200 cursor-pointer"
         >
-          <Plus size={23} strokeWidth={2.35} />
+          <Plus size={22} strokeWidth={1.9} />
         </button>
       </div>
     </div>
