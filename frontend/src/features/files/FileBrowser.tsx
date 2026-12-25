@@ -7,6 +7,7 @@ import { hapticMedium, hapticTap } from '../../lib/haptics';
 import type { FileRecord, ViewMode } from '../../lib/types';
 import { FileIcon, MacFolderIcon } from '../../ui/FileIcon';
 import { MediaThumb } from '../../ui/MediaThumb';
+import { VirtualMediaGrid } from '../../ui/VirtualMediaGrid';
 
 interface FileBrowserProps {
   accountId: number;
@@ -242,7 +243,7 @@ export function FileBrowser({
 
   const timelineGroups = useMemo(() => {
     if (!photoTimeline) return [];
-    const sorted = [...visibleFiles]
+    const sorted = [...files]
       .filter((f) => !f.isFolder && (f.fileType === 'image' || f.fileType === 'video'))
       .sort((a, b) => monthGroupKey(b).sortTs - monthGroupKey(a).sortTs);
     const map = new Map<string, { label: string; items: FileRecord[] }>();
@@ -253,18 +254,18 @@ export function FileBrowser({
       else map.set(g.key, { label: g.label, items: [f] });
     }
     return Array.from(map.entries()).map(([key, val]) => ({ key, ...val }));
-  }, [photoTimeline, visibleFiles]);
+  }, [photoTimeline, files]);
 
   const orderedIds = useMemo(() => {
     if (view === 'list') return visibleFiles.map((f) => f.id);
     if (photoTimeline && timelineGroups.length > 0) {
       return timelineGroups.flatMap((g) => g.items.map((f) => f.id));
     }
-    const flds = visibleFiles.filter((f) => f.isFolder);
-    const med = visibleFiles.filter((f) => !f.isFolder && (f.fileType === 'image' || f.fileType === 'video'));
+    const flds = files.filter((f) => f.isFolder);
+    const med = files.filter((f) => !f.isFolder && (f.fileType === 'image' || f.fileType === 'video'));
     const oth = visibleFiles.filter((f) => !f.isFolder && f.fileType !== 'image' && f.fileType !== 'video');
     return [...flds, ...med, ...oth].map((f) => f.id);
-  }, [view, photoTimeline, timelineGroups, visibleFiles]);
+  }, [view, photoTimeline, timelineGroups, files, visibleFiles]);
 
   const orderedIdsRef = useRef<string[]>(orderedIds);
   orderedIdsRef.current = orderedIds;
@@ -721,30 +722,24 @@ export function FileBrowser({
 
   if (photoTimeline && timelineGroups.length > 0) {
     return (
-      <div ref={browserRef} className="space-y-6 select-none">
-        {timelineGroups.map((group) => (
-          <section key={group.key} className="photo-section space-y-2.5">
-            <div className="flex items-baseline justify-between gap-2">
-              <h2 className="text-sm font-semibold tracking-tight">{group.label}</h2>
-              <span className="mono text-[11px]" style={{ color: 'var(--ink-3)' }}>
-                {group.items.length} {group.items.length === 1 ? 'photo' : 'photos'}
-              </span>
-            </div>
-            <div
-              className="grid gap-2"
-              style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.mediaCol}px, ${scale.mediaVw}vw), 1fr))` }}
-            >
-              {group.items.map(renderPhotoTile)}
-            </div>
-          </section>
-        ))}
-        {hasMoreFiles && <div ref={loadMoreRef} className="h-8" />}
+      <div ref={browserRef} className="select-none">
+        <VirtualMediaGrid
+          sections={timelineGroups.map((g) => ({
+            key: g.key,
+            label: g.label,
+            count: g.items.length,
+            items: g.items,
+          }))}
+          colPx={scale.mediaCol}
+          vwPct={scale.mediaVw}
+          renderTile={renderPhotoTile}
+        />
       </div>
     );
   }
 
-  const folders = visibleFiles.filter((f) => f.isFolder);
-  const media = visibleFiles.filter((f) => !f.isFolder && (f.fileType === 'image' || f.fileType === 'video'));
+  const folders = files.filter((f) => f.isFolder);
+  const media = files.filter((f) => !f.isFolder && (f.fileType === 'image' || f.fileType === 'video'));
   const others = visibleFiles.filter((f) => !f.isFolder && f.fileType !== 'image' && f.fileType !== 'video');
   const multiSection = [folders.length > 0, media.length > 0, others.length > 0].filter(Boolean).length > 1;
 
@@ -836,12 +831,12 @@ export function FileBrowser({
               Photos &amp; Videos
             </div>
           )}
-          <div
-            className="grid gap-2"
-            style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.mediaCol}px, ${scale.mediaVw}vw), 1fr))` }}
-          >
-            {media.map(renderPhotoTile)}
-          </div>
+          <VirtualMediaGrid
+            sections={[{ key: 'drive-media', items: media }]}
+            colPx={scale.mediaCol}
+            vwPct={scale.mediaVw}
+            renderTile={renderPhotoTile}
+          />
         </section>
       )}
 

@@ -178,7 +178,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.Handle("/", s.spaHandler())
 
-	return s.corsMiddleware(s.securityMiddleware(mux))
+	return s.corsMiddleware(s.securityMiddleware(s.gzipMiddleware(mux)))
 }
 
 func (s *Server) spaHandler() http.Handler {

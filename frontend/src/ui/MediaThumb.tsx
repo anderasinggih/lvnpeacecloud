@@ -9,11 +9,26 @@ interface MediaThumbProps {
   className?: string;
   iconSize?: number;
   thumbSize?: 'sm' | 'lg';
+  deferMs?: number;
 }
 
-type Stage = 'thumb' | 'stream-img' | 'stream-video' | 'icon';
+type Stage = 'thumb' | 'stream-img' | 'icon';
 
-function initialStage(file: FileRecord): Stage {
+const loadedThumbUrls = new Set<string>();
+const failedThumbUrls = new Set<string>();
+
+function rememberLoaded(url: string) {
+  if (loadedThumbUrls.size > 3000) {
+    const first = loadedThumbUrls.values().next().value;
+    if (first) loadedThumbUrls.delete(first);
+  }
+  loadedThumbUrls.add(url);
+}
+
+function initialStage(file: FileRecord, url: string, thumbSize: 'sm' | 'lg'): Stage {
+  if (failedThumbUrls.has(url)) {
+    return thumbSize === 'lg' && file.fileType === 'image' ? 'stream-img' : 'icon';
+  }
   if (file.fileType === 'video' || file.fileType === 'image') return 'thumb';
   if (file.thumbnailLink) return 'thumb';
   return 'icon';
@@ -25,25 +40,44 @@ export function MediaThumb({
   className = 'w-full h-full object-cover',
   iconSize = 28,
   thumbSize = 'sm',
+  deferMs = 75,
 }: MediaThumbProps) {
-  const [stage, setStage] = useState<Stage>(() => initialStage(file));
+  const thumbUrl = api.thumbnailUrl(accountId, file.id, thumbSize);
+  const [stage, setStage] = useState<Stage>(() => initialStage(file, thumbUrl, thumbSize));
+  const [ready, setReady] = useState<boolean>(
+    () => thumbSize === 'lg' || deferMs <= 0 || loadedThumbUrls.has(thumbUrl)
+  );
 
   useEffect(() => {
-    setStage(initialStage(file));
-  }, [file.id, file.fileType, file.thumbnailLink]);
+    setStage(initialStage(file, thumbUrl, thumbSize));
+    if (thumbSize === 'lg' || deferMs <= 0 || loadedThumbUrls.has(thumbUrl)) {
+      setReady(true);
+      return;
+    }
+    setReady(false);
+    const timer = window.setTimeout(() => setReady(true), deferMs);
+    return () => window.clearTimeout(timer);
+  }, [file.id, file.fileType, file.thumbnailLink, thumbUrl, thumbSize, deferMs]);
 
   if (stage === 'thumb') {
+    if (!ready) {
+      return <div className={className} style={{ background: 'var(--surface)' }} />;
+    }
     return (
       <img
-        src={api.thumbnailUrl(accountId, file.id, thumbSize)}
+        src={thumbUrl}
         alt={file.name}
         loading="lazy"
         decoding="async"
         className={className}
+        onLoad={() => rememberLoaded(thumbUrl)}
         onError={() => {
-          if (file.fileType === 'video') setStage('stream-video');
-          else if (file.fileType === 'image') setStage('stream-img');
-          else setStage('icon');
+          failedThumbUrls.add(thumbUrl);
+          if (thumbSize === 'lg' && file.fileType === 'image') {
+            setStage('stream-img');
+          } else {
+            setStage('icon');
+          }
         }}
       />
     );
@@ -57,19 +91,6 @@ export function MediaThumb({
         loading="lazy"
         decoding="async"
         className={className}
-        onError={() => setStage('icon')}
-      />
-    );
-  }
-
-  if (stage === 'stream-video') {
-    return (
-      <video
-        src={`${api.streamUrl(accountId, file.id)}#t=0.5`}
-        muted
-        playsInline
-        preload="metadata"
-        className={`${className} pointer-events-none`}
         onError={() => setStage('icon')}
       />
     );

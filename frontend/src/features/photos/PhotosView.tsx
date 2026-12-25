@@ -18,6 +18,7 @@ import { hapticMedium, hapticTap } from '../../lib/haptics';
 import type { FileRecord, PersonCluster } from '../../lib/types';
 import { MediaThumb } from '../../ui/MediaThumb';
 import { Modal } from '../../ui/Modal';
+import { VirtualMediaGrid } from '../../ui/VirtualMediaGrid';
 import { FaceAvatar } from './FaceAvatar';
 import {
   buildCategoryAlbums,
@@ -33,9 +34,6 @@ import {
 
 type PhotoTab = 'years' | 'months' | 'days' | 'albums' | 'people';
 type MediaKindFilter = 'all' | 'image' | 'video';
-
-const INITIAL_RENDER_COUNT = 90;
-const LOAD_MORE_STEP = 90;
 
 interface PhotosViewProps {
   accountId: number;
@@ -150,29 +148,6 @@ const PhotoTile = memo(function PhotoTile({
   );
 });
 
-function sliceDateGroups(groups: DateGroup[], limit: number): { groups: DateGroup[]; hasMore: boolean; rendered: number } {
-  const out: DateGroup[] = [];
-  let count = 0;
-  let hasMore = false;
-  for (const g of groups) {
-    if (count >= limit) {
-      hasMore = true;
-      break;
-    }
-    const remaining = limit - count;
-    if (g.items.length <= remaining) {
-      out.push(g);
-      count += g.items.length;
-    } else {
-      out.push({ key: g.key, label: g.label, items: g.items.slice(0, remaining) });
-      count += remaining;
-      hasMore = true;
-      break;
-    }
-  }
-  return { groups: out, hasMore, rendered: count };
-}
-
 export function PhotosView({
   accountId,
   files,
@@ -195,7 +170,6 @@ export function PhotosView({
   const [selectedYear, setSelectedYear] = useState<string | null>(null);
   const [activeAlbum, setActiveAlbum] = useState<SmartAlbum | null>(null);
   const [activePersonId, setActivePersonId] = useState<number | null>(null);
-  const [renderLimit, setRenderLimit] = useState(INITIAL_RENDER_COUNT);
 
   const [scanning, setScanning] = useState(false);
   const [scanStatus, setScanStatus] = useState('');
@@ -212,7 +186,6 @@ export function PhotosView({
   const [pairBusy, setPairBusy] = useState(false);
 
   const gridRef = useRef<HTMLDivElement>(null);
-  const loadMoreRef = useRef<HTMLDivElement>(null);
   const longPressTimer = useRef<number | undefined>(undefined);
   const longPressTriggered = useRef(false);
   const touchStartPos = useRef<{ x: number; y: number } | null>(null);
@@ -240,10 +213,6 @@ export function PhotosView({
     enabled: showPeople && accountId > 0 && tab === 'people',
     staleTime: 20_000,
   });
-
-  useEffect(() => {
-    setRenderLimit(INITIAL_RENDER_COUNT);
-  }, [tab, mediaFilter, selectedYear, activeAlbum?.id, activePersonId]);
 
   useEffect(() => {
     return () => {
@@ -328,45 +297,13 @@ export function PhotosView({
     [scannablePhotos, scannedSet]
   );
 
-  const slicedMonths = useMemo(() => sliceDateGroups(monthGroups, renderLimit), [monthGroups, renderLimit]);
-  const slicedDays = useMemo(() => sliceDateGroups(dayGroups, renderLimit), [dayGroups, renderLimit]);
-  const slicedAlbumItems = useMemo(
-    () => (activeAlbum ? activeAlbum.items.slice(0, renderLimit) : []),
-    [activeAlbum, renderLimit]
-  );
-  const slicedPersonPhotos = useMemo(
-    () => activePersonPhotos.slice(0, renderLimit),
-    [activePersonPhotos, renderLimit]
-  );
-
-  const hasMoreItems =
-    (tab === 'months' && slicedMonths.hasMore) ||
-    (tab === 'days' && slicedDays.hasMore) ||
-    (tab === 'albums' && Boolean(activeAlbum) && activeAlbum!.items.length > renderLimit) ||
-    (tab === 'people' && Boolean(activePerson) && activePersonPhotos.length > renderLimit);
-
-  useEffect(() => {
-    const sentinel = loadMoreRef.current;
-    if (!hasMoreItems || !sentinel) return;
-    const obs = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setRenderLimit((n) => n + LOAD_MORE_STEP);
-        }
-      },
-      { rootMargin: '800px 0px' }
-    );
-    obs.observe(sentinel);
-    return () => obs.disconnect();
-  }, [hasMoreItems, renderLimit]);
-
   const visibleGridIds = useMemo(() => {
-    if (tab === 'months') return slicedMonths.groups.flatMap((g) => g.items.map((f) => f.id));
-    if (tab === 'days') return slicedDays.groups.flatMap((g) => g.items.map((f) => f.id));
-    if (tab === 'albums' && activeAlbum) return slicedAlbumItems.map((f) => f.id);
-    if (tab === 'people' && activePerson) return slicedPersonPhotos.map((f) => f.id);
+    if (tab === 'months') return monthGroups.flatMap((g) => g.items.map((f) => f.id));
+    if (tab === 'days') return dayGroups.flatMap((g) => g.items.map((f) => f.id));
+    if (tab === 'albums' && activeAlbum) return activeAlbum.items.map((f) => f.id);
+    if (tab === 'people' && activePerson) return activePersonPhotos.map((f) => f.id);
     return [];
-  }, [tab, slicedMonths.groups, slicedDays.groups, activeAlbum, slicedAlbumItems, activePerson, slicedPersonPhotos]);
+  }, [tab, monthGroups, dayGroups, activeAlbum, activePerson, activePersonPhotos]);
 
   const visibleIdsRef = useRef<string[]>(visibleGridIds);
   visibleIdsRef.current = visibleGridIds;
@@ -687,8 +624,8 @@ export function PhotosView({
 
   const scale = PHOTO_GRID_SCALES[gridScale] || PHOTO_GRID_SCALES[3];
 
-  const renderPhotoList = (items: FileRecord[]) =>
-    items.map((f) => (
+  const renderSingleTile = useCallback(
+    (f: FileRecord) => (
       <PhotoTile
         key={f.id}
         accountId={accountId}
@@ -702,26 +639,28 @@ export function PhotosView({
         onTileTouchMove={handleTileTouchMove}
         onTileTouchEnd={handleTileTouchEnd}
       />
-    ));
+    ),
+    [
+      accountId,
+      selectedIds,
+      selectMode,
+      handleTileClick,
+      handleTileDoubleClick,
+      handleTileContextMenu,
+      handleTileTouchStart,
+      handleTileTouchMove,
+      handleTileTouchEnd,
+    ]
+  );
 
   const renderDateGroups = (groups: DateGroup[]) => (
-    <div ref={gridRef} className="space-y-5 select-none">
-      {groups.map((g) => (
-        <section key={g.key} className="photo-section space-y-2">
-          <div className="flex items-baseline justify-between gap-2 px-0.5">
-            <h2 className="text-sm font-semibold tracking-[-0.01em]">{g.label}</h2>
-            <span className="mono text-[11px]" style={{ color: 'var(--ink-3)' }}>
-              {g.items.length}
-            </span>
-          </div>
-          <div
-            className="grid gap-1.5 sm:gap-2"
-            style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.col}px, ${scale.vw}vw), 1fr))` }}
-          >
-            {renderPhotoList(g.items)}
-          </div>
-        </section>
-      ))}
+    <div ref={gridRef} className="select-none">
+      <VirtualMediaGrid
+        sections={groups.map((g) => ({ key: g.key, label: g.label, count: g.items.length, items: g.items }))}
+        colPx={scale.col}
+        vwPct={scale.vw}
+        renderTile={renderSingleTile}
+      />
     </div>
   );
 
@@ -924,11 +863,11 @@ export function PhotosView({
               <span>All Years · {selectedYear}</span>
             </button>
           )}
-          {renderDateGroups(slicedMonths.groups)}
+          {renderDateGroups(monthGroups)}
         </div>
       )}
 
-      {tab === 'days' && renderDateGroups(slicedDays.groups)}
+      {tab === 'days' && renderDateGroups(dayGroups)}
 
       {tab === 'albums' &&
         (activeAlbum ? (
@@ -951,12 +890,13 @@ export function PhotosView({
                 {activeAlbum.items.length}
               </span>
             </div>
-            <div
-              ref={gridRef}
-              className="grid gap-1.5 sm:gap-2 select-none"
-              style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.col}px, ${scale.vw}vw), 1fr))` }}
-            >
-              {renderPhotoList(slicedAlbumItems)}
+            <div ref={gridRef} className="select-none">
+              <VirtualMediaGrid
+                sections={[{ key: activeAlbum.id, items: activeAlbum.items }]}
+                colPx={scale.col}
+                vwPct={scale.vw}
+                renderTile={renderSingleTile}
+              />
             </div>
           </div>
         ) : (
@@ -1256,12 +1196,13 @@ export function PhotosView({
                 </div>
               )}
 
-              <div
-                ref={gridRef}
-                className="grid gap-1.5 sm:gap-2 select-none"
-                style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.col}px, ${scale.vw}vw), 1fr))` }}
-              >
-                {renderPhotoList(slicedPersonPhotos)}
+              <div ref={gridRef} className="select-none">
+                <VirtualMediaGrid
+                  sections={[{ key: `person-${activePerson.id}`, items: activePersonPhotos }]}
+                  colPx={scale.col}
+                  vwPct={scale.vw}
+                  renderTile={renderSingleTile}
+                />
               </div>
             </div>
           ) : peopleQuery.isLoading ? (
@@ -1314,8 +1255,6 @@ export function PhotosView({
           )}
         </div>
       )}
-
-      {hasMoreItems && <div ref={loadMoreRef} className="h-8" />}
 
       <Modal open={Boolean(comparingPair)} onClose={() => setComparingPair(null)} maxWidth="sm:max-w-lg">
         {comparingPair && (

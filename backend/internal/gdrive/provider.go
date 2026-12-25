@@ -355,7 +355,7 @@ func (p *Provider) StreamFile(ctx context.Context, accountID int64, fileID, rang
 
 func (p *Provider) FetchThumbnail(ctx context.Context, accountID int64, fileID, size string) (string, string, error) {
 	variant := "sm"
-	driveSize := "s280"
+	driveSize := "s220"
 	if strings.EqualFold(size, "lg") {
 		variant = "lg"
 		driveSize = "s720"
