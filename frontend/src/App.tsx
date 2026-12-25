@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Cloud, Lock, RefreshCw, X } from 'lucide-react';
+import { Cloud, Lock, RefreshCw, X } from 'lucide-react';
 import { ApiError, api } from './lib/api';
 import { copyFileToOSClipboard, type ClipboardBuffer } from './lib/clipboard';
 import { extractInputFiles } from './lib/folderUpload';
@@ -1276,9 +1276,9 @@ function AuthenticatedApp() {
             <main
               ref={mainScrollRef}
               style={
-                edgeSwipe.edge
+                edgeSwipe.dragging
                   ? {
-                      transform: `translate3d(${(edgeSwipe.edge === 'left' ? 1 : -1) * Math.round(edgeSwipe.progress * 18)}px, 0, 0)`,
+                      transform: `translate3d(${Math.round(edgeSwipe.offsetX)}px, 0, 0)`,
                       transition: 'none',
                     }
                   : {
@@ -1558,29 +1558,6 @@ function AuthenticatedApp() {
           )}
         </div>
       </div>
-
-      {edgeSwipe.edge && edgeSwipe.progress > 0.06 && (
-        <div
-          className={`md:hidden fixed top-1/2 -translate-y-1/2 z-40 pointer-events-none ${
-            edgeSwipe.edge === 'left' ? 'left-2' : 'right-2'
-          }`}
-          style={{
-            opacity: Math.min(1, edgeSwipe.progress * 1.4),
-            transform: `translate3d(${(edgeSwipe.edge === 'left' ? 1 : -1) * Math.round((edgeSwipe.progress - 1) * 14)}px, -50%, 0) scale(${edgeSwipe.ready ? 1.08 : 0.92 + edgeSwipe.progress * 0.12})`,
-            transition: 'transform 90ms ease-out',
-          }}
-        >
-          <div
-            className="ios-glass w-10 h-10 rounded-full flex items-center justify-center"
-            style={{
-              background: edgeSwipe.ready ? 'var(--primary)' : undefined,
-              color: edgeSwipe.ready ? 'var(--primary-ink)' : 'var(--ink)',
-            }}
-          >
-            {edgeSwipe.edge === 'left' ? <ChevronLeft size={20} strokeWidth={2.4} /> : <ChevronRight size={20} strokeWidth={2.4} />}
-          </div>
-        </div>
-      )}
 
       <FloatingDock
         section={section}
