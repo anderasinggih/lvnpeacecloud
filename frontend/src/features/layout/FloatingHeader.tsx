@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
+import { LiquiGlass } from '@liqui-design/glass';
 import {
   ArrowDown,
   ArrowUp,
@@ -204,7 +205,17 @@ export function FloatingHeader({
   return (
     <div className="fixed md:absolute top-0 inset-x-0 z-20 floating-top-wrap px-2.5 sm:px-5 pointer-events-none">
       {selectMode && (
-        <header className="lg:hidden ios-glass pointer-events-auto h-[52px] rounded-full px-3 flex items-center justify-between gap-2 max-w-full ios-pop-in">
+        <LiquiGlass
+          radius={26}
+          corner="round"
+          blur={0.25}
+          frost={0.24}
+          refraction={54}
+          bezel={15}
+          elevated
+          className="lg:hidden pointer-events-auto h-[52px] max-w-full ios-pop-in"
+          contentClassName="h-full px-3 flex items-center justify-between gap-2"
+        >
           <button
             type="button"
             onClick={() => {
@@ -236,19 +247,31 @@ export function FloatingHeader({
           >
             Done
           </button>
-        </header>
+        </LiquiGlass>
       )}
 
-      <header
+      <div
         style={{
           transform: isHeaderHidden ? 'translate3d(0, -145%, 0)' : 'translate3d(0, 0, 0)',
           opacity: isHeaderHidden ? 0 : 1,
           transition: 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease',
         }}
-        className={`${selectMode ? 'hidden lg:flex' : 'flex'} ${
+        className={`${selectMode ? 'hidden lg:block' : 'block'} ${
           isHeaderHidden ? 'pointer-events-none' : 'pointer-events-auto'
-        } ios-glass h-[52px] md:h-11 rounded-full px-2.5 items-center justify-between gap-1.5 max-w-full will-change-transform`}
+        } max-w-full will-change-transform`}
       >
+        <LiquiGlass
+          role="banner"
+          radius={26}
+          corner="round"
+          blur={0.25}
+          frost={0.24}
+          refraction={54}
+          bezel={15}
+          elevated
+          className="h-[52px] md:h-11 max-w-full"
+          contentClassName="h-full px-2.5 flex items-center justify-between gap-1.5"
+        >
         <div className="flex items-center gap-1 flex-1 min-w-0">
           <button
             type="button"
@@ -580,7 +603,8 @@ export function FloatingHeader({
             </div>
           )}
         </div>
-      </header>
+        </LiquiGlass>
+      </div>
     </div>
   );
 }

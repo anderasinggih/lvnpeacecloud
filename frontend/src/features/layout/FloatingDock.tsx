@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { LiquiGlass } from '@liqui-design/glass';
 import { BarChart3, Clock, Folder, Images, Plus, Star } from 'lucide-react';
 import { hapticMedium, hapticTap } from '../../lib/haptics';
+import { createSpring, createSpringLoop, lerp, snapSpring } from '../../lib/spring';
 import type { Section } from '../../lib/types';
 
 interface FloatingDockProps {
@@ -21,14 +23,20 @@ interface DockItem {
 }
 
 const TRACK_PAD = 5;
+const BAR_H = 60;
+const PRESS_SCALE = 1.18;
+const STRETCH_SPEED = 1100;
+const STRETCH_MAX = 0.2;
+const REST_FILL = 0.85;
+const PRESS_FILL = 0.24;
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
 function rubberBand(val: number, min: number, max: number): number {
-  if (val < min) return min - Math.min(10, (min - val) * 0.25);
-  if (val > max) return max + Math.min(10, (val - max) * 0.25);
+  if (val < min) return min - Math.min(10, (min - val) * 0.24);
+  if (val > max) return max + Math.min(10, (val - max) * 0.24);
   return val;
 }
 
@@ -58,16 +66,63 @@ export function FloatingDock({
     return items.findIndex((it) => it.section === section);
   }, [activeTagId, section, items]);
 
-  const pillRef = useRef<HTMLElement>(null);
+  const navRef = useRef<HTMLDivElement>(null);
+  const pillElRef = useRef<HTMLSpanElement>(null);
   const [trackW, setTrackW] = useState(0);
   const [scrubbing, setScrubbing] = useState(false);
-  const [lensX, setLensX] = useState<number | null>(null);
-  const [stretch, setStretch] = useState(0);
-  const [hoverIdx, setHoverIdx] = useState<number>(-1);
-  const [bounceIdx, setBounceIdx] = useState<number>(-1);
+  const [hoverIdx, setHoverIdx] = useState(-1);
+  const [bounceIdx, setBounceIdx] = useState(-1);
 
   const holdTimerRef = useRef<number | undefined>(undefined);
   const bounceTimerRef = useRef<number | undefined>(undefined);
+
+  const engine = useRef({
+    x: createSpring(520, 40, 0, 0.05),
+    press: createSpring(900, 46, 0, 0.002),
+    visible: createSpring(900, 46, 0, 0.002),
+    stretch: createSpring(520, 44, 0, 0.001),
+    placed: false,
+  }).current;
+
+  const paint = useCallback(() => {
+    const el = pillElRef.current;
+    if (!el) return;
+    const { x, press, visible, stretch } = engine;
+    stretch.target = Math.min(Math.abs(x.velocity) / STRETCH_SPEED, STRETCH_MAX);
+
+    const s = Math.max(0, stretch.value);
+    const p = clamp(press.value, 0, 1.15);
+    const swell = lerp(1, PRESS_SCALE, p);
+    const sx = (1 + s) * swell;
+    const sy = (1 - s * 0.45) * swell;
+
+    el.style.transform = `translate3d(${x.value}px, 0, 0) scale(${sx}, ${sy})`;
+    el.style.opacity = `${clamp(visible.value, 0, 1)}`;
+
+    const fill = clamp(lerp(REST_FILL, PRESS_FILL, p), 0, 1);
+    el.style.backgroundColor = `color-mix(in srgb, var(--lq-highlight) ${Math.round(fill * 100)}%, transparent)`;
+
+    const rimAlpha = clamp(lerp(0.18, 0.56, p), 0, 0.7);
+    const liftAlpha = clamp(lerp(0.08, 0.34, p), 0, 0.5);
+    el.style.borderColor = `color-mix(in srgb, var(--lq-rim-hi) ${Math.round(rimAlpha * 100)}%, transparent)`;
+    el.style.boxShadow =
+      p > 0.08
+        ? `inset 0 1.5px 1px color-mix(in srgb, var(--lq-rim-hi) ${Math.round(clamp(p, 0, 1) * 75)}%, transparent), 0 10px 24px -4px rgba(0, 0, 0, ${liftAlpha.toFixed(2)})`
+        : `inset 0 1px 0 color-mix(in srgb, var(--lq-rim-hi) 38%, transparent)`;
+  }, [engine]);
+
+  const paintRef = useRef(paint);
+  paintRef.current = paint;
+
+  const loopRef = useRef<ReturnType<typeof createSpringLoop> | null>(null);
+  if (!loopRef.current) {
+    loopRef.current = createSpringLoop(
+      [engine.x, engine.press, engine.visible, engine.stretch],
+      () => paintRef.current()
+    );
+  }
+  const loop = loopRef.current;
+
   const pointerState = useRef<{
     id: number;
     startX: number;
@@ -81,7 +136,7 @@ export function FloatingDock({
   } | null>(null);
 
   useEffect(() => {
-    const el = pillRef.current;
+    const el = navRef.current;
     if (!el) return;
     const measure = () => setTrackW(el.clientWidth);
     measure();
@@ -94,16 +149,37 @@ export function FloatingDock({
     return () => {
       window.clearTimeout(holdTimerRef.current);
       window.clearTimeout(bounceTimerRef.current);
+      loop.stop();
     };
-  }, []);
+  }, [loop]);
 
   const innerW = Math.max(0, trackW - TRACK_PAD * 2);
   const slotW = innerW / items.length;
 
+  useEffect(() => {
+    if (slotW <= 0 || scrubbing) return;
+    if (activeIdx < 0) {
+      engine.visible.target = 0;
+      loop.kick();
+      return;
+    }
+    const targetX = activeIdx * slotW;
+    if (!engine.placed) {
+      engine.placed = true;
+      snapSpring(engine.x, targetX);
+      snapSpring(engine.visible, 1);
+      paint();
+      return;
+    }
+    engine.x.target = targetX;
+    engine.visible.target = 1;
+    loop.kick();
+  }, [activeIdx, slotW, scrubbing, engine, loop, paint]);
+
   const triggerBounce = (idx: number) => {
     setBounceIdx(idx);
     window.clearTimeout(bounceTimerRef.current);
-    bounceTimerRef.current = window.setTimeout(() => setBounceIdx(-1), 280);
+    bounceTimerRef.current = window.setTimeout(() => setBounceIdx(-1), 260);
   };
 
   const commitSlot = (idx: number) => {
@@ -132,16 +208,18 @@ export function FloatingDock({
     const idx = clamp(Math.floor(relX / st.slotW), 0, items.length - 1);
     st.hoverIdx = idx;
     const maxOffset = st.innerW - st.slotW;
-    const targetX = rubberBand(relX - st.slotW / 2, 0, maxOffset);
+    engine.x.target = rubberBand(relX - st.slotW / 2, 0, maxOffset);
+    engine.press.target = 1;
+    engine.visible.target = 1;
+    engine.placed = true;
+    loop.kick();
     setScrubbing(true);
     setHoverIdx(idx);
-    setLensX(targetX);
-    setStretch(0);
   };
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLElement>) => {
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
-    const el = pillRef.current;
+    const el = navRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
     const w = Math.max(1, rect.width - TRACK_PAD * 2);
@@ -169,14 +247,13 @@ export function FloatingDock({
     holdTimerRef.current = window.setTimeout(() => {
       const cur = pointerState.current;
       if (cur) enterScrub(cur.lastX);
-    }, 115);
+    }, 110);
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const st = pointerState.current;
     if (!st || st.id !== e.pointerId) return;
 
-    const dx = e.clientX - st.lastX;
     st.lastX = e.clientX;
 
     if (!st.scrubbing) {
@@ -199,124 +276,140 @@ export function FloatingDock({
       hapticTap();
     }
 
-    setLensX(nextX);
-    setStretch(clamp(Math.abs(dx) * 0.006, 0, 0.14));
+    engine.x.target = nextX;
+    loop.kick();
   };
 
-  const finishPointer = (e: React.PointerEvent<HTMLElement>, cancelled: boolean) => {
+  const finishPointer = (e: React.PointerEvent<HTMLDivElement>, cancelled: boolean) => {
     const st = pointerState.current;
     if (!st || st.id !== e.pointerId) return;
     window.clearTimeout(holdTimerRef.current);
     pointerState.current = null;
 
     try {
-      pillRef.current?.releasePointerCapture(e.pointerId);
+      navRef.current?.releasePointerCapture(e.pointerId);
     } catch {}
 
     const wasScrub = st.scrubbing;
     const chosenIdx = wasScrub ? st.hoverIdx : st.downIdx;
 
     setScrubbing(false);
-    setLensX(null);
-    setStretch(0);
     setHoverIdx(-1);
+    engine.press.target = 0;
 
-    if (cancelled) return;
+    if (cancelled) {
+      if (activeIdx >= 0 && slotW > 0) {
+        engine.x.target = activeIdx * slotW;
+      } else {
+        engine.visible.target = 0;
+      }
+      loop.kick();
+      return;
+    }
+
     if (!wasScrub) hapticTap();
+    const target = items[chosenIdx];
+    if (target && !target.isUpload && slotW > 0) {
+      engine.x.target = chosenIdx * slotW;
+      engine.visible.target = 1;
+    } else if (activeIdx >= 0 && slotW > 0) {
+      engine.x.target = activeIdx * slotW;
+      engine.visible.target = 1;
+    } else {
+      engine.visible.target = 0;
+    }
+    loop.kick();
     commitSlot(chosenIdx);
   };
 
   const highlightedIdx = scrubbing ? hoverIdx : activeIdx;
-  const showIndicator = scrubbing || (activeIdx >= 0 && slotW > 0);
-  const restX = activeIdx >= 0 ? activeIdx * slotW : 0;
-  const indicatorX = scrubbing && lensX !== null ? lensX : restX;
-
-  const scaleX = scrubbing ? 1.12 + stretch : 1;
-  const scaleY = scrubbing ? 1.18 - stretch * 0.35 : 1;
 
   return (
     <div className="md:hidden fixed inset-x-0 z-20 ios-floating-bottom px-5 pointer-events-none">
-      <nav
-        ref={pillRef}
-        aria-label="Mobile Navigation"
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={(e) => finishPointer(e, false)}
-        onPointerCancel={(e) => finishPointer(e, true)}
+      <div
+        className="pointer-events-auto max-w-[366px] mx-auto"
         style={{
-          transform: scrubbing ? 'scale(1.022)' : 'scale(1)',
-          transition: 'transform 280ms cubic-bezier(0.22, 1.2, 0.36, 1)',
-          touchAction: 'none',
+          transform: scrubbing ? 'scale(1.02)' : 'scale(1)',
+          transition: 'transform 260ms cubic-bezier(0.22, 1.2, 0.36, 1)',
         }}
-        className="ios-dock-glass pointer-events-auto relative max-w-[366px] mx-auto grid grid-cols-5 items-center h-[60px] p-[5px] rounded-full select-none"
       >
-        {slotW > 0 && (
-          <div
-            aria-hidden="true"
-            style={{
-              width: `${slotW}px`,
-              transform: `translate3d(${indicatorX}px, 0, 0)`,
-              opacity: showIndicator ? 1 : 0,
-              transition: scrubbing
-                ? 'transform 32ms linear, opacity 160ms ease'
-                : 'transform 420ms cubic-bezier(0.22, 1.16, 0.36, 1), opacity 180ms ease',
-            }}
-            className="absolute top-[5px] bottom-[5px] left-[5px] pointer-events-none will-change-transform"
-          >
-            <div
-              data-scrubbing={scrubbing ? 'true' : 'false'}
+        <LiquiGlass
+          ref={navRef}
+          role="navigation"
+          aria-label="Mobile Navigation"
+          radius={BAR_H / 2}
+          corner="round"
+          blur={0.2}
+          frost={0.16}
+          refraction={64}
+          bezel={17}
+          elevated
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={(e) => finishPointer(e, false)}
+          onPointerCancel={(e) => finishPointer(e, true)}
+          style={{ touchAction: 'none' }}
+          className="h-[60px] select-none"
+          contentClassName="relative grid grid-cols-5 items-center h-full p-[5px]"
+        >
+          {slotW > 0 && (
+            <span
+              ref={pillElRef}
+              aria-hidden="true"
               style={{
-                transform: `scale(${scaleX}, ${scaleY})`,
-                transition:
-                  'transform 240ms cubic-bezier(0.22, 1.28, 0.36, 1), background 180ms ease, box-shadow 220ms ease, border-color 180ms ease',
+                width: `${slotW}px`,
+                borderWidth: '1px',
+                borderStyle: 'solid',
+                backdropFilter: scrubbing ? 'saturate(190%) blur(2px)' : undefined,
+                WebkitBackdropFilter: scrubbing ? 'saturate(190%) blur(2px)' : undefined,
               }}
-              className="ios-liquid-pill w-full h-full rounded-full will-change-transform"
+              className="absolute top-[5px] bottom-[5px] left-[5px] rounded-full pointer-events-none will-change-transform"
             />
-          </div>
-        )}
+          )}
 
-        {items.map((item, idx) => {
-          const Icon = item.Icon;
-          const active = highlightedIdx === idx;
-          const isBouncing = bounceIdx === idx;
-          const disabled = Boolean(item.isUpload && !canWrite);
-          return (
-            <button
-              key={item.key}
-              type="button"
-              aria-label={item.isUpload ? 'Upload files' : item.label}
-              aria-current={!item.isUpload && activeIdx === idx ? 'page' : undefined}
-              disabled={disabled}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  hapticTap();
-                  commitSlot(idx);
-                }
-              }}
-              style={{
-                color: active ? 'var(--primary)' : 'var(--ink-2)',
-                transform:
-                  scrubbing && active
-                    ? 'scale(1.1) translate3d(0, -1px, 0)'
-                    : isBouncing
-                      ? 'scale(1.06)'
-                      : 'scale(1)',
-                transition: 'transform 240ms cubic-bezier(0.22, 1.25, 0.36, 1), color 180ms ease',
-              }}
-              className="relative z-10 flex flex-col items-center justify-center gap-0.5 h-[50px] rounded-full disabled:opacity-35 cursor-pointer"
-            >
-              <Icon size={item.isUpload ? 21 : 19.5} strokeWidth={active || item.isUpload ? 2.1 : 1.85} />
-              <span
-                className="text-[10.5px] leading-none tracking-[-0.01em]"
-                style={{ fontWeight: active ? 600 : 500 }}
+          {items.map((item, idx) => {
+            const Icon = item.Icon;
+            const active = highlightedIdx === idx;
+            const isBouncing = bounceIdx === idx;
+            const disabled = Boolean(item.isUpload && !canWrite);
+            return (
+              <button
+                key={item.key}
+                type="button"
+                aria-label={item.isUpload ? 'Upload files' : item.label}
+                aria-current={!item.isUpload && activeIdx === idx ? 'page' : undefined}
+                disabled={disabled}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    hapticTap();
+                    commitSlot(idx);
+                  }
+                }}
+                style={{
+                  color: active ? 'var(--primary)' : 'var(--ink-2)',
+                  transform:
+                    scrubbing && active
+                      ? 'scale(1.1) translate3d(0, -1px, 0)'
+                      : isBouncing
+                        ? 'scale(1.06)'
+                        : 'scale(1)',
+                  transition: 'transform 220ms cubic-bezier(0.22, 1.25, 0.36, 1), color 160ms ease',
+                }}
+                className="relative z-10 flex flex-col items-center justify-center gap-0.5 h-[50px] rounded-full disabled:opacity-35 cursor-pointer"
               >
-                {item.label}
-              </span>
-            </button>
-          );
-        })}
-      </nav>
+                <Icon size={item.isUpload ? 21 : 19.5} strokeWidth={active || item.isUpload ? 2.1 : 1.85} />
+                <span
+                  className="text-[10.5px] leading-none tracking-[-0.01em]"
+                  style={{ fontWeight: active ? 600 : 500 }}
+                >
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </LiquiGlass>
+      </div>
     </div>
   );
 }

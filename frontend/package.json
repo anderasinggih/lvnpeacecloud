@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@liqui-design/glass": "^0.8.0",
     "@tanstack/react-query": "^5.81.5",
     "@types/leaflet": "^1.9.23",
     "leaflet": "^1.9.4",
