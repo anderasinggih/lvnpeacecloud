@@ -84,13 +84,16 @@ func (s *Service) buildWebAuthn(rpID, origin string) (*webauthn.WebAuthn, error)
 			}
 		}
 	}
+	requireRK := true
 	return webauthn.New(&webauthn.Config{
 		RPDisplayName: s.rpName,
 		RPID:          rpID,
 		RPOrigins:     origins,
 		AuthenticatorSelection: protocol.AuthenticatorSelection{
-			ResidentKey:      protocol.ResidentKeyRequirementPreferred,
-			UserVerification: protocol.VerificationPreferred,
+			AuthenticatorAttachment: protocol.Platform,
+			ResidentKey:             protocol.ResidentKeyRequirementRequired,
+			RequireResidentKey:      &requireRK,
+			UserVerification:        protocol.VerificationRequired,
 		},
 		Timeouts: webauthn.TimeoutsConfig{
 			Login:        webauthn.TimeoutConfig{Enforce: true, Timeout: CeremonyTTL},
