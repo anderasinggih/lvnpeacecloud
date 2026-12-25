@@ -108,7 +108,7 @@ export function Sidebar({
                 <Cloud size={16} />
               </div>
               <div className="min-w-0">
-                <div className="text-sm font-semibold leading-tight tracking-[-0.01em] truncate">LVN Drive</div>
+                <div className="text-sm font-semibold leading-tight tracking-[-0.01em] truncate">LVN Cloud</div>
                 {accounts.length > 1 ? (
                   <select
                     aria-label="Switch storage account"

@@ -6,8 +6,8 @@ import type { AuthStatus } from '../../lib/types';
 
 function downloadRecoveryTxt(phrase: string) {
   const content = [
-    'LVN Drive — 12-Word BIP-39 Recovery Phrase',
-    '==========================================',
+    'LVN Cloud — 12-Word Recovery Phrase',
+    '====================================',
     '',
     phrase,
     '',

@@ -158,7 +158,7 @@ export function MobileBrowseSheet({
               )}
               <div className="min-w-0">
                 <div className="text-sm font-semibold leading-tight truncate">
-                  {activeAccount?.displayName || 'LVN Drive'}
+                  {activeAccount?.displayName || 'LVN Cloud'}
                 </div>
                 {accounts.length > 1 ? (
                   <select

@@ -313,11 +313,12 @@ func (s *Server) servePublicShare(w http.ResponseWriter, r *http.Request, asAtta
 
 func (s *Server) streamFolderZip(w http.ResponseWriter, r *http.Request, accountID int64, folderID, folderName string, includeProtected bool) {
 	zipName := strings.TrimSpace(folderName)
+	zipName = strings.NewReplacer("\r", "", "\n", "", `"`, "", ";", "").Replace(zipName)
 	if zipName == "" {
 		zipName = "Folder"
 	}
 	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.zip"`, strings.ReplaceAll(zipName, `"`, "")))
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.zip"`, zipName))
 
 	zw := zip.NewWriter(w)
 	defer zw.Close()
@@ -392,24 +393,24 @@ func (s *Server) buildShareOGTags(ctx context.Context, slug string) string {
 	if link.HasPassword {
 		return fmt.Sprintf(`
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="LVN Drive" />
-    <meta property="og:title" content="Protected Share · LVN Drive" />
-    <meta property="og:description" content="PIN required to unlock this shared item." />
+    <meta property="og:site_name" content="LVN Cloud" />
+    <meta property="og:title" content="Protected Share" />
+    <meta property="og:description" content="PIN required." />
     <meta property="og:url" content="%s" />`,
 			html.EscapeString(shareURL),
 		)
 	}
 
-	desc := "Shared via LVN Drive"
+	desc := "Shared via LVN Cloud"
 	if link.IsFolder {
-		desc = "Shared folder · View & download on LVN Drive"
+		desc = "Shared folder"
 	} else if link.FileSize > 0 {
-		desc = fmt.Sprintf("%s · Shared via LVN Drive", formatHumanBytes(link.FileSize))
+		desc = formatHumanBytes(link.FileSize)
 	}
 
 	var sb strings.Builder
 	sb.WriteString("\n    <meta property=\"og:type\" content=\"website\" />")
-	sb.WriteString("\n    <meta property=\"og:site_name\" content=\"LVN Drive\" />")
+	sb.WriteString("\n    <meta property=\"og:site_name\" content=\"LVN Cloud\" />")
 	sb.WriteString(fmt.Sprintf("\n    <meta property=\"og:title\" content=\"%s\" />", html.EscapeString(link.FileName)))
 	sb.WriteString(fmt.Sprintf("\n    <meta property=\"og:description\" content=\"%s\" />", html.EscapeString(desc)))
 	sb.WriteString(fmt.Sprintf("\n    <meta property=\"og:url\" content=\"%s\" />", html.EscapeString(shareURL)))

@@ -1,7 +1,7 @@
 {
   "name": "LVN Cloud",
   "short_name": "LVN Cloud",
-  "description": "Personal high-speed cloud storage",
+  "description": "Personal cloud storage",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#000000",

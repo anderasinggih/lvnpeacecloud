@@ -23,9 +23,12 @@ import (
 )
 
 const (
-	uploadChunkSize = 4 * 1024 * 1024
-	maxInspectBytes = 150 * 1024 * 1024
-	maxInspectItems = 500
+	uploadChunkSize        = 4 * 1024 * 1024
+	maxInspectBytes        = 150 * 1024 * 1024
+	maxInspectItems        = 500
+	maxExtractArchiveBytes = 512 * 1024 * 1024
+	maxExtractFiles        = 500
+	maxZipDepth            = 12
 )
 
 type ArchiveEntry struct {
@@ -155,7 +158,7 @@ func (s *Service) Compress(ctx context.Context, accountID int64, req CompressReq
 		if err != nil {
 			continue
 		}
-		if err := s.addRecordToZip(ctx, accountID, zw, rec, "", &added); err != nil {
+		if err := s.addRecordToZip(ctx, accountID, zw, rec, "", &added, 0); err != nil {
 			_ = zw.Close()
 			_ = tmpFile.Close()
 			return nil, err
@@ -180,7 +183,10 @@ func (s *Service) Compress(ctx context.Context, accountID int64, req CompressReq
 	return uploaded, nil
 }
 
-func (s *Service) addRecordToZip(ctx context.Context, accountID int64, zw *zip.Writer, rec *model.FileRecord, prefix string, added *int) error {
+func (s *Service) addRecordToZip(ctx context.Context, accountID int64, zw *zip.Writer, rec *model.FileRecord, prefix string, added *int, depth int) error {
+	if depth > maxZipDepth || rec.Protected || rec.Trashed {
+		return nil
+	}
 	entryPath := rec.Name
 	if prefix != "" {
 		entryPath = prefix + "/" + rec.Name
@@ -201,7 +207,10 @@ func (s *Service) addRecordToZip(ctx context.Context, accountID int64, zw *zip.W
 			return nil
 		}
 		for i := range children {
-			if err := s.addRecordToZip(ctx, accountID, zw, &children[i], entryPath, added); err != nil {
+			if children[i].Protected || children[i].Trashed {
+				continue
+			}
+			if err := s.addRecordToZip(ctx, accountID, zw, &children[i], entryPath, added, depth+1); err != nil {
 				return err
 			}
 		}
@@ -262,11 +271,14 @@ func (s *Service) Extract(ctx context.Context, accountID int64, req ExtractReque
 	tmpPath := tmpFile.Name()
 	defer os.Remove(tmpPath)
 
-	_, copyErr := io.Copy(tmpFile, stream.Body)
+	written, copyErr := io.Copy(tmpFile, io.LimitReader(stream.Body, maxExtractArchiveBytes+1))
 	stream.Body.Close()
 	tmpFile.Close()
 	if copyErr != nil {
 		return nil, copyErr
+	}
+	if written > maxExtractArchiveBytes {
+		return nil, errors.New("archive exceeds maximum 512 MB extract limit")
 	}
 
 	targetFolderID := destParent
@@ -339,6 +351,9 @@ func (s *Service) extractZip(ctx context.Context, accountID int64, zipPath strin
 
 	count := 0
 	for _, entry := range zr.File {
+		if count >= maxExtractFiles {
+			return count, errors.New("archive exceeds 500 file extract limit")
+		}
 		clean, ok := CleanArchivePath(entry.Name)
 		if !ok {
 			continue

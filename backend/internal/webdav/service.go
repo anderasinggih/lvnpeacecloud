@@ -36,6 +36,11 @@ type cachedAuth struct {
 	expiresAt time.Time
 }
 
+type failBucket struct {
+	count   int
+	resetAt time.Time
+}
+
 type Service struct {
 	db       *db.DB
 	provider storage.Provider
@@ -43,6 +48,8 @@ type Service struct {
 
 	mu        sync.RWMutex
 	authCache map[string]cachedAuth
+	failMu    sync.Mutex
+	failLimit map[string]*failBucket
 }
 
 func NewService(database *db.DB, provider storage.Provider) *Service {
@@ -51,7 +58,49 @@ func NewService(database *db.DB, provider storage.Provider) *Service {
 		provider:  provider,
 		locks:     xwebdav.NewMemLS(),
 		authCache: make(map[string]cachedAuth),
+		failLimit: make(map[string]*failBucket),
 	}
+}
+
+func (s *Service) isRateLimited(ip string) bool {
+	s.failMu.Lock()
+	defer s.failMu.Unlock()
+	b, ok := s.failLimit[ip]
+	if !ok || time.Now().After(b.resetAt) {
+		return false
+	}
+	return b.count >= 10
+}
+
+func (s *Service) recordAuthFailure(ip string) {
+	now := time.Now()
+	s.failMu.Lock()
+	defer s.failMu.Unlock()
+	if len(s.failLimit) > 512 {
+		for k, v := range s.failLimit {
+			if now.After(v.resetAt) {
+				delete(s.failLimit, k)
+			}
+		}
+	}
+	b, ok := s.failLimit[ip]
+	if !ok || now.After(b.resetAt) {
+		s.failLimit[ip] = &failBucket{count: 1, resetAt: now.Add(time.Minute)}
+		return
+	}
+	b.count++
+}
+
+func webdavClientIP(r *http.Request) string {
+	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		if idx := strings.IndexByte(xff, ','); idx > 0 {
+			xff = strings.TrimSpace(xff[:idx])
+		}
+		if xff != "" {
+			return xff
+		}
+	}
+	return r.RemoteAddr
 }
 
 func (s *Service) InvalidateAuthCache() {
@@ -98,10 +147,19 @@ func (s *Service) authenticate(ctx context.Context, username, password string) (
 }
 
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	ip := webdavClientIP(r)
+	if s.isRateLimited(ip) {
+		w.Header().Set("Retry-After", "60")
+		http.Error(w, "Too Many Requests", http.StatusTooManyRequests)
+		return
+	}
 	username, password, ok := r.BasicAuth()
 	accountID, valid := s.authenticate(r.Context(), username, password)
 	if !ok || !valid {
-		w.Header().Set("WWW-Authenticate", `Basic realm="LVN Drive WebDAV"`)
+		if ok {
+			s.recordAuthFailure(ip)
+		}
+		w.Header().Set("WWW-Authenticate", `Basic realm="LVN Cloud WebDAV"`)
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}

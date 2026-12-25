@@ -127,6 +127,28 @@ func (s *Service) resolveRPForRequest(r *http.Request) (rpID string, origin stri
 		return "", "", errors.New("passkeys require a domain name (not an IP address)")
 	}
 
+	reqHost := ""
+	if r != nil && r.Host != "" {
+		if h, _, splitErr := net.SplitHostPort(r.Host); splitErr == nil {
+			reqHost = strings.ToLower(h)
+		} else {
+			reqHost = strings.ToLower(r.Host)
+		}
+	}
+
+	if host != "" && reqHost != "" && host != reqHost && !strings.HasSuffix(host, "."+reqHost) {
+		originTrusted := false
+		for _, o := range s.rpOrigins {
+			if strings.EqualFold(strings.TrimRight(o, "/"), origin) {
+				originTrusted = true
+				break
+			}
+		}
+		if !originTrusted {
+			return "", "", errors.New("untrusted passkey origin")
+		}
+	}
+
 	if host == "" {
 		rpID = s.rpID
 		if origin == "" && len(s.rpOrigins) > 0 {

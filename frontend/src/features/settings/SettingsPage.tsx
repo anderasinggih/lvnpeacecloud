@@ -52,7 +52,7 @@ interface SettingsPageProps {
 function downloadPhraseTxt(phrase: string) {
   const blob = new Blob(
     [
-      'LVN Drive — 12-Word BIP-39 Recovery Phrase\n==========================================\n\n',
+      'LVN Cloud — 12-Word Recovery Phrase\n====================================\n\n',
       phrase,
       '\n\nKeep this in a safe place. Only needed if you lose Face ID / Touch ID access.\n',
     ],
@@ -331,7 +331,7 @@ export function SettingsPage({
             <div>
               <div className="text-[13px] font-medium">Sound Effects</div>
               <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
-                Subtle feedback for drop, upload, and trash
+                Audio feedback for actions
               </div>
             </div>
             <button
@@ -542,12 +542,12 @@ export function SettingsPage({
                   <div className="text-[13px] font-medium">Semantic Search</div>
                   <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
                     {!orgConfigured
-                      ? 'Optional — searches names, folders, dates, tags, and people by default'
+                      ? 'Optional — searches names, folders, dates, and tags'
                       : semStatus?.indexing
-                        ? `Indexing in background (${semStatus.indexedFiles} / ${semStatus.totalFiles})...`
+                        ? `Indexing (${semStatus.indexedFiles} / ${semStatus.totalFiles})...`
                         : semStatus && semStatus.indexedFiles > 0
-                          ? `${semStatus.indexedFiles} / ${semStatus.totalFiles} indexed${semStatus.visualIndexed > 0 ? ` · ${semStatus.visualIndexed} photos described` : ''}`
-                          : 'Ready — index your files for natural-language search'}
+                          ? `${semStatus.indexedFiles} / ${semStatus.totalFiles} indexed${semStatus.visualIndexed > 0 ? ` · ${semStatus.visualIndexed} photos` : ''}`
+                          : 'Index files for natural search'}
                   </div>
                   {semStatus?.lastError && (
                     <div className="text-[11px] mt-0.5" style={{ color: 'var(--error)' }}>
@@ -685,7 +685,7 @@ export function SettingsPage({
                     onClick={() =>
                       setConfirmAction({
                         title: 'Disconnect account?',
-                        message: `Remove ${acc.email} from LVN Drive? Your Drive files stay safe.`,
+                        message: `Remove ${acc.email} from LVN Cloud? Your Drive files stay safe.`,
                         confirmLabel: 'Disconnect',
                         run: () => handleRemoveAccount(acc.id),
                       })
@@ -727,7 +727,7 @@ export function SettingsPage({
                     ? webdav.lastUsedAt
                       ? `Last mounted ${formatRelative(webdav.lastUsedAt)}`
                       : 'Ready — press ⌘K in Finder to connect'
-                    : 'Mount Drive directly in Finder (0 GB local storage)'}
+                    : 'Mount Drive in Finder'}
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">

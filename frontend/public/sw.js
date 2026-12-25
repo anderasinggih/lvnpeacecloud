@@ -1,5 +1,5 @@
-const CACHE = 'lvn-cloud-shell-v5';
-const SHELL = ['/', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
+const CACHE = 'lvn-cloud-shell-v6';
+const SHELL = ['/', '/manifest.webmanifest', '/icon-dark.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();

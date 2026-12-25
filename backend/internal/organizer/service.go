@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
@@ -103,8 +104,17 @@ func (s *Service) SaveConfig(ctx context.Context, apiKey, modelName, endpoint st
 	}
 	if endpoint != "" {
 		u, err := url.Parse(endpoint)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return PublicConfig{}, errors.New("endpoint must be a valid http(s) URL")
+		if err != nil || u.Scheme != "https" || u.Host == "" {
+			return PublicConfig{}, errors.New("endpoint must be a valid https URL")
+		}
+		h := strings.ToLower(u.Hostname())
+		if h == "localhost" || strings.HasSuffix(h, ".local") || strings.HasSuffix(h, ".internal") {
+			return PublicConfig{}, errors.New("endpoint cannot target a local or private host")
+		}
+		if ip := net.ParseIP(h); ip != nil {
+			if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
+				return PublicConfig{}, errors.New("endpoint cannot target a private IP address")
+			}
 		}
 	}
 
