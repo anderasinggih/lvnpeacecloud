@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -430,8 +431,20 @@ func (s *Service) FinishPasskeyLogin(ctx context.Context, ceremonyID string, r *
 		}
 	}
 
+	allowedInSession := false
+	for _, cid := range entry.data.AllowedCredentialIDs {
+		if bytes.Equal(cid, parsedResponse.RawID) {
+			allowedInSession = true
+			break
+		}
+	}
+	if !allowedInSession {
+		return nil, errors.New("passkey not allowed for this session")
+	}
+
 	sess := entry.data
 	sess.UserID = matchedUser.WebAuthnID()
+	sess.AllowedCredentialIDs = [][]byte{parsedResponse.RawID}
 	cred, err := wa.ValidateLogin(matchedUser, sess, parsedResponse)
 	if err != nil {
 		return nil, err
