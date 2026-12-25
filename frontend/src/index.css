@@ -203,11 +203,27 @@ html.dark .ios-glass {
   animation: ios-shimmer 1.5s ease-in-out infinite;
 }
 
+@keyframes ios-status-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.ios-status-in {
+  animation: ios-status-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ios-backdrop-in,
   .ios-sheet-up,
   .ios-pop-in,
   .ios-toast-in,
+  .ios-status-in,
   .skeleton-shimmer {
     animation: none !important;
   }

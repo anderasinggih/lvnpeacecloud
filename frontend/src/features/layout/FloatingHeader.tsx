@@ -43,6 +43,8 @@ interface FloatingHeaderProps {
   onSyncNow: () => void;
   onSelectAll: () => void;
   onOpenMobileSheet: () => void;
+  statusMessage?: string;
+  onDismissStatus?: () => void;
   selectMode?: boolean;
   selectedCount?: number;
   totalCount?: number;
@@ -80,6 +82,8 @@ export function FloatingHeader({
   onSyncNow,
   onSelectAll,
   onOpenMobileSheet,
+  statusMessage = '',
+  onDismissStatus,
   selectMode = false,
   selectedCount = 0,
   totalCount = 0,
@@ -89,6 +93,7 @@ export function FloatingHeader({
   const inputRef = useRef<HTMLInputElement>(null);
   const menuWrapRef = useRef<HTMLDivElement>(null);
   const [openMenu, setOpenMenu] = useState<'sort' | 'more' | null>(null);
+  const [searchFocused, setSearchFocused] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -133,8 +138,12 @@ export function FloatingHeader({
             {totalCount > 0 && selectedCount >= totalCount ? 'Deselect All' : 'Select All'}
           </button>
 
-          <span className="text-[13px] font-semibold mono truncate text-center">
-            {selectedCount} selected
+          <span
+            key={statusMessage || 'sel-count'}
+            className="text-[13px] font-semibold mono truncate text-center ios-status-in"
+            style={{ color: statusMessage ? 'var(--primary)' : 'var(--ink)' }}
+          >
+            {statusMessage || `${selectedCount} selected`}
           </span>
 
           <button
@@ -213,31 +222,50 @@ export function FloatingHeader({
             <div className="h-4 w-px mx-1" style={{ background: 'var(--border)' }} />
           </div>
 
-          <div className="relative flex-1 min-w-0 flex items-center">
-            <Search
-              size={15}
-              className="ml-1.5 mr-2 shrink-0 pointer-events-none"
-              style={{ color: 'var(--ink-3)' }}
-            />
-            <input
-              ref={inputRef}
-              type="text"
-              value={search}
-              onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Search..."
-              style={{ background: 'transparent', color: 'var(--ink)' }}
-              className="w-full h-9 pr-7 text-[13px] border-0 bg-transparent focus:outline-none"
-            />
-            {search && (
+          <div className="relative flex-1 min-w-0 flex items-center h-9 overflow-hidden">
+            {statusMessage && !searchFocused ? (
               <button
                 type="button"
-                aria-label="Clear search"
-                onClick={() => onSearchChange('')}
-                className="absolute right-0.5 top-1/2 -translate-y-1/2 p-1.5 rounded-full hover:bg-[var(--hover)] cursor-pointer"
-                style={{ color: 'var(--ink-3)' }}
+                key={statusMessage}
+                onClick={() => {
+                  onDismissStatus?.();
+                  window.setTimeout(() => inputRef.current?.focus(), 0);
+                }}
+                style={{ color: 'var(--ink)' }}
+                className="ios-status-in w-full h-9 px-2 text-left text-[13px] font-medium truncate cursor-text"
               >
-                <X size={13} />
+                {statusMessage}
               </button>
+            ) : (
+              <div className="ios-status-in relative flex-1 min-w-0 flex items-center">
+                <Search
+                  size={15}
+                  className="ml-1.5 mr-2 shrink-0 pointer-events-none"
+                  style={{ color: 'var(--ink-3)' }}
+                />
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={search}
+                  onFocus={() => setSearchFocused(true)}
+                  onBlur={() => setSearchFocused(false)}
+                  onChange={(e) => onSearchChange(e.target.value)}
+                  placeholder="Search..."
+                  style={{ background: 'transparent', color: 'var(--ink)' }}
+                  className="w-full h-9 pr-7 text-[13px] border-0 bg-transparent focus:outline-none"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => onSearchChange('')}
+                    className="absolute right-0.5 top-1/2 -translate-y-1/2 p-1.5 rounded-full hover:bg-[var(--hover)] cursor-pointer"
+                    style={{ color: 'var(--ink-3)' }}
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </div>

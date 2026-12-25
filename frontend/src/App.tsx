@@ -1268,6 +1268,8 @@ function AuthenticatedApp() {
                 }
               }}
               onOpenMobileSheet={() => setSidebarOpen(true)}
+              statusMessage={toastMsg}
+              onDismissStatus={() => setToastMsg('')}
               selectMode={selectMode}
               selectedCount={selectedIds.size}
               totalCount={files.length}
@@ -1976,8 +1978,6 @@ function AuthenticatedApp() {
           </button>
         </div>
       )}
-
-      <ToastPill message={toastMsg} />
     </div>
   );
 }
