@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,9 +33,10 @@ type Provider struct {
 	db            *db.DB
 	oauth         *OAuthManager
 	broker        *realtime.Broker
-	syncLock      sync.Map // accountID -> *sync.Mutex
-	lastQuotaUnix sync.Map // accountID -> int64 unix seconds
-	lastPruneUnix atomic.Int64
+	syncLock          sync.Map
+	mediaBackfillLock sync.Map
+	lastQuotaUnix     sync.Map
+	lastPruneUnix     atomic.Int64
 }
 
 var _ storage.Provider = (*Provider)(nil)
@@ -786,60 +786,6 @@ func (p *Provider) CancelUpload(uploadID string) {
 	_ = p.db.DeleteUploadSession(ctx, uploadID)
 }
 
-var (
-	reFilenameDateTime = regexp.MustCompile(`(?:^|[^0-9])((?:199|20[0-3])[0-9])[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12][0-9]|3[01])(?:[\sT_-]|(?:\s+at\s+))([01][0-9]|2[0-3])[:._-]?([0-5][0-9])[:._-]?([0-5][0-9])(?:[^0-9]|$)`)
-	reFilenameDateOnly = regexp.MustCompile(`(?:^|[^0-9])((?:199|20[0-3])[0-9])[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12][0-9]|3[01])(?:[^0-9]|$)`)
-)
-
-func parseExifTime(raw string) *time.Time {
-	s := strings.TrimSpace(raw)
-	if s == "" {
-		return nil
-	}
-	layouts := []string{
-		"2006:01:02 15:04:05",
-		"2006-01-02 15:04:05",
-		time.RFC3339,
-		"2006:01:02 15:04:05-07:00",
-		"2006:01:02 15:04:05Z07:00",
-	}
-	for _, layout := range layouts {
-		if t, err := time.Parse(layout, s); err == nil {
-			if t.Year() >= 1990 && t.Before(time.Now().Add(48*time.Hour)) {
-				u := t.UTC()
-				return &u
-			}
-		}
-	}
-	return nil
-}
-
-func parseFilenameTime(name string) *time.Time {
-	nowLimit := time.Now().Add(48 * time.Hour)
-	if m := reFilenameDateTime.FindStringSubmatch(name); len(m) == 7 {
-		yr, _ := strconv.Atoi(m[1])
-		mo, _ := strconv.Atoi(m[2])
-		da, _ := strconv.Atoi(m[3])
-		hr, _ := strconv.Atoi(m[4])
-		mi, _ := strconv.Atoi(m[5])
-		se, _ := strconv.Atoi(m[6])
-		t := time.Date(yr, time.Month(mo), da, hr, mi, se, 0, time.UTC)
-		if t.Year() == yr && int(t.Month()) == mo && t.Day() == da && t.Before(nowLimit) {
-			return &t
-		}
-	}
-	if m := reFilenameDateOnly.FindStringSubmatch(name); len(m) == 4 {
-		yr, _ := strconv.Atoi(m[1])
-		mo, _ := strconv.Atoi(m[2])
-		da, _ := strconv.Atoi(m[3])
-		t := time.Date(yr, time.Month(mo), da, 12, 0, 0, 0, time.UTC)
-		if t.Year() == yr && int(t.Month()) == mo && t.Day() == da && t.Before(nowLimit) {
-			return &t
-		}
-	}
-	return nil
-}
-
 func mapDriveFile(accountID int64, df *drive.File) model.FileRecord {
 	var parentID string
 	if len(df.Parents) > 0 {
@@ -859,12 +805,14 @@ func mapDriveFile(accountID int64, df *drive.File) model.FileRecord {
 		}
 	}
 
+	mediaDateChecked := false
 	var exifPtr *time.Time
 	if df.ImageMediaMetadata != nil && df.ImageMediaMetadata.Time != "" {
 		exifPtr = parseExifTime(df.ImageMediaMetadata.Time)
 	}
 	if exifPtr != nil {
 		crtPtr = exifPtr
+		mediaDateChecked = true
 	} else {
 		if modPtr != nil && (crtPtr == nil || modPtr.Before(*crtPtr)) {
 			u := *modPtr
@@ -873,8 +821,14 @@ func mapDriveFile(accountID int64, df *drive.File) model.FileRecord {
 		if fnPtr := parseFilenameTime(df.Name); fnPtr != nil {
 			if crtPtr == nil || fnPtr.Before(*crtPtr) {
 				crtPtr = fnPtr
+				mediaDateChecked = true
 			}
 		}
+	}
+
+	fileType := db.ClassifyFileType(df.MimeType, df.Name)
+	if fileType != "image" && fileType != "video" {
+		mediaDateChecked = true
 	}
 
 	canRename, canMove, canTrash, canDelete := df.OwnedByMe, df.OwnedByMe, df.OwnedByMe, df.OwnedByMe
@@ -885,27 +839,28 @@ func mapDriveFile(accountID int64, df *drive.File) model.FileRecord {
 		canDelete = df.Capabilities.CanDelete
 	}
 	return model.FileRecord{
-		ID:            df.Id,
-		AccountID:     accountID,
-		Name:          df.Name,
-		MimeType:      df.MimeType,
-		FileType:      db.ClassifyFileType(df.MimeType, df.Name),
-		IsFolder:      df.MimeType == model.FolderMimeType,
-		ParentID:      parentID,
-		Size:          df.Size,
-		Starred:       df.Starred,
-		Trashed:       df.Trashed,
-		Shared:        df.Shared,
-		OwnedByMe:     df.OwnedByMe,
-		CanRename:     canRename,
-		CanMove:       canMove,
-		CanTrash:      canTrash,
-		CanDelete:     canDelete,
-		ModifiedTime:  modPtr,
-		CreatedTime:   crtPtr,
-		WebViewLink:   df.WebViewLink,
-		ThumbnailLink: df.ThumbnailLink,
-		MD5Checksum:   df.Md5Checksum,
+		ID:               df.Id,
+		AccountID:        accountID,
+		Name:             df.Name,
+		MimeType:         df.MimeType,
+		FileType:         fileType,
+		IsFolder:         df.MimeType == model.FolderMimeType,
+		ParentID:         parentID,
+		Size:             df.Size,
+		Starred:          df.Starred,
+		Trashed:          df.Trashed,
+		Shared:           df.Shared,
+		OwnedByMe:        df.OwnedByMe,
+		CanRename:        canRename,
+		CanMove:          canMove,
+		CanTrash:         canTrash,
+		CanDelete:        canDelete,
+		ModifiedTime:     modPtr,
+		CreatedTime:      crtPtr,
+		MediaDateChecked: mediaDateChecked,
+		WebViewLink:      df.WebViewLink,
+		ThumbnailLink:    df.ThumbnailLink,
+		MD5Checksum:      df.Md5Checksum,
 	}
 }
 

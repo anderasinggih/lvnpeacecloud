@@ -387,7 +387,13 @@ export function FileDetailContent({
               </>
             )}
             <span>·</span>
-            <span>{formatDate(file.modifiedTime)}</span>
+            <span>
+              {formatDate(
+                file.fileType === 'image' || file.fileType === 'video'
+                  ? file.createdTime || file.modifiedTime
+                  : file.modifiedTime
+              )}
+            </span>
           </div>
           {((file.isFolder && file.protected) || !file.ownedByMe) && (
             <div className="flex flex-wrap items-center gap-1.5 pt-1">
@@ -668,17 +674,21 @@ export function FileDetailContent({
             </div>
           </div>
 
-          <div className={`flex items-center justify-between gap-2 px-3.5 py-2 ${file.createdTime || file.md5Checksum ? 'b-b' : ''}`}>
-            <span style={{ color: 'var(--ink-3)' }} className="shrink-0">Modified</span>
-            <span className="mono text-right truncate">{formatDateFull(file.modifiedTime)}</span>
-          </div>
-
           {file.createdTime && (
-            <div className={`flex items-center justify-between gap-2 px-3.5 py-2 ${file.md5Checksum ? 'b-b' : ''}`}>
-              <span style={{ color: 'var(--ink-3)' }} className="shrink-0">Created</span>
+            <div className={`flex items-center justify-between gap-2 px-3.5 py-2 ${file.modifiedTime || file.md5Checksum ? 'b-b' : ''}`}>
+              <span style={{ color: 'var(--ink-3)' }} className="shrink-0">
+                {file.fileType === 'image' || file.fileType === 'video' ? 'Captured' : 'Created'}
+              </span>
               <span className="mono text-right truncate">{formatDateFull(file.createdTime)}</span>
             </div>
           )}
+
+          <div className={`flex items-center justify-between gap-2 px-3.5 py-2 ${file.md5Checksum ? 'b-b' : ''}`}>
+            <span style={{ color: 'var(--ink-3)' }} className="shrink-0">
+              {file.fileType === 'image' || file.fileType === 'video' ? 'Uploaded' : 'Modified'}
+            </span>
+            <span className="mono text-right truncate">{formatDateFull(file.modifiedTime)}</span>
+          </div>
 
           {file.md5Checksum && (
             <div className="flex items-center justify-between gap-2 px-3.5 py-2">

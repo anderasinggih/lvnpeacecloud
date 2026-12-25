@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"lvnpeace/backend/internal/model"
 )
@@ -810,22 +811,22 @@ func (d *DB) UpsertFilesBatch(ctx context.Context, items []model.FileRecord) err
 		sb.WriteString(`INSERT INTO files (
 			account_id, id, name, mime_type, file_type, is_folder, parent_id, size,
 			starred, trashed, shared, owned_by_me, can_rename, can_move, can_trash, can_delete,
-			modified_time, created_time, web_view_link, thumbnail_link, md5_checksum
+			modified_time, created_time, media_date_checked, web_view_link, thumbnail_link, md5_checksum
 		) VALUES `)
 
-		args := make([]any, 0, len(chunk)*21)
+		args := make([]any, 0, len(chunk)*22)
 		for i, f := range chunk {
 			if i > 0 {
 				sb.WriteString(",")
 			}
-			sb.WriteString("(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+			sb.WriteString("(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
 			if f.FileType == "" {
 				f.FileType = ClassifyFileType(f.MimeType, f.Name)
 			}
 			args = append(args,
 				f.AccountID, f.ID, f.Name, f.MimeType, f.FileType, f.IsFolder, f.ParentID, f.Size,
 				f.Starred, f.Trashed, f.Shared, f.OwnedByMe, f.CanRename, f.CanMove, f.CanTrash, f.CanDelete,
-				f.ModifiedTime, f.CreatedTime, f.WebViewLink, f.ThumbnailLink, f.MD5Checksum,
+				f.ModifiedTime, f.CreatedTime, f.MediaDateChecked, f.WebViewLink, f.ThumbnailLink, f.MD5Checksum,
 			)
 		}
 
@@ -845,7 +846,12 @@ func (d *DB) UpsertFilesBatch(ctx context.Context, items []model.FileRecord) err
 			can_trash = VALUES(can_trash),
 			can_delete = VALUES(can_delete),
 			modified_time = VALUES(modified_time),
-			created_time = VALUES(created_time),
+			created_time = IF(
+				media_date_checked = 1 AND created_time IS NOT NULL AND (VALUES(created_time) IS NULL OR created_time < VALUES(created_time)),
+				created_time,
+				VALUES(created_time)
+			),
+			media_date_checked = GREATEST(media_date_checked, VALUES(media_date_checked)),
 			web_view_link = VALUES(web_view_link),
 			thumbnail_link = VALUES(thumbnail_link),
 			md5_checksum = VALUES(md5_checksum)`)
@@ -896,6 +902,91 @@ func (d *DB) DeleteFile(ctx context.Context, accountID int64, fileID string) err
 func (d *DB) DeleteTrashedFiles(ctx context.Context, accountID int64) error {
 	_, err := d.sql.ExecContext(ctx, `DELETE FROM files WHERE account_id = ? AND trashed = 1`, accountID)
 	return err
+}
+
+type MediaProbeTarget struct {
+	ID       string
+	Name     string
+	MimeType string
+	Size     int64
+}
+
+func (d *DB) ListUncheckedMediaFiles(ctx context.Context, accountID int64, limit int) ([]MediaProbeTarget, error) {
+	if limit <= 0 || limit > 2000 {
+		limit = 500
+	}
+	rows, err := d.sql.QueryContext(ctx, `
+		SELECT id, name, mime_type, size
+		FROM files
+		WHERE account_id = ? AND owned_by_me = 1 AND trashed = 0 AND is_folder = 0
+		  AND file_type IN ('image', 'video') AND media_date_checked = 0 AND size > 0
+		ORDER BY created_time DESC
+		LIMIT ?
+	`, accountID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]MediaProbeTarget, 0)
+	for rows.Next() {
+		var t MediaProbeTarget
+		if err := rows.Scan(&t.ID, &t.Name, &t.MimeType, &t.Size); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (d *DB) UpdateMediaCaptureDate(ctx context.Context, accountID int64, fileID string, capturedAt *time.Time) error {
+	if capturedAt != nil {
+		u := capturedAt.UTC()
+		_, err := d.sql.ExecContext(ctx, `
+			UPDATE files
+			SET created_time = ?, media_date_checked = 1
+			WHERE account_id = ? AND id = ?
+		`, u, accountID, fileID)
+		return err
+	}
+	_, err := d.sql.ExecContext(ctx, `
+		UPDATE files
+		SET media_date_checked = 1
+		WHERE account_id = ? AND id = ?
+	`, accountID, fileID)
+	return err
+}
+
+func (d *DB) UpdateMediaDatesBatch(ctx context.Context, accountID int64, items []model.FileRecord) error {
+	if len(items) == 0 {
+		return nil
+	}
+	tx, err := d.sql.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	stmt, err := tx.PrepareContext(ctx, `
+		UPDATE files
+		SET created_time = IF(
+				media_date_checked = 1 AND created_time IS NOT NULL AND (? IS NULL OR created_time < ?),
+				created_time,
+				?
+			),
+		    media_date_checked = GREATEST(media_date_checked, ?)
+		WHERE account_id = ? AND id = ?
+	`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+
+	for _, f := range items {
+		if _, err := stmt.ExecContext(ctx, f.CreatedTime, f.CreatedTime, f.CreatedTime, f.MediaDateChecked, accountID, f.ID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (d *DB) ClearAccountFiles(ctx context.Context, accountID int64) error {

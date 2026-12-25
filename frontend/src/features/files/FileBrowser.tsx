@@ -43,8 +43,15 @@ const SCALE_PRESETS: Record<
   5: { folderIcon: 90, folderCol: 156, mediaCol: 256, mediaVw: 46, docCol: 240 },
 };
 
+function displayDateIso(f: FileRecord): string | null | undefined {
+  if (f.fileType === 'image' || f.fileType === 'video') {
+    return f.createdTime || f.modifiedTime;
+  }
+  return f.modifiedTime || f.createdTime;
+}
+
 function monthGroupKey(f: FileRecord): { key: string; label: string; sortTs: number } {
-  const iso = f.modifiedTime || f.createdTime;
+  const iso = f.createdTime || f.modifiedTime;
   if (!iso) return { key: '0000-00', label: 'Undated', sortTs: 0 };
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return { key: '0000-00', label: 'Undated', sortTs: 0 };
@@ -604,13 +611,13 @@ export function FileBrowser({
                           {f.isFolder && f.size === 0 ? 'Empty' : formatBytes(f.size)}
                           {f.isFolder && typeof f.itemCount === 'number' && f.itemCount > 0 ? ` · ${f.itemCount} items` : ''}
                           {' · '}
-                          {formatDate(f.modifiedTime)}
+                          {formatDate(displayDateIso(f))}
                         </div>
                       </div>
                     </div>
                   </td>
                   <td className="py-2.5 px-3 mono text-xs hidden sm:table-cell whitespace-nowrap" style={{ color: 'var(--ink-2)' }}>
-                    {formatDate(f.modifiedTime)}
+                    {formatDate(displayDateIso(f))}
                   </td>
                   <td className="py-2.5 px-3 mono text-xs text-right hidden sm:table-cell whitespace-nowrap" style={{ color: 'var(--ink-2)' }}>
                     {f.isFolder && f.size === 0 ? 'Empty' : formatBytes(f.size)}

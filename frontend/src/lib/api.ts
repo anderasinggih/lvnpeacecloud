@@ -19,6 +19,7 @@ import type {
   Tag,
   UploadConflict,
 } from './types';
+import { extractOriginalMediaIso } from './mediaDate';
 
 export class ApiError extends Error {
   status: number;
@@ -485,10 +486,7 @@ export const api = {
     if (!uploadId || !uploadUrl) {
       let init: { uploadId: string; uploadUrl: string } | null = null;
       let initErr: unknown = null;
-      const fileModifiedIso =
-        file instanceof File && file.lastModified > 0
-          ? new Date(file.lastModified).toISOString()
-          : undefined;
+      const fileModifiedIso = await extractOriginalMediaIso(file, fileName, resolvedMime);
       for (let attempt = 0; attempt < 4; attempt++) {
         if (signal?.aborted) throw new Error('Upload cancelled');
         try {

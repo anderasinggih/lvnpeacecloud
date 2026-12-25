@@ -14,7 +14,7 @@ func (d *DB) ListAccounts(ctx context.Context) ([]model.Account, error) {
 		SELECT id, provider, email, display_name, avatar_url, encrypted_token,
 		       root_folder_id, start_page_token, webhook_channel_id, webhook_resource_id, webhook_expires_at,
 		       sync_status, last_sync_error, indexed_count, storage_used, storage_limit,
-		       last_full_sync_at, last_delta_sync_at, created_at
+		       last_full_sync_at, last_delta_sync_at, media_dates_synced, created_at
 		FROM accounts ORDER BY id ASC
 	`)
 	if err != nil {
@@ -38,7 +38,7 @@ func (d *DB) GetAccount(ctx context.Context, id int64) (*model.Account, error) {
 		SELECT id, provider, email, display_name, avatar_url, encrypted_token,
 		       root_folder_id, start_page_token, webhook_channel_id, webhook_resource_id, webhook_expires_at,
 		       sync_status, last_sync_error, indexed_count, storage_used, storage_limit,
-		       last_full_sync_at, last_delta_sync_at, created_at
+		       last_full_sync_at, last_delta_sync_at, media_dates_synced, created_at
 		FROM accounts WHERE id = ?
 	`, id)
 	a, err := scanAccount(row)
@@ -56,7 +56,7 @@ func (d *DB) GetAccountByWebhookChannel(ctx context.Context, channelID string) (
 		SELECT id, provider, email, display_name, avatar_url, encrypted_token,
 		       root_folder_id, start_page_token, webhook_channel_id, webhook_resource_id, webhook_expires_at,
 		       sync_status, last_sync_error, indexed_count, storage_used, storage_limit,
-		       last_full_sync_at, last_delta_sync_at, created_at
+		       last_full_sync_at, last_delta_sync_at, media_dates_synced, created_at
 		FROM accounts WHERE webhook_channel_id = ?
 	`, channelID)
 	a, err := scanAccount(row)
@@ -133,9 +133,15 @@ func (d *DB) CompleteAccountFullSync(ctx context.Context, id int64, rootID, star
 		    storage_used = ?,
 		    storage_limit = ?,
 		    last_full_sync_at = ?,
-		    last_delta_sync_at = ?
+		    last_delta_sync_at = ?,
+		    media_dates_synced = 1
 		WHERE id = ?
 	`, rootID, startPageToken, count, used, limit, now, now, id)
+	return err
+}
+
+func (d *DB) MarkAccountMediaDatesSynced(ctx context.Context, id int64) error {
+	_, err := d.sql.ExecContext(ctx, `UPDATE accounts SET media_dates_synced = 1 WHERE id = ?`, id)
 	return err
 }
 
@@ -203,7 +209,7 @@ func scanAccount(s scanner) (model.Account, error) {
 		&a.ID, &a.Provider, &a.Email, &a.DisplayName, &a.AvatarURL, &a.EncryptedToken,
 		&a.RootFolderID, &a.StartPageToken, &a.WebhookChannelID, &a.WebhookResource, &webhookExp,
 		&a.SyncStatus, &a.LastSyncError, &a.IndexedCount, &a.StorageUsed, &a.StorageLimit,
-		&fullSync, &deltaSync, &a.CreatedAt,
+		&fullSync, &deltaSync, &a.MediaDatesSynced, &a.CreatedAt,
 	)
 	if err != nil {
 		return a, err

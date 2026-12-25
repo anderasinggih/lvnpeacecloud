@@ -41,6 +41,7 @@ type Account struct {
 	StorageLimit     int64      `json:"storageLimit"`
 	LastFullSyncAt   *time.Time `json:"lastFullSyncAt"`
 	LastDeltaSyncAt  *time.Time `json:"lastDeltaSyncAt"`
+	MediaDatesSynced bool       `json:"-"`
 	CreatedAt        time.Time  `json:"createdAt"`
 }
 
@@ -64,9 +65,10 @@ type FileRecord struct {
 	CanTrash      bool       `json:"canTrash"`
 	CanDelete     bool       `json:"canDelete"`
 	Protected     bool       `json:"protected"`
-	ModifiedTime  *time.Time `json:"modifiedTime"`
-	CreatedTime   *time.Time `json:"createdTime"`
-	WebViewLink   string     `json:"webViewLink"`
+	ModifiedTime     *time.Time `json:"modifiedTime"`
+	CreatedTime      *time.Time `json:"createdTime"`
+	MediaDateChecked bool       `json:"-"`
+	WebViewLink      string     `json:"webViewLink"`
 	ThumbnailLink string     `json:"thumbnailLink"`
 	MD5Checksum   string     `json:"md5Checksum"`
 	Tags          []Tag      `json:"tags,omitempty"`

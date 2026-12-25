@@ -4,11 +4,14 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/api/drive/v3"
 	"lvnpeace/backend/internal/config"
 	"lvnpeace/backend/internal/crypto"
+	"lvnpeace/backend/internal/db"
 	"lvnpeace/backend/internal/model"
 	"lvnpeace/backend/internal/realtime"
 )
@@ -282,6 +285,8 @@ func (p *Provider) StopWebhook(ctx context.Context, accountID int64) error {
 }
 
 func (p *Provider) StartScheduler(ctx context.Context) {
+	go p.runMediaDateBackfillLoop(ctx)
+
 	if p.cfg.SyncMode == config.SyncModeWebhook {
 		log.Printf("[sync] mode=webhook (endpoint: %s/api/webhook/gdrive)", p.cfg.BaseURL)
 		go p.runWebhookRenewalLoop(ctx)
@@ -348,6 +353,176 @@ func (p *Provider) runWebhookRenewalLoop(ctx context.Context) {
 			return
 		case <-ticker.C:
 			renewAll()
+		}
+	}
+}
+
+func (p *Provider) backfillLockFor(accountID int64) *sync.Mutex {
+	val, _ := p.mediaBackfillLock.LoadOrStore(accountID, &sync.Mutex{})
+	return val.(*sync.Mutex)
+}
+
+func (p *Provider) BackfillMediaDates(ctx context.Context, accountID int64) {
+	mu := p.backfillLockFor(accountID)
+	if !mu.TryLock() {
+		return
+	}
+	defer mu.Unlock()
+
+	acc, err := p.db.GetAccount(ctx, accountID)
+	if err != nil || acc.Provider != "gdrive" || acc.StartPageToken == "" {
+		return
+	}
+
+	if !acc.MediaDatesSynced {
+		srv, err := p.oauth.DriveService(ctx, accountID)
+		if err != nil {
+			return
+		}
+		total := 0
+		pageToken := ""
+		failed := false
+		for {
+			call := srv.Files.List().
+				PageSize(1000).
+				Spaces("drive").
+				Q("'me' in owners and trashed = false and (mimeType contains 'image/' or mimeType contains 'video/')").
+				Fields("nextPageToken, files(id,name,mimeType,modifiedTime,createdTime,imageMediaMetadata(time))").
+				Context(ctx)
+			if pageToken != "" {
+				call = call.PageToken(pageToken)
+			}
+			res, err := call.Do()
+			if err != nil {
+				log.Printf("[media-dates] Drive API refresh error (account %d): %v", accountID, err)
+				failed = true
+				break
+			}
+			batch := make([]model.FileRecord, 0, len(res.Files))
+			for _, df := range res.Files {
+				batch = append(batch, mapDriveFile(accountID, df))
+			}
+			if err := p.db.UpdateMediaDatesBatch(ctx, accountID, batch); err != nil {
+				log.Printf("[media-dates] update error (account %d): %v", accountID, err)
+				failed = true
+				break
+			}
+			total += len(batch)
+			if res.NextPageToken == "" {
+				break
+			}
+			pageToken = res.NextPageToken
+		}
+		if !failed {
+			_ = p.db.MarkAccountMediaDatesSynced(ctx, accountID)
+			log.Printf("[media-dates] Drive API metadata refreshed (account %d, %d items)", accountID, total)
+			p.broker.Publish(realtime.Event{Type: "files_updated", AccountID: accountID, Detail: "media_dates"})
+		}
+	}
+
+	client, err := p.oauth.HTTPClientForAccount(ctx, accountID)
+	if err != nil {
+		return
+	}
+
+	var probedTotal, recoveredTotal atomic.Int64
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		targets, err := p.db.ListUncheckedMediaFiles(ctx, accountID, 400)
+		if err != nil || len(targets) == 0 {
+			break
+		}
+
+		jobs := make(chan db.MediaProbeTarget, len(targets))
+		for _, t := range targets {
+			jobs <- t
+		}
+		close(jobs)
+
+		var batchFailed atomic.Int64
+		var wg sync.WaitGroup
+		workers := 4
+		if len(targets) < workers {
+			workers = len(targets)
+		}
+		for i := 0; i < workers; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for item := range jobs {
+					if ctx.Err() != nil {
+						return
+					}
+					reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+					capturedAt, err := ProbeDriveMediaDate(reqCtx, client, item.ID, item.MimeType, item.Name, item.Size)
+					cancel()
+					if err != nil {
+						batchFailed.Add(1)
+						continue
+					}
+					if err := p.db.UpdateMediaCaptureDate(ctx, accountID, item.ID, capturedAt); err != nil {
+						batchFailed.Add(1)
+						continue
+					}
+					n := probedTotal.Add(1)
+					if capturedAt != nil {
+						r := recoveredTotal.Add(1)
+						if r%25 == 0 {
+							p.broker.Publish(realtime.Event{Type: "files_updated", AccountID: accountID, Detail: "media_dates"})
+						}
+					}
+					_ = n
+				}
+			}()
+		}
+		wg.Wait()
+
+		if batchFailed.Load() == int64(len(targets)) {
+			break
+		}
+	}
+
+	if probedTotal.Load() > 0 {
+		log.Printf("[media-dates] probed %d headers (account %d, %d original dates recovered)", probedTotal.Load(), accountID, recoveredTotal.Load())
+		if recoveredTotal.Load() > 0 {
+			p.broker.Publish(realtime.Event{Type: "files_updated", AccountID: accountID, Detail: "media_dates"})
+		}
+	}
+}
+
+func (p *Provider) runMediaDateBackfillLoop(ctx context.Context) {
+	runAll := func() {
+		accounts, err := p.db.ListAccounts(ctx)
+		if err != nil {
+			return
+		}
+		for _, acc := range accounts {
+			if ctx.Err() != nil {
+				return
+			}
+			if acc.Provider == "gdrive" && acc.StartPageToken != "" {
+				p.BackfillMediaDates(ctx, acc.ID)
+			}
+		}
+	}
+
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(2 * time.Second):
+	}
+	runAll()
+
+	ticker := time.NewTicker(2 * time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			runAll()
 		}
 	}
 }
