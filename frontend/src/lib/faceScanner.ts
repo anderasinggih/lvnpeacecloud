@@ -4,22 +4,24 @@ import type { FaceBox, FileRecord } from './types';
 const CDN_BASE = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15';
 const MODULE_URL = `${CDN_BASE}/dist/face-api.esm.js`;
 const MODEL_URL = `${CDN_BASE}/model`;
+const PREFETCH_WINDOW = 4;
+const MIN_FACE_PX = 28;
 
 type FaceApiModule = {
   nets: {
-    tinyFaceDetector: { loadFromUri: (uri: string) => Promise<void> };
-    faceLandmark68TinyNet: { loadFromUri: (uri: string) => Promise<void> };
+    ssdMobilenetv1: { loadFromUri: (uri: string) => Promise<void> };
+    faceLandmark68Net: { loadFromUri: (uri: string) => Promise<void> };
     faceRecognitionNet: { loadFromUri: (uri: string) => Promise<void> };
   };
-  TinyFaceDetectorOptions: new (opts: { inputSize: number; scoreThreshold: number }) => unknown;
+  SsdMobilenetv1Options: new (opts: { minConfidence: number; maxResults: number }) => unknown;
   detectAllFaces: (
     input: HTMLImageElement,
     options: unknown
   ) => {
-    withFaceLandmarks: (useTinyModel?: boolean) => {
+    withFaceLandmarks: () => {
       withFaceDescriptors: () => Promise<
         Array<{
-          detection: { box: { x: number; y: number; width: number; height: number } };
+          detection: { score: number; box: { x: number; y: number; width: number; height: number } };
           descriptor: Float32Array;
         }>
       >;
@@ -34,8 +36,8 @@ async function loadFaceEngine(): Promise<FaceApiModule> {
     enginePromise = (async () => {
       const mod = (await import(/* @vite-ignore */ MODULE_URL)) as FaceApiModule;
       await Promise.all([
-        mod.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
-        mod.nets.faceLandmark68TinyNet.loadFromUri(MODEL_URL),
+        mod.nets.ssdMobilenetv1.loadFromUri(MODEL_URL),
+        mod.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
         mod.nets.faceRecognitionNet.loadFromUri(MODEL_URL),
       ]);
       return mod;
@@ -77,13 +79,13 @@ export async function scanPhotosForFaces({
 }: ScanFacesOptions): Promise<{ scanned: number; facesFound: number }> {
   if (photos.length === 0) return { scanned: 0, facesFound: 0 };
 
-  onStatus('Loading face recognition models...');
+  onStatus('Loading face models...');
   const faceapi = await loadFaceEngine();
   if (signal.aborted) return { scanned: 0, facesFound: 0 };
 
-  const detectorOpts = new faceapi.TinyFaceDetectorOptions({
-    inputSize: 224,
-    scoreThreshold: 0.45,
+  const detectorOpts = new faceapi.SsdMobilenetv1Options({
+    minConfidence: 0.56,
+    maxResults: 8,
   });
 
   let scanned = 0;
@@ -100,11 +102,23 @@ export async function scanPhotosForFaces({
 
   onStatus('Scanning photos on device...');
 
+  const prefetched = new Map<number, Promise<HTMLImageElement | null>>();
+  const queuePrefetch = (idx: number) => {
+    if (idx < photos.length && !prefetched.has(idx)) {
+      prefetched.set(idx, loadImage(api.thumbnailUrl(accountId, photos[idx].id, 'sm')));
+    }
+  };
+
+  for (let k = 0; k < Math.min(PREFETCH_WINDOW, photos.length); k++) {
+    queuePrefetch(k);
+  }
+
   for (let i = 0; i < photos.length; i++) {
     if (signal.aborted) break;
-    const f = photos[i];
-    const thumbUrl = api.thumbnailUrl(accountId, f.id, 'sm');
-    const img = await loadImage(thumbUrl);
+    queuePrefetch(i + PREFETCH_WINDOW);
+    const imgPromise = prefetched.get(i) || loadImage(api.thumbnailUrl(accountId, photos[i].id, 'sm'));
+    prefetched.delete(i);
+    const img = await imgPromise;
     if (signal.aborted) break;
 
     const faces: Array<{ box: FaceBox; descriptor: number[] }> = [];
@@ -112,13 +126,14 @@ export async function scanPhotosForFaces({
       try {
         const detections = await faceapi
           .detectAllFaces(img, detectorOpts)
-          .withFaceLandmarks(true)
+          .withFaceLandmarks()
           .withFaceDescriptors();
 
         const iw = img.naturalWidth || 1;
         const ih = img.naturalHeight || 1;
         for (const d of detections) {
           const b = d.detection.box;
+          if (b.width < MIN_FACE_PX || b.height < MIN_FACE_PX) continue;
           const desc = Array.from(d.descriptor, (n) => Math.round(n * 10000) / 10000);
           faces.push({
             box: {
@@ -137,13 +152,13 @@ export async function scanPhotosForFaces({
 
     facesFound += faces.length;
     scanned++;
-    batch.push({ fileId: f.id, faces });
+    batch.push({ fileId: photos[i].id, faces });
     onProgress(scanned, photos.length);
 
     if (batch.length >= 8) {
       await flush();
     }
-    await new Promise((r) => setTimeout(r, 12));
+    await new Promise((r) => setTimeout(r, 10));
   }
 
   if (batch.length > 0) {

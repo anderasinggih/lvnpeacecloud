@@ -97,6 +97,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/photos/people/batch", s.requireAuth(s.handleUpsertFaceBatch))
 	mux.HandleFunc("PATCH /api/photos/people/{id}", s.requireAuth(s.handleRenamePerson))
 	mux.HandleFunc("POST /api/photos/people/merge", s.requireAuth(s.handleMergePeople))
+	mux.HandleFunc("POST /api/photos/people/dismiss-pair", s.requireAuth(s.handleDismissPersonPair))
 	mux.HandleFunc("DELETE /api/photos/people/{id}", s.requireAuth(s.handleDeletePerson))
 	mux.HandleFunc("DELETE /api/photos/people", s.requireAuth(s.handleResetFaceScan))
 	mux.HandleFunc("GET /api/files", s.requireAuth(s.handleListFiles))

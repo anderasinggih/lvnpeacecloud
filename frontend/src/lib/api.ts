@@ -241,6 +241,12 @@ export const api = {
       headers: withAccount(accountId),
       body: JSON.stringify({ sourceId, targetId }),
     }),
+  dismissPersonPair: (accountId: number, clusterA: number, clusterB: number) =>
+    request<{ ok: boolean }>('/api/photos/people/dismiss-pair', {
+      method: 'POST',
+      headers: withAccount(accountId),
+      body: JSON.stringify({ clusterA, clusterB }),
+    }),
   deletePerson: (accountId: number, personId: number) =>
     request<{ ok: boolean }>(`/api/photos/people/${personId}`, {
       method: 'DELETE',

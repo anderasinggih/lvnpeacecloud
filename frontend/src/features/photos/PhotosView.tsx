@@ -143,6 +143,23 @@ export function PhotosView({
   const tagAlbums = useMemo(() => buildTagAlbums(files), [files]);
 
   const people: PersonCluster[] = peopleQuery.data?.people || [];
+  const peopleById = useMemo(() => {
+    const m = new Map<number, PersonCluster>();
+    for (const p of people) m.set(p.id, p);
+    return m;
+  }, [people]);
+  const validSuggestions = useMemo(() => {
+    return (peopleQuery.data?.suggestions || [])
+      .map((s) => ({
+        ...s,
+        personA: peopleById.get(s.clusterA),
+        personB: peopleById.get(s.clusterB),
+      }))
+      .filter((s): s is typeof s & { personA: PersonCluster; personB: PersonCluster } =>
+        Boolean(s.personA && s.personB)
+      );
+  }, [peopleQuery.data?.suggestions, peopleById]);
+  const [pairBusy, setPairBusy] = useState(false);
   const scannedSet = useMemo(
     () => new Set(peopleQuery.data?.scannedFileIds || []),
     [peopleQuery.data?.scannedFileIds]
@@ -385,6 +402,40 @@ export function PhotosView({
       onToast('Removed person');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Remove failed');
+    }
+  }
+
+  async function handleConfirmSamePerson(personA: PersonCluster, personB: PersonCluster) {
+    setPairBusy(true);
+    try {
+      const target =
+        personA.name && !personB.name
+          ? personA
+          : personB.name && !personA.name
+            ? personB
+            : personA.photoCount >= personB.photoCount
+              ? personA
+              : personB;
+      const source = target.id === personA.id ? personB : personA;
+      await api.mergePeople(accountId, source.id, target.id);
+      void qc.invalidateQueries({ queryKey: ['people', accountId] });
+      onToast(target.name ? `Merged into ${target.name}` : 'Merged as same person');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Merge failed');
+    } finally {
+      setPairBusy(false);
+    }
+  }
+
+  async function handleDismissSamePerson(clusterA: number, clusterB: number) {
+    setPairBusy(true);
+    try {
+      await api.dismissPersonPair(accountId, clusterA, clusterB);
+      void qc.invalidateQueries({ queryKey: ['people', accountId] });
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Action failed');
+    } finally {
+      setPairBusy(false);
     }
   }
 
@@ -856,6 +907,78 @@ export function PhotosView({
                     )}
                   </>
                 )}
+              </div>
+            </div>
+          )}
+
+          {!activePerson && validSuggestions.length > 0 && (
+            <div
+              style={{ background: 'var(--card)' }}
+              className="rounded-2xl b-all px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex items-center -space-x-2 shrink-0">
+                  <FaceAvatar
+                    accountId={accountId}
+                    fileId={validSuggestions[0].personA.coverFileId}
+                    faceBox={validSuggestions[0].personA.faceBox}
+                    size={48}
+                  />
+                  <FaceAvatar
+                    accountId={accountId}
+                    fileId={validSuggestions[0].personB.coverFileId}
+                    faceBox={validSuggestions[0].personB.faceBox}
+                    size={48}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[13px] font-semibold leading-tight">
+                    Same person?
+                    {validSuggestions.length > 1 && (
+                      <span className="mono font-normal text-[11px] ml-1.5" style={{ color: 'var(--ink-3)' }}>
+                        1 of {validSuggestions.length}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-xs truncate mt-0.5" style={{ color: 'var(--ink-3)' }}>
+                    {validSuggestions[0].personA.name || `${validSuggestions[0].personA.photoCount} photos`}
+                    {' · '}
+                    {validSuggestions[0].personB.name || `${validSuggestions[0].personB.photoCount} photos`}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={pairBusy}
+                  onClick={() => {
+                    hapticTap();
+                    void handleDismissSamePerson(
+                      validSuggestions[0].clusterA,
+                      validSuggestions[0].clusterB
+                    );
+                  }}
+                  style={{ background: 'var(--surface)', color: 'var(--ink)' }}
+                  className="flex-1 sm:flex-initial h-8.5 px-4 rounded-full text-xs font-medium disabled:opacity-50 cursor-pointer"
+                >
+                  No
+                </button>
+                <button
+                  type="button"
+                  disabled={pairBusy}
+                  onClick={() => {
+                    hapticTap();
+                    void handleConfirmSamePerson(
+                      validSuggestions[0].personA,
+                      validSuggestions[0].personB
+                    );
+                  }}
+                  style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+                  className="flex-1 sm:flex-initial h-8.5 px-4 rounded-full text-xs font-medium hover:brightness-95 disabled:opacity-50 cursor-pointer"
+                >
+                  Yes, Merge
+                </button>
               </div>
             </div>
           )}

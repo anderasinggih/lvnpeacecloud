@@ -104,9 +104,16 @@ type PersonCluster struct {
 	FileIDs     []string `json:"fileIds"`
 }
 
+type PersonPairSuggestion struct {
+	ClusterA int64   `json:"clusterA"`
+	ClusterB int64   `json:"clusterB"`
+	Distance float64 `json:"distance"`
+}
+
 type PeopleSummary struct {
-	People         []PersonCluster `json:"people"`
-	ScannedFileIDs []string        `json:"scannedFileIds"`
+	People         []PersonCluster        `json:"people"`
+	Suggestions    []PersonPairSuggestion `json:"suggestions"`
+	ScannedFileIDs []string               `json:"scannedFileIds"`
 }
 
 type Tag struct {

@@ -109,8 +109,15 @@ export interface PersonCluster {
   fileIds: string[];
 }
 
+export interface PersonPairSuggestion {
+  clusterA: number;
+  clusterB: number;
+  distance: number;
+}
+
 export interface PeopleSummary {
   people: PersonCluster[];
+  suggestions?: PersonPairSuggestion[];
   scannedFileIds: string[];
 }
 

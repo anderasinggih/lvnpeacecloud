@@ -11,7 +11,12 @@ import (
 	"lvnpeace/backend/internal/model"
 )
 
-const faceMatchThreshold = 0.52
+const (
+	faceAutoMatchThreshold   = 0.54
+	faceSuggestMaxThreshold  = 0.65
+	faceExemplarMinSpread    = 0.24
+	faceMaxExemplarsPerGroup = 6
+)
 
 type FaceDetectionInput struct {
 	Box        model.FaceBox `json:"box"`
@@ -23,11 +28,38 @@ type FileFaceBatchItem struct {
 	Faces  []FaceDetectionInput `json:"faces"`
 }
 
+type clusterVectorPayload struct {
+	Mean      []float64   `json:"mean"`
+	Exemplars [][]float64 `json:"exemplars,omitempty"`
+}
+
 type storedCluster struct {
 	id          int64
-	centroid    []float64
+	mean        []float64
+	exemplars   [][]float64
 	sampleCount int
 	dirty       bool
+}
+
+func normalizeVec(v []float64) []float64 {
+	if len(v) == 0 {
+		return nil
+	}
+	var sumSq float64
+	for _, x := range v {
+		sumSq += x * x
+	}
+	if sumSq <= 1e-12 {
+		out := make([]float64, len(v))
+		copy(out, v)
+		return out
+	}
+	inv := 1.0 / math.Sqrt(sumSq)
+	out := make([]float64, len(v))
+	for i, x := range v {
+		out[i] = x * inv
+	}
+	return out
 }
 
 func euclideanDistance(a, b []float64) float64 {
@@ -57,6 +89,92 @@ func blendCentroid(prev []float64, prevCount int, next []float64) []float64 {
 	return out
 }
 
+func decodeClusterVectors(raw string) (mean []float64, exemplars [][]float64) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	if strings.HasPrefix(trimmed, "{") {
+		var p clusterVectorPayload
+		if err := json.Unmarshal([]byte(trimmed), &p); err == nil && len(p.Mean) > 0 {
+			if len(p.Exemplars) == 0 {
+				p.Exemplars = [][]float64{p.Mean}
+			}
+			return p.Mean, p.Exemplars
+		}
+	}
+	var legacy []float64
+	if err := json.Unmarshal([]byte(trimmed), &legacy); err == nil && len(legacy) > 0 {
+		return legacy, [][]float64{legacy}
+	}
+	return nil, nil
+}
+
+func encodeClusterVectors(mean []float64, exemplars [][]float64) (string, error) {
+	if len(exemplars) == 0 && len(mean) > 0 {
+		exemplars = [][]float64{mean}
+	}
+	b, err := json.Marshal(clusterVectorPayload{
+		Mean:      mean,
+		Exemplars: exemplars,
+	})
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
+func maybeAppendExemplar(exemplars [][]float64, vec []float64) [][]float64 {
+	if len(vec) == 0 || len(exemplars) >= faceMaxExemplarsPerGroup {
+		return exemplars
+	}
+	for _, ex := range exemplars {
+		if euclideanDistance(ex, vec) < faceExemplarMinSpread {
+			return exemplars
+		}
+	}
+	cp := make([]float64, len(vec))
+	copy(cp, vec)
+	return append(exemplars, cp)
+}
+
+func distanceToCluster(vec []float64, c *storedCluster) float64 {
+	best := euclideanDistance(vec, c.mean)
+	for _, ex := range c.exemplars {
+		if d := euclideanDistance(vec, ex); d < best {
+			best = d
+		}
+	}
+	return best
+}
+
+func distanceBetweenClusters(a, b *storedCluster) float64 {
+	best := euclideanDistance(a.mean, b.mean)
+	for _, ea := range a.exemplars {
+		if d := euclideanDistance(ea, b.mean); d < best {
+			best = d
+		}
+		for _, eb := range b.exemplars {
+			if d := euclideanDistance(ea, eb); d < best {
+				best = d
+			}
+		}
+	}
+	for _, eb := range b.exemplars {
+		if d := euclideanDistance(a.mean, eb); d < best {
+			best = d
+		}
+	}
+	return best
+}
+
+func canonicalPair(a, b int64) (int64, int64) {
+	if a < b {
+		return a, b
+	}
+	return b, a
+}
+
 func encodeFaceBox(b model.FaceBox) string {
 	raw, err := json.Marshal(b)
 	if err != nil {
@@ -79,6 +197,7 @@ func decodeFaceBox(raw string) *model.FaceBox {
 func (d *DB) ListPeople(ctx context.Context, accountID int64, includeProtected bool) (model.PeopleSummary, error) {
 	summary := model.PeopleSummary{
 		People:         []model.PersonCluster{},
+		Suggestions:    []model.PersonPairSuggestion{},
 		ScannedFileIDs: []string{},
 	}
 
@@ -108,7 +227,7 @@ func (d *DB) ListPeople(ctx context.Context, accountID int64, includeProtected b
 
 	rows, err := d.sql.QueryContext(ctx, fmt.Sprintf(`
 		%s
-		SELECT fc.id, fc.name, fc.cover_file_id, fc.face_box, ff.file_id
+		SELECT fc.id, fc.name, fc.cover_file_id, fc.face_box, fc.centroid, fc.sample_count, ff.file_id
 		FROM face_clusters fc
 		INNER JOIN file_faces ff ON ff.cluster_id = fc.id AND ff.account_id = fc.account_id
 		INNER JOIN files f ON f.account_id = ff.account_id AND f.id = ff.file_id AND f.trashed = 0 AND f.owned_by_me = 1
@@ -121,6 +240,7 @@ func (d *DB) ListPeople(ctx context.Context, accountID int64, includeProtected b
 	defer rows.Close()
 
 	byID := make(map[int64]*model.PersonCluster)
+	vecByID := make(map[int64]*storedCluster)
 	seenFile := make(map[int64]map[string]struct{})
 
 	for rows.Next() {
@@ -129,9 +249,11 @@ func (d *DB) ListPeople(ctx context.Context, accountID int64, includeProtected b
 			name        string
 			coverFileID string
 			boxRaw      string
+			centroidRaw string
+			sampleCount int
 			fileID      string
 		)
-		if err := rows.Scan(&id, &name, &coverFileID, &boxRaw, &fileID); err != nil {
+		if err := rows.Scan(&id, &name, &coverFileID, &boxRaw, &centroidRaw, &sampleCount, &fileID); err != nil {
 			return summary, err
 		}
 		cluster, ok := byID[id]
@@ -145,6 +267,15 @@ func (d *DB) ListPeople(ctx context.Context, accountID int64, includeProtected b
 			}
 			byID[id] = cluster
 			seenFile[id] = make(map[string]struct{})
+			mean, exemplars := decodeClusterVectors(centroidRaw)
+			if len(mean) > 0 {
+				vecByID[id] = &storedCluster{
+					id:          id,
+					mean:        mean,
+					exemplars:   exemplars,
+					sampleCount: sampleCount,
+				}
+			}
 		}
 		if _, dup := seenFile[id][fileID]; !dup {
 			seenFile[id][fileID] = struct{}{}
@@ -177,7 +308,54 @@ func (d *DB) ListPeople(ctx context.Context, accountID int64, includeProtected b
 		return list[i].ID < list[j].ID
 	})
 
+	dismissed := make(map[[2]int64]struct{})
+	if dRows, err := d.sql.QueryContext(ctx, `
+		SELECT cluster_a, cluster_b FROM face_dismissed_pairs WHERE account_id = ?
+	`, accountID); err == nil {
+		for dRows.Next() {
+			var a, b int64
+			if err := dRows.Scan(&a, &b); err == nil {
+				ca, cb := canonicalPair(a, b)
+				dismissed[[2]int64{ca, cb}] = struct{}{}
+			}
+		}
+		dRows.Close()
+	}
+
+	suggestions := make([]model.PersonPairSuggestion, 0)
+	for i := 0; i < len(list); i++ {
+		va := vecByID[list[i].ID]
+		if va == nil {
+			continue
+		}
+		for j := i + 1; j < len(list); j++ {
+			vb := vecByID[list[j].ID]
+			if vb == nil {
+				continue
+			}
+			ca, cb := canonicalPair(list[i].ID, list[j].ID)
+			if _, skip := dismissed[[2]int64{ca, cb}]; skip {
+				continue
+			}
+			dist := distanceBetweenClusters(va, vb)
+			if dist < faceSuggestMaxThreshold {
+				suggestions = append(suggestions, model.PersonPairSuggestion{
+					ClusterA: list[i].ID,
+					ClusterB: list[j].ID,
+					Distance: math.Round(dist*1000) / 1000,
+				})
+			}
+		}
+	}
+	sort.Slice(suggestions, func(i, j int) bool {
+		return suggestions[i].Distance < suggestions[j].Distance
+	})
+	if len(suggestions) > 12 {
+		suggestions = suggestions[:12]
+	}
+
 	summary.People = list
+	summary.Suggestions = suggestions
 	return summary, nil
 }
 
@@ -209,11 +387,12 @@ func (d *DB) UpsertFaceBatch(ctx context.Context, accountID int64, items []FileF
 			cRows.Close()
 			return 0, err
 		}
-		var vec []float64
-		if err := json.Unmarshal([]byte(centroidRaw), &vec); err == nil && len(vec) > 0 {
+		mean, exemplars := decodeClusterVectors(centroidRaw)
+		if len(mean) > 0 {
 			clusters = append(clusters, &storedCluster{
 				id:          id,
-				centroid:    vec,
+				mean:        mean,
+				exemplars:   exemplars,
 				sampleCount: sampleCount,
 			})
 		}
@@ -239,9 +418,9 @@ func (d *DB) UpsertFaceBatch(ctx context.Context, accountID int64, items []FileF
 			boxStr := encodeFaceBox(face.Box)
 
 			var best *storedCluster
-			bestDist := faceMatchThreshold
+			bestDist := faceAutoMatchThreshold
 			for _, c := range clusters {
-				dist := euclideanDistance(c.centroid, face.Descriptor)
+				dist := distanceToCluster(face.Descriptor, c)
 				if dist < bestDist {
 					bestDist = dist
 					best = c
@@ -250,19 +429,20 @@ func (d *DB) UpsertFaceBatch(ctx context.Context, accountID int64, items []FileF
 
 			var clusterID int64
 			if best != nil {
-				best.centroid = blendCentroid(best.centroid, best.sampleCount, face.Descriptor)
+				best.mean = blendCentroid(best.mean, best.sampleCount, face.Descriptor)
+				best.exemplars = maybeAppendExemplar(best.exemplars, face.Descriptor)
 				best.sampleCount++
 				best.dirty = true
 				clusterID = best.id
 			} else {
-				centBytes, err := json.Marshal(face.Descriptor)
+				encoded, err := encodeClusterVectors(face.Descriptor, [][]float64{face.Descriptor})
 				if err != nil {
 					return 0, err
 				}
 				res, err := tx.ExecContext(ctx, `
 					INSERT INTO face_clusters (account_id, name, cover_file_id, face_box, centroid, sample_count)
 					VALUES (?, '', ?, ?, ?, 1)
-				`, accountID, fid, boxStr, string(centBytes))
+				`, accountID, fid, boxStr, encoded)
 				if err != nil {
 					return 0, err
 				}
@@ -271,9 +451,11 @@ func (d *DB) UpsertFaceBatch(ctx context.Context, accountID int64, items []FileF
 					return 0, err
 				}
 				clusterID = newID
+				cp := append([]float64(nil), face.Descriptor...)
 				clusters = append(clusters, &storedCluster{
 					id:          newID,
-					centroid:    append([]float64(nil), face.Descriptor...),
+					mean:        cp,
+					exemplars:   [][]float64{cp},
 					sampleCount: 1,
 				})
 			}
@@ -300,13 +482,13 @@ func (d *DB) UpsertFaceBatch(ctx context.Context, accountID int64, items []FileF
 		if !c.dirty {
 			continue
 		}
-		centBytes, err := json.Marshal(c.centroid)
+		encoded, err := encodeClusterVectors(c.mean, c.exemplars)
 		if err != nil {
 			return 0, err
 		}
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE face_clusters SET centroid = ?, sample_count = ? WHERE id = ? AND account_id = ?
-		`, string(centBytes), c.sampleCount, c.id, accountID); err != nil {
+		`, encoded, c.sampleCount, c.id, accountID); err != nil {
 			return 0, err
 		}
 	}
@@ -341,6 +523,56 @@ func (d *DB) MergePersonClusters(ctx context.Context, accountID, sourceID, targe
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	var (
+		srcName, srcCent string
+		srcCount         int
+		dstName, dstCent string
+		dstCount         int
+	)
+	if err := tx.QueryRowContext(ctx, `
+		SELECT name, centroid, sample_count FROM face_clusters WHERE account_id = ? AND id = ?
+	`, accountID, sourceID).Scan(&srcName, &srcCent, &srcCount); err != nil {
+		return err
+	}
+	if err := tx.QueryRowContext(ctx, `
+		SELECT name, centroid, sample_count FROM face_clusters WHERE account_id = ? AND id = ?
+	`, accountID, targetID).Scan(&dstName, &dstCent, &dstCount); err != nil {
+		return err
+	}
+
+	srcMean, srcEx := decodeClusterVectors(srcCent)
+	dstMean, dstEx := decodeClusterVectors(dstCent)
+	mergedMean := dstMean
+	if len(srcMean) > 0 && len(dstMean) == len(srcMean) {
+		total := float64(max(1, srcCount+dstCount))
+		mergedMean = make([]float64, len(dstMean))
+		for i := range dstMean {
+			mergedMean[i] = (dstMean[i]*float64(max(1, dstCount)) + srcMean[i]*float64(max(1, srcCount))) / total
+		}
+	} else if len(mergedMean) == 0 {
+		mergedMean = srcMean
+	}
+	mergedEx := append([][]float64(nil), dstEx...)
+	for _, ex := range srcEx {
+		mergedEx = maybeAppendExemplar(mergedEx, ex)
+	}
+	if len(srcMean) > 0 {
+		mergedEx = maybeAppendExemplar(mergedEx, srcMean)
+	}
+	finalName := strings.TrimSpace(dstName)
+	if finalName == "" {
+		finalName = strings.TrimSpace(srcName)
+	}
+	encoded, err := encodeClusterVectors(mergedMean, mergedEx)
+	if err != nil {
+		return err
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE face_clusters SET name = ?, centroid = ?, sample_count = ? WHERE account_id = ? AND id = ?
+	`, finalName, encoded, srcCount+dstCount, accountID, targetID); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE file_faces SET cluster_id = ? WHERE account_id = ? AND cluster_id = ?
 	`, targetID, accountID, sourceID); err != nil {
@@ -352,6 +584,18 @@ func (d *DB) MergePersonClusters(ctx context.Context, accountID, sourceID, targe
 		return err
 	}
 	return tx.Commit()
+}
+
+func (d *DB) DismissPersonPair(ctx context.Context, accountID, clusterA, clusterB int64) error {
+	if clusterA == clusterB {
+		return nil
+	}
+	ca, cb := canonicalPair(clusterA, clusterB)
+	_, err := d.sql.ExecContext(ctx, `
+		INSERT IGNORE INTO face_dismissed_pairs (account_id, cluster_a, cluster_b)
+		VALUES (?, ?, ?)
+	`, accountID, ca, cb)
+	return err
 }
 
 func (d *DB) DeletePersonCluster(ctx context.Context, accountID, clusterID int64) error {
@@ -367,6 +611,9 @@ func (d *DB) ResetFaceScan(ctx context.Context, accountID int64) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM face_dismissed_pairs WHERE account_id = ?`, accountID); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM file_faces WHERE account_id = ?`, accountID); err != nil {
 		return err
 	}

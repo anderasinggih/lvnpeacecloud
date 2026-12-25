@@ -12,7 +12,7 @@ import (
 func (s *Server) handleListPeople(w http.ResponseWriter, r *http.Request) {
 	accountID, err := s.resolveAccountID(r)
 	if err != nil || accountID == 0 {
-		writeJSON(w, http.StatusOK, map[string]any{"people": []any{}, "scannedFileIds": []any{}})
+		writeJSON(w, http.StatusOK, map[string]any{"people": []any{}, "suggestions": []any{}, "scannedFileIds": []any{}})
 		return
 	}
 	vaultUnlocked := s.auth.Sessions().VerifyVaultUnlock(r)
@@ -89,6 +89,27 @@ func (s *Server) handleMergePeople(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.db.MergePersonClusters(r.Context(), accountID, body.SourceID, body.TargetID); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleDismissPersonPair(w http.ResponseWriter, r *http.Request) {
+	accountID, err := s.resolveAccountID(r)
+	if err != nil || accountID == 0 {
+		writeError(w, http.StatusBadRequest, "account required")
+		return
+	}
+	var body struct {
+		ClusterA int64 `json:"clusterA"`
+		ClusterB int64 `json:"clusterB"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.ClusterA <= 0 || body.ClusterB <= 0 {
+		writeError(w, http.StatusBadRequest, "clusterA and clusterB required")
+		return
+	}
+	if err := s.db.DismissPersonPair(r.Context(), accountID, body.ClusterA, body.ClusterB); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
