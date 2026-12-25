@@ -176,6 +176,12 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("/webdav/", s.webdav)
 	}
 
+	mux.HandleFunc("GET /api/shortcut", s.requireOwner(s.handleGetShortcut))
+	mux.HandleFunc("POST /api/shortcut/generate", s.requireOwner(s.handleGenerateShortcut))
+	mux.HandleFunc("PATCH /api/shortcut", s.requireOwner(s.handleUpdateShortcut))
+	mux.HandleFunc("DELETE /api/shortcut", s.requireOwner(s.handleDeleteShortcut))
+	mux.HandleFunc("POST /api/shortcut/upload", s.handleShortcutUpload)
+
 	mux.Handle("/", s.spaHandler())
 
 	return s.corsMiddleware(s.securityMiddleware(s.gzipMiddleware(mux)))

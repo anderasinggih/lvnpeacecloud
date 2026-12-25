@@ -99,6 +99,16 @@ export function SettingsPage({
     lastUsedAt?: string | null;
   } | null>(null);
   const [webdavPassword, setWebdavPassword] = useState('');
+  const [shortcut, setShortcut] = useState<{
+    enabled: boolean;
+    endpointUrl: string;
+    folderId: string;
+    folderName: string;
+    lastUsedAt?: string | null;
+    uploadCount: number;
+  } | null>(null);
+  const [shortcutToken, setShortcutToken] = useState('');
+  const [shortcutFolders, setShortcutFolders] = useState<Array<{ id: string; name: string }>>([]);
   const [orgConfigured, setOrgConfigured] = useState(false);
   const [orgEditing, setOrgEditing] = useState(false);
   const [orgApiKey, setOrgApiKey] = useState('');
@@ -139,8 +149,11 @@ export function SettingsPage({
 
   useEffect(() => {
     setWebdavPassword('');
+    setShortcutToken('');
     if (!activeAccountId) {
       setWebdav(null);
+      setShortcut(null);
+      setShortcutFolders([]);
       setSemStatus(null);
       return;
     }
@@ -148,6 +161,14 @@ export function SettingsPage({
       .getWebDAV(activeAccountId)
       .then(setWebdav)
       .catch(() => setWebdav(null));
+    api
+      .getShortcut(activeAccountId)
+      .then(setShortcut)
+      .catch(() => setShortcut(null));
+    api
+      .listFolders(activeAccountId)
+      .then((res) => setShortcutFolders(res.folders.map((f) => ({ id: f.id, name: f.name }))))
+      .catch(() => setShortcutFolders([]));
     api
       .getSemanticStatus(activeAccountId)
       .then(setSemStatus)
@@ -175,6 +196,74 @@ export function SettingsPage({
       onToast('WebDAV password created');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to enable WebDAV');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleGenerateShortcut() {
+    if (!activeAccountId) return;
+    setBusy(true);
+    try {
+      const res = await api.generateShortcut(
+        activeAccountId,
+        shortcut?.folderId || '',
+        shortcut?.folderName || 'Camera Roll'
+      );
+      setShortcut({
+        enabled: true,
+        endpointUrl: res.endpointUrl,
+        folderId: res.folderId,
+        folderName: res.folderName,
+        lastUsedAt: shortcut?.lastUsedAt || null,
+        uploadCount: shortcut?.uploadCount || 0,
+      });
+      setShortcutToken(res.token);
+      onToast('Shortcut upload token created');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to enable Shortcut upload');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleChangeShortcutFolder(val: string) {
+    if (!activeAccountId || !shortcut) return;
+    let nextId = '';
+    let nextName = 'Camera Roll';
+    if (val === '__root__') {
+      nextId = 'root';
+      nextName = 'My Drive';
+    } else if (val !== '__auto__') {
+      const hit = shortcutFolders.find((f) => f.id === val);
+      if (hit) {
+        nextId = hit.id;
+        nextName = hit.name;
+      }
+    }
+    try {
+      const res = await api.updateShortcutFolder(activeAccountId, nextId, nextName);
+      setShortcut((prev) =>
+        prev ? { ...prev, folderId: res.folderId, folderName: res.folderName } : prev
+      );
+      onToast(`Uploads will save to ${res.folderName}`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to update folder');
+    }
+  }
+
+  async function handleDisableShortcut() {
+    if (!activeAccountId) return;
+    setBusy(true);
+    try {
+      await api.disableShortcut(activeAccountId);
+      setShortcut((prev) =>
+        prev ? { ...prev, enabled: false, lastUsedAt: null, uploadCount: 0 } : prev
+      );
+      setShortcutToken('');
+      onToast('Shortcut upload disabled');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to disable');
     } finally {
       setBusy(false);
     }
@@ -837,6 +926,146 @@ export function SettingsPage({
                     </button>
                   </div>
                 )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeAccountId && shortcut && (
+        <div className="space-y-2">
+          <div className="px-1 text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
+            iPhone Share Sheet (Shortcuts)
+          </div>
+          <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden divide-y divide-[var(--border)]">
+            <div className="p-4 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[13px] font-medium">Save to LVN Cloud</div>
+                <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
+                  {shortcut.enabled
+                    ? `${shortcut.folderName || 'Camera Roll'}${shortcut.uploadCount > 0 ? ` · ${shortcut.uploadCount} uploaded` : ''}${shortcut.lastUsedAt ? ` · ${formatRelative(shortcut.lastUsedAt)}` : ' · Ready'}`
+                    : 'Upload directly from iPhone Photos & Files'}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {shortcut.enabled ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        setConfirmAction({
+                          title: 'New Shortcut token?',
+                          message: 'Your existing Apple Shortcut will need the new Bearer token.',
+                          confirmLabel: 'Regenerate',
+                          run: handleGenerateShortcut,
+                        })
+                      }
+                      style={{ background: 'var(--surface)', color: 'var(--ink)' }}
+                      className="px-3 py-1.5 rounded-lg text-xs font-medium hover:opacity-80 cursor-pointer"
+                    >
+                      New Token
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        setConfirmAction({
+                          title: 'Disable Share Sheet upload?',
+                          message: 'Existing shortcut tokens will stop working immediately.',
+                          confirmLabel: 'Disable',
+                          run: handleDisableShortcut,
+                        })
+                      }
+                      style={{ color: 'var(--error)' }}
+                      className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-red-500/10 cursor-pointer"
+                      title="Disable Shortcut upload"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleGenerateShortcut()}
+                    style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-medium hover:brightness-95 cursor-pointer"
+                  >
+                    Enable
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {shortcut.enabled && (
+              <div className="p-4 space-y-3 text-xs" style={{ background: 'var(--bg)' }}>
+                <div className="flex items-center justify-between gap-3">
+                  <span style={{ color: 'var(--ink-3)' }}>Save to Folder</span>
+                  <select
+                    value={
+                      shortcut.folderId === 'root'
+                        ? '__root__'
+                        : shortcut.folderId && shortcutFolders.some((f) => f.id === shortcut.folderId)
+                          ? shortcut.folderId
+                          : '__auto__'
+                    }
+                    onChange={(e) => void handleChangeShortcutFolder(e.target.value)}
+                    style={{ background: 'var(--card)', color: 'var(--ink)' }}
+                    className="h-8 px-2.5 rounded-lg b-all text-xs max-w-[200px] focus:outline-none focus:border-[var(--primary)]"
+                  >
+                    <option value="__auto__">Camera Roll (Auto)</option>
+                    <option value="__root__">My Drive (Root)</option>
+                    {shortcutFolders.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span style={{ color: 'var(--ink-3)' }}>Upload URL</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(shortcut.endpointUrl).catch(() => {});
+                      onToast('Upload URL copied');
+                    }}
+                    className="mono font-medium inline-flex items-center gap-1.5 hover:opacity-80 cursor-pointer truncate"
+                    style={{ color: 'var(--primary)' }}
+                  >
+                    <span className="truncate">{shortcut.endpointUrl}</span>
+                    <Copy size={12} className="shrink-0" />
+                  </button>
+                </div>
+
+                {shortcutToken && (
+                  <div className="pt-2 b-t flex items-center justify-between gap-2">
+                    <span style={{ color: 'var(--ink-3)' }}>Authorization (shown once)</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(`Bearer ${shortcutToken}`).catch(() => {});
+                        onToast('Bearer token copied');
+                      }}
+                      className="mono font-semibold inline-flex items-center gap-1.5 hover:opacity-80 cursor-pointer truncate"
+                      style={{ color: 'var(--success)' }}
+                    >
+                      <span className="truncate">Bearer {shortcutToken.slice(0, 14)}...</span>
+                      <Copy size={12} className="shrink-0" />
+                    </button>
+                  </div>
+                )}
+
+                <div className="pt-2.5 b-t space-y-1.5 leading-relaxed" style={{ color: 'var(--ink-2)' }}>
+                  <div className="font-medium" style={{ color: 'var(--ink)' }}>
+                    iPhone Shortcuts Setup (once)
+                  </div>
+                  <div>1. Open Apple Shortcuts → tap + → name it Save to LVN Cloud → tap (i) → turn on Show in Share Sheet.</div>
+                  <div>2. Add Repeat with Each (Shortcut Input), then add Get Contents of URL inside it.</div>
+                  <div>3. Set URL above, Method POST, Header Authorization = Bearer token, Header X-Filename = Repeat Item (Name), Request Body = File (Repeat Item).</div>
+                </div>
               </div>
             )}
           </div>

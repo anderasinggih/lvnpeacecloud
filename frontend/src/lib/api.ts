@@ -745,6 +745,36 @@ export const api = {
   disableWebDAV: (accountId: number) =>
     request<{ ok: boolean }>('/api/webdav', { method: 'DELETE', headers: withAccount(accountId) }),
 
+  getShortcut: (accountId: number) =>
+    request<{
+      enabled: boolean;
+      endpointUrl: string;
+      folderId: string;
+      folderName: string;
+      lastUsedAt?: string | null;
+      uploadCount: number;
+    }>('/api/shortcut', { headers: withAccount(accountId) }),
+  generateShortcut: (accountId: number, folderId?: string, folderName?: string) =>
+    request<{
+      enabled: boolean;
+      endpointUrl: string;
+      token: string;
+      folderId: string;
+      folderName: string;
+    }>('/api/shortcut/generate', {
+      method: 'POST',
+      headers: withAccount(accountId),
+      body: JSON.stringify({ folderId: folderId || '', folderName: folderName || '' }),
+    }),
+  updateShortcutFolder: (accountId: number, folderId: string, folderName: string) =>
+    request<{ ok: boolean; folderId: string; folderName: string }>('/api/shortcut', {
+      method: 'PATCH',
+      headers: withAccount(accountId),
+      body: JSON.stringify({ folderId, folderName }),
+    }),
+  disableShortcut: (accountId: number) =>
+    request<{ ok: boolean }>('/api/shortcut', { method: 'DELETE', headers: withAccount(accountId) }),
+
   // Folder Organizer (move-only, user-configured model)
   getOrganizerConfig: () => request<OrganizerConfig>('/api/organizer/config'),
   saveOrganizerConfig: (payload: { apiKey?: string; model: string; endpoint?: string }) =>

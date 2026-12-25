@@ -1,0 +1,10 @@
+CREATE TABLE IF NOT EXISTS shortcut_tokens (
+  account_id INT NOT NULL PRIMARY KEY,
+  token_hash CHAR(64) NOT NULL UNIQUE,
+  folder_id VARCHAR(255) NOT NULL DEFAULT '',
+  folder_name VARCHAR(255) NOT NULL DEFAULT 'Camera Roll',
+  last_used_at DATETIME NULL,
+  upload_count INT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
