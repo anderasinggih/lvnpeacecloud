@@ -1576,18 +1576,18 @@ function AuthenticatedApp() {
         >
           <div
             style={{ background: 'var(--card)' }}
-            className="w-full sm:max-w-md rounded-t-[28px] b-t px-4 pt-2.5 pb-safe-sheet space-y-3 max-h-[88dvh] overflow-y-auto mobile-no-scrollbar ios-sheet-up"
+            className="w-full sm:max-w-md rounded-t-[24px] b-t px-3.5 pt-2 pb-safe-sheet space-y-2 max-h-[90dvh] overflow-y-auto mobile-no-scrollbar ios-sheet-up"
           >
-            <div className="relative flex items-center justify-center py-1">
-              <div className="w-10 h-1 rounded-full" style={{ background: 'var(--border)' }} />
+            <div className="relative flex items-center justify-center py-0.5">
+              <div className="w-9 h-1 rounded-full" style={{ background: 'var(--border)' }} />
               <button
                 type="button"
                 aria-label="Close"
                 onClick={() => setMobileSheetOpen(false)}
                 style={{ background: 'var(--surface)', color: 'var(--ink-2)' }}
-                className="absolute right-0 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full inline-flex items-center justify-center cursor-pointer active:scale-90 transition-transform"
+                className="absolute right-0 top-1/2 -translate-y-1/2 w-6.5 h-6.5 rounded-full inline-flex items-center justify-center cursor-pointer active:scale-90 transition-transform"
               >
-                <X size={14} strokeWidth={2.5} />
+                <X size={13} strokeWidth={2.5} />
               </button>
             </div>
             <FileDetailContent
