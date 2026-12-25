@@ -8,7 +8,7 @@ interface MediaThumbProps {
   file: FileRecord;
   className?: string;
   iconSize?: number;
-  thumbSize?: 'sm' | 'lg';
+  thumbSize?: 'sm' | 'lg' | 'hd';
   deferMs?: number;
 }
 
@@ -25,9 +25,9 @@ function rememberLoaded(url: string) {
   loadedThumbUrls.add(url);
 }
 
-function initialStage(file: FileRecord, url: string, thumbSize: 'sm' | 'lg'): Stage {
+function initialStage(file: FileRecord, url: string, thumbSize: 'sm' | 'lg' | 'hd'): Stage {
   if (failedThumbUrls.has(url)) {
-    return thumbSize === 'lg' && file.fileType === 'image' ? 'stream-img' : 'icon';
+    return thumbSize !== 'sm' && file.fileType === 'image' ? 'stream-img' : 'icon';
   }
   if (file.fileType === 'video' || file.fileType === 'image') return 'thumb';
   if (file.thumbnailLink) return 'thumb';
@@ -45,12 +45,12 @@ export function MediaThumb({
   const thumbUrl = api.thumbnailUrl(accountId, file.id, thumbSize);
   const [stage, setStage] = useState<Stage>(() => initialStage(file, thumbUrl, thumbSize));
   const [ready, setReady] = useState<boolean>(
-    () => thumbSize === 'lg' || deferMs <= 0 || loadedThumbUrls.has(thumbUrl)
+    () => thumbSize !== 'sm' || deferMs <= 0 || loadedThumbUrls.has(thumbUrl)
   );
 
   useEffect(() => {
     setStage(initialStage(file, thumbUrl, thumbSize));
-    if (thumbSize === 'lg' || deferMs <= 0 || loadedThumbUrls.has(thumbUrl)) {
+    if (thumbSize !== 'sm' || deferMs <= 0 || loadedThumbUrls.has(thumbUrl)) {
       setReady(true);
       return;
     }
@@ -73,7 +73,7 @@ export function MediaThumb({
         onLoad={() => rememberLoaded(thumbUrl)}
         onError={() => {
           failedThumbUrls.add(thumbUrl);
-          if (thumbSize === 'lg' && file.fileType === 'image') {
+          if (thumbSize !== 'sm' && file.fileType === 'image') {
             setStage('stream-img');
           } else {
             setStage('icon');

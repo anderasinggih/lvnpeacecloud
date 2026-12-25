@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { RefObject } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -52,6 +53,8 @@ interface FloatingHeaderProps {
   totalCount?: number;
   onToggleSelectAll?: () => void;
   onExitSelectMode?: () => void;
+  scrollContainerRef?: RefObject<HTMLElement | null>;
+  resetScrollKey?: string;
 }
 
 const SORT_FIELDS: Array<{ key: 'name' | 'kind' | 'modified' | 'created' | 'size' | 'starred'; label: string; defaultDir: 'asc' | 'desc' }> = [
@@ -93,11 +96,83 @@ export function FloatingHeader({
   totalCount = 0,
   onToggleSelectAll,
   onExitSelectMode,
+  scrollContainerRef,
+  resetScrollKey = '',
 }: FloatingHeaderProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const menuWrapRef = useRef<HTMLDivElement>(null);
   const [openMenu, setOpenMenu] = useState<'sort' | 'more' | null>(null);
   const [searchFocused, setSearchFocused] = useState(false);
+  const [scrollHidden, setScrollHidden] = useState(false);
+
+  useEffect(() => {
+    setScrollHidden(false);
+  }, [resetScrollKey]);
+
+  useEffect(() => {
+    let lastWinY = window.scrollY || 0;
+    let lastElY = scrollContainerRef?.current?.scrollTop || 0;
+    let accDelta = 0;
+    let raf = 0;
+
+    const handleDelta = (y: number, prev: number) => {
+      if (y <= 36) {
+        accDelta = 0;
+        setScrollHidden(false);
+        return;
+      }
+      const dy = y - prev;
+      if (Math.abs(dy) < 1) return;
+      if ((dy > 0 && accDelta < 0) || (dy < 0 && accDelta > 0)) {
+        accDelta = 0;
+      }
+      accDelta += dy;
+      if (accDelta > 28 && y > 64) {
+        accDelta = 0;
+        setScrollHidden(true);
+      } else if (accDelta < -14) {
+        accDelta = 0;
+        setScrollHidden(false);
+      }
+    };
+
+    const onWinScroll = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const y = Math.max(0, window.scrollY || document.documentElement.scrollTop || 0);
+        handleDelta(y, lastWinY);
+        lastWinY = y;
+      });
+    };
+
+    const el = scrollContainerRef?.current;
+    const onElScroll = () => {
+      if (raf || !el) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const y = Math.max(0, el.scrollTop || 0);
+        handleDelta(y, lastElY);
+        lastElY = y;
+      });
+    };
+
+    window.addEventListener('scroll', onWinScroll, { passive: true });
+    el?.addEventListener('scroll', onElScroll, { passive: true });
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      window.removeEventListener('scroll', onWinScroll);
+      el?.removeEventListener('scroll', onElScroll);
+    };
+  }, [scrollContainerRef]);
+
+  const isHeaderHidden =
+    scrollHidden &&
+    !selectMode &&
+    !searchFocused &&
+    search.length === 0 &&
+    !openMenu &&
+    !statusMessage;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -165,9 +240,14 @@ export function FloatingHeader({
       )}
 
       <header
-        className={`${
-          selectMode ? 'hidden lg:flex' : 'flex'
-        } ios-glass pointer-events-auto h-[52px] md:h-11 rounded-full px-2.5 items-center justify-between gap-1.5 max-w-full`}
+        style={{
+          transform: isHeaderHidden ? 'translate3d(0, -145%, 0)' : 'translate3d(0, 0, 0)',
+          opacity: isHeaderHidden ? 0 : 1,
+          transition: 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease',
+        }}
+        className={`${selectMode ? 'hidden lg:flex' : 'flex'} ${
+          isHeaderHidden ? 'pointer-events-none' : 'pointer-events-auto'
+        } ios-glass h-[52px] md:h-11 rounded-full px-2.5 items-center justify-between gap-1.5 max-w-full will-change-transform`}
       >
         <div className="flex items-center gap-1 flex-1 min-w-0">
           <button

@@ -25,6 +25,8 @@ interface MediaPreviewModalProps {
   accountId: number;
   file: FileRecord | null;
   liveVideoFile?: FileRecord | null;
+  prevFile?: FileRecord | null;
+  nextFile?: FileRecord | null;
   onClose: () => void;
   onStep: (dir: -1 | 1) => void;
   onDownload?: (f: FileRecord) => void;
@@ -57,6 +59,8 @@ export function MediaPreviewModal({
   accountId,
   file,
   liveVideoFile = null,
+  prevFile = null,
+  nextFile = null,
   onClose,
   onStep,
   onDownload,
@@ -71,6 +75,9 @@ export function MediaPreviewModal({
   const [imgZoom, setImgZoom] = useState(1);
   const [imgPan, setImgPan] = useState({ x: 0, y: 0 });
   const [imgInteracting, setImgInteracting] = useState(false);
+  const [imgStageLoaded, setImgStageLoaded] = useState(false);
+  const [hdFailed, setHdFailed] = useState(false);
+  const [fullOriginalReady, setFullOriginalReady] = useState(false);
   const [liveMounted, setLiveMounted] = useState(false);
   const [livePlaying, setLivePlaying] = useState(false);
   const [liveReady, setLiveReady] = useState(false);
@@ -148,6 +155,9 @@ export function MediaPreviewModal({
     setImgZoom(1);
     setImgPan({ x: 0, y: 0 });
     setImgInteracting(false);
+    setImgStageLoaded(false);
+    setHdFailed(false);
+    setFullOriginalReady(false);
     setLiveMounted(false);
     setLivePlaying(false);
     setLiveReady(false);
@@ -218,9 +228,38 @@ export function MediaPreviewModal({
     };
   }, [accountId, file]);
 
+  useEffect(() => {
+    if (!file || file.fileType !== 'image' || hdFailed || fullOriginalReady || imgZoom <= 1.15) return;
+    let active = true;
+    const pre = new Image();
+    pre.decoding = 'async';
+    pre.onload = () => {
+      if (active) setFullOriginalReady(true);
+    };
+    pre.src = api.streamUrl(accountId, file.id);
+    return () => {
+      active = false;
+    };
+  }, [accountId, file, hdFailed, fullOriginalReady, imgZoom]);
+
+  useEffect(() => {
+    if (!file || !imgStageLoaded) return;
+    const neighbors = [nextFile, prevFile];
+    for (const n of neighbors) {
+      if (n && n.fileType === 'image' && n.id !== file.id) {
+        const pre = new Image();
+        pre.decoding = 'async';
+        pre.src = api.thumbnailUrl(accountId, n.id, 'hd');
+      }
+    }
+  }, [accountId, file, imgStageLoaded, nextFile, prevFile]);
+
   if (!file) return null;
 
   const streamUrl = api.streamUrl(accountId, file.id);
+  const smThumbUrl = api.thumbnailUrl(accountId, file.id, 'sm');
+  const hdThumbUrl = api.thumbnailUrl(accountId, file.id, 'hd');
+  const activeImageSrc = fullOriginalReady || hdFailed ? streamUrl : hdThumbUrl;
   const dlUrl = api.downloadUrl(accountId, file.id);
   const isAudio = isAudioFile(file);
   const isPdfOrGoogleDoc = file.fileType === 'pdf' || GOOGLE_PDF_MIMES.has(file.mimeType);
@@ -480,19 +519,41 @@ export function MediaPreviewModal({
       >
         {file.fileType === 'image' ? (
           <div className="relative inline-flex items-center justify-center max-h-[82dvh] max-w-full">
+            {!imgStageLoaded && (
+              <img
+                src={smThumbUrl}
+                alt=""
+                aria-hidden="true"
+                draggable={false}
+                className="max-h-[82dvh] max-w-full min-w-[220px] rounded-lg object-contain select-none blur-[2px] scale-[1.01] opacity-90 pointer-events-none"
+              />
+            )}
             <img
-              src={streamUrl}
+              key={`${file.id}-${hdFailed ? 'raw' : 'hd'}`}
+              src={activeImageSrc}
               alt={file.name}
               draggable={false}
+              decoding="async"
+              fetchPriority="high"
+              onLoad={() => setImgStageLoaded(true)}
+              onError={() => {
+                if (!hdFailed) {
+                  setHdFailed(true);
+                } else {
+                  setImgStageLoaded(true);
+                }
+              }}
               onDoubleClick={toggleDoubleZoom}
               style={{
                 transform: `translate3d(${imgPan.x}px, ${imgPan.y}px, 0) scale(${
                   livePlaying && liveReady ? imgZoom * 1.015 : imgZoom
                 })`,
-                transition: imgInteracting ? 'none' : 'transform 220ms ease-out',
+                transition: imgInteracting ? 'none' : 'transform 220ms ease-out, opacity 160ms ease',
                 cursor: imgZoom > 1 ? (imgInteracting ? 'grabbing' : 'grab') : 'zoom-in',
               }}
-              className="max-h-[82dvh] max-w-full rounded-lg shadow-2xl object-contain select-none"
+              className={`${
+                imgStageLoaded ? 'relative opacity-100' : 'absolute inset-0 w-full h-full opacity-0'
+              } max-h-[82dvh] max-w-full rounded-lg shadow-2xl object-contain select-none`}
             />
             {liveVideoFile && liveMounted && (
               <video

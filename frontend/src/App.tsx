@@ -1165,17 +1165,34 @@ function AuthenticatedApp() {
 
   const livePhotoIndex = useMemo(() => extractLivePhotoPairs(files), [files]);
 
+  const previewables = useMemo(
+    () =>
+      files.filter(
+        (f) => !f.isFolder && !(section === 'photos' && livePhotoIndex.companionVideoIds.has(f.id))
+      ),
+    [files, section, livePhotoIndex]
+  );
+
+  const previewNeighbors = useMemo(() => {
+    if (!previewFile || previewables.length <= 1) {
+      return { prev: null as FileRecord | null, next: null as FileRecord | null };
+    }
+    const idx = previewables.findIndex((f) => f.id === previewFile.id);
+    if (idx === -1) return { prev: null, next: null };
+    return {
+      prev: previewables[(idx - 1 + previewables.length) % previewables.length],
+      next: previewables[(idx + 1) % previewables.length],
+    };
+  }, [previewFile, previewables]);
+
   const handleStepPreview = useCallback(
     (dir: -1 | 1) => {
-      if (!previewFile) return;
-      const previewables = files.filter(
-        (f) => !f.isFolder && !(section === 'photos' && livePhotoIndex.companionVideoIds.has(f.id))
-      );
+      if (!previewFile || previewables.length <= 1) return;
       const idx = previewables.findIndex((f) => f.id === previewFile.id);
-      if (idx === -1 || previewables.length <= 1) return;
+      if (idx === -1) return;
       setPreviewFile(previewables[(idx + dir + previewables.length) % previewables.length]);
     },
-    [files, previewFile, section, livePhotoIndex]
+    [previewFile, previewables]
   );
 
   if (authQuery.isLoading) {
@@ -1413,6 +1430,8 @@ function AuthenticatedApp() {
                 else setSelectedIds(new Set(files.map((f) => f.id)));
               }}
               onExitSelectMode={clearSelection}
+              scrollContainerRef={mainScrollRef}
+              resetScrollKey={`${section}:${folderId}:${activeTagId || ''}`}
             />
 
             {(pullPx > 6 || pullRefreshing) && (
@@ -1946,6 +1965,8 @@ function AuthenticatedApp() {
             accountId={accId}
             file={previewFile}
             liveVideoFile={previewFile ? livePhotoIndex.liveVideoByPhotoId.get(previewFile.id) || null : null}
+            prevFile={previewNeighbors.prev}
+            nextFile={previewNeighbors.next}
             onClose={() => setPreviewFile(null)}
             onStep={handleStepPreview}
             onDownload={(f) => void startDownload(f)}

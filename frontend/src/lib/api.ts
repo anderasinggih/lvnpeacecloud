@@ -426,7 +426,7 @@ export const api = {
       headers: withAccount(accountId),
     }),
 
-  thumbnailUrl: (accountId: number, fileId: string, size: 'sm' | 'lg' = 'sm') =>
+  thumbnailUrl: (accountId: number, fileId: string, size: 'sm' | 'lg' | 'hd' = 'sm') =>
     `/api/files/${encodeURIComponent(fileId)}/thumbnail?accountId=${accountId}&size=${size}`,
   streamUrl: (accountId: number, fileId: string) =>
     `/api/files/${encodeURIComponent(fileId)}/stream?accountId=${accountId}`,

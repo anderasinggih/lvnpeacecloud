@@ -273,6 +273,7 @@ func (p *Provider) DeleteFile(ctx context.Context, accountID int64, fileID strin
 	_ = os.Remove(filepath.Join(p.cfg.ThumbCacheDir, baseThumb+".img"))
 	_ = os.Remove(filepath.Join(p.cfg.ThumbCacheDir, baseThumb+"_sm.img"))
 	_ = os.Remove(filepath.Join(p.cfg.ThumbCacheDir, baseThumb+"_lg.img"))
+	_ = os.Remove(filepath.Join(p.cfg.ThumbCacheDir, baseThumb+"_hd.img"))
 	p.broker.Publish(realtime.Event{Type: "files_updated", AccountID: accountID, Detail: "delete"})
 	p.RefreshQuotaAsync(accountID, false)
 	return nil
@@ -356,7 +357,10 @@ func (p *Provider) StreamFile(ctx context.Context, accountID int64, fileID, rang
 func (p *Provider) FetchThumbnail(ctx context.Context, accountID int64, fileID, size string) (string, string, error) {
 	variant := "sm"
 	driveSize := "s220"
-	if strings.EqualFold(size, "lg") {
+	if strings.EqualFold(size, "hd") {
+		variant = "hd"
+		driveSize = "s1600"
+	} else if strings.EqualFold(size, "lg") {
 		variant = "lg"
 		driveSize = "s720"
 	}

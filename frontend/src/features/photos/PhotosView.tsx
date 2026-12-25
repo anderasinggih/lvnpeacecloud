@@ -701,6 +701,8 @@ export function PhotosView({
                 <MediaThumb
                   accountId={accountId}
                   file={alb.cover}
+                  thumbSize="lg"
+                  deferMs={0}
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                   iconSize={28}
                 />
@@ -844,6 +846,8 @@ export function PhotosView({
               <MediaThumb
                 accountId={accountId}
                 file={yg.covers[0]}
+                thumbSize="lg"
+                deferMs={0}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                 iconSize={36}
               />
