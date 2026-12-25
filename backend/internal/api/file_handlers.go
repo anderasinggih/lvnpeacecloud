@@ -473,13 +473,13 @@ func (s *Server) handleThumbnail(w http.ResponseWriter, r *http.Request) {
 	if !s.requireVaultForItem(w, r, accountID, fileID) {
 		return
 	}
-	path, ct, err := s.provider.FetchThumbnail(r.Context(), accountID, fileID)
+	path, ct, err := s.provider.FetchThumbnail(r.Context(), accountID, fileID, r.URL.Query().Get("size"))
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
 	w.Header().Set("Content-Type", ct)
-	w.Header().Set("Cache-Control", "private, max-age=86400")
+	w.Header().Set("Cache-Control", "private, max-age=604800, immutable")
 	http.ServeFile(w, r, path)
 }
 

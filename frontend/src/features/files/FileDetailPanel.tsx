@@ -338,6 +338,7 @@ export function FileDetailContent({
               <MediaThumb
                 accountId={accountId}
                 file={file}
+                thumbSize="lg"
                 className={`block w-auto h-auto max-w-full ${isSheet ? 'max-h-56' : 'max-h-64'} object-contain`}
                 iconSize={36}
               />

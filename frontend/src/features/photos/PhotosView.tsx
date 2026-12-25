@@ -25,11 +25,13 @@ import {
   groupByDay,
   groupByMonth,
   groupByYear,
+  isScreenshotName,
   type DateGroup,
   type SmartAlbum,
 } from './photoGrouping';
 
 type PhotoTab = 'years' | 'months' | 'days' | 'albums' | 'people';
+type MediaKindFilter = 'all' | 'image' | 'video';
 
 interface PhotosViewProps {
   accountId: number;
@@ -80,6 +82,7 @@ export function PhotosView({
 }: PhotosViewProps) {
   const qc = useQueryClient();
   const [tab, setTab] = useState<PhotoTab>('months');
+  const [mediaFilter, setMediaFilter] = useState<MediaKindFilter>('all');
   const [selectedYear, setSelectedYear] = useState<string | null>(null);
   const [activeAlbum, setActiveAlbum] = useState<SmartAlbum | null>(null);
   const [activePersonId, setActivePersonId] = useState<number | null>(null);
@@ -122,9 +125,19 @@ export function PhotosView({
     return m;
   }, [files]);
 
-  const yearGroups = useMemo(() => groupByYear(files), [files]);
-  const monthGroups = useMemo(() => groupByMonth(files, selectedYear), [files, selectedYear]);
-  const dayGroups = useMemo(() => groupByDay(files), [files]);
+  const filteredMedia = useMemo(() => {
+    if (mediaFilter === 'all') return files;
+    return files.filter((f) => f.fileType === mediaFilter);
+  }, [files, mediaFilter]);
+
+  const videoCount = useMemo(
+    () => files.reduce((n, f) => (f.fileType === 'video' ? n + 1 : n), 0),
+    [files]
+  );
+
+  const yearGroups = useMemo(() => groupByYear(filteredMedia), [filteredMedia]);
+  const monthGroups = useMemo(() => groupByMonth(filteredMedia, selectedYear), [filteredMedia, selectedYear]);
+  const dayGroups = useMemo(() => groupByDay(filteredMedia), [filteredMedia]);
   const categoryAlbums = useMemo(() => buildCategoryAlbums(files), [files]);
   const folderAlbums = useMemo(() => buildFolderAlbums(files), [files]);
   const tagAlbums = useMemo(() => buildTagAlbums(files), [files]);
@@ -147,7 +160,7 @@ export function PhotosView({
   }, [activePerson, fileById]);
 
   const scannablePhotos = useMemo(
-    () => files.filter((f) => f.fileType === 'image'),
+    () => files.filter((f) => f.fileType === 'image' && !isScreenshotName(f.name)),
     [files]
   );
   const unscannedPhotos = useMemo(
@@ -299,16 +312,17 @@ export function PhotosView({
     };
   }, [selectMode, tab, activeAlbum, activePersonId]);
 
-  async function handleStartScan() {
+  async function handleStartScan(maxCount?: number) {
     if (scanning || unscannedPhotos.length === 0) return;
+    const queue = maxCount ? unscannedPhotos.slice(0, maxCount) : unscannedPhotos;
     const controller = new AbortController();
     scanAbortRef.current = controller;
     setScanning(true);
-    setScanProgress({ done: 0, total: unscannedPhotos.length });
+    setScanProgress({ done: 0, total: queue.length });
     try {
       const res = await scanPhotosForFaces({
         accountId,
-        photos: unscannedPhotos,
+        photos: queue,
         signal: controller.signal,
         onStatus: setScanStatus,
         onProgress: (done, total) => setScanProgress({ done, total }),
@@ -461,9 +475,10 @@ export function PhotosView({
         <MediaThumb accountId={accountId} file={f} className="photo-img" iconSize={28} />
 
         {f.fileType === 'video' && (
-          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-            <span className="w-9 h-9 rounded-full bg-black/50 text-white flex items-center justify-center pl-0.5">
-              <Play size={14} fill="currentColor" />
+          <div className="absolute bottom-1.5 left-1.5 pointer-events-none">
+            <span className="h-5 px-1.5 rounded-full bg-black/60 backdrop-blur-xs text-white inline-flex items-center gap-1 text-[10px] font-medium">
+              <Play size={9} fill="currentColor" />
+              <span>Video</span>
             </span>
           </div>
         )}
@@ -629,9 +644,44 @@ export function PhotosView({
           })}
         </div>
 
-        <span className="mono text-[11px] px-1 hidden sm:inline" style={{ color: 'var(--ink-3)' }}>
-          {files.length.toLocaleString()} items
-        </span>
+        {(tab === 'years' || tab === 'months' || tab === 'days') && videoCount > 0 ? (
+          <div
+            style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
+            className="inline-flex items-center p-0.5 rounded-full border shrink-0"
+          >
+            {(
+              [
+                ['all', 'All'],
+                ['image', 'Photos'],
+                ['video', `Videos (${videoCount})`],
+              ] as Array<[MediaKindFilter, string]>
+            ).map(([key, label]) => {
+              const active = mediaFilter === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => {
+                    hapticTap();
+                    setMediaFilter(key);
+                  }}
+                  style={
+                    active
+                      ? { background: 'var(--surface)', color: 'var(--ink)' }
+                      : { color: 'var(--ink-3)' }
+                  }
+                  className="px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors"
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <span className="mono text-[11px] px-1 hidden sm:inline" style={{ color: 'var(--ink-3)' }}>
+            {files.length.toLocaleString()} items
+          </span>
+        )}
       </div>
 
       {tab === 'years' && (
@@ -770,12 +820,26 @@ export function PhotosView({
                     {unscannedPhotos.length > 0 && (
                       <button
                         type="button"
-                        onClick={() => void handleStartScan()}
+                        onClick={() => void handleStartScan(50)}
                         style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
                         className="h-8.5 px-3.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 hover:brightness-95 cursor-pointer"
                       >
                         <ScanFace size={14} />
-                        <span>{scannedSet.size > 0 ? `Scan ${unscannedPhotos.length} New` : 'Scan Faces'}</span>
+                        <span>
+                          {unscannedPhotos.length <= 50
+                            ? `Scan ${unscannedPhotos.length}`
+                            : 'Scan 50 Newest'}
+                        </span>
+                      </button>
+                    )}
+                    {unscannedPhotos.length > 50 && (
+                      <button
+                        type="button"
+                        onClick={() => void handleStartScan()}
+                        style={{ background: 'var(--surface)', color: 'var(--ink)' }}
+                        className="h-8.5 px-3 rounded-full text-xs font-medium cursor-pointer"
+                      >
+                        All ({unscannedPhotos.length})
                       </button>
                     )}
                     {scannedSet.size > 0 && (

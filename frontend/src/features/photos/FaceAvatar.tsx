@@ -62,7 +62,7 @@ export function FaceAvatar({ accountId, fileId, faceBox, size = 84 }: FaceAvatar
     img.onerror = () => {
       if (active) setFallback(true);
     };
-    img.src = api.thumbnailUrl(accountId, fileId);
+    img.src = api.thumbnailUrl(accountId, fileId, 'sm');
 
     return () => {
       active = false;

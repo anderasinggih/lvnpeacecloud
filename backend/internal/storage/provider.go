@@ -61,7 +61,7 @@ type Provider interface {
 	EmptyTrash(ctx context.Context, accountID int64) error
 
 	StreamFile(ctx context.Context, accountID int64, fileID, rangeHeader string) (*StreamResponse, error)
-	FetchThumbnail(ctx context.Context, accountID int64, fileID string) (filePath string, contentType string, err error)
+	FetchThumbnail(ctx context.Context, accountID int64, fileID, size string) (filePath string, contentType string, err error)
 
 	InitUpload(ctx context.Context, accountID int64, req UploadInitRequest) (uploadID string, err error)
 	QueryUploadStatus(ctx context.Context, uploadID string) (*UploadStatus, error)

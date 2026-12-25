@@ -82,8 +82,8 @@ export async function scanPhotosForFaces({
   if (signal.aborted) return { scanned: 0, facesFound: 0 };
 
   const detectorOpts = new faceapi.TinyFaceDetectorOptions({
-    inputSize: 320,
-    scoreThreshold: 0.48,
+    inputSize: 224,
+    scoreThreshold: 0.45,
   });
 
   let scanned = 0;
@@ -103,7 +103,7 @@ export async function scanPhotosForFaces({
   for (let i = 0; i < photos.length; i++) {
     if (signal.aborted) break;
     const f = photos[i];
-    const thumbUrl = f.thumbnailLink ? api.thumbnailUrl(accountId, f.id) : api.streamUrl(accountId, f.id);
+    const thumbUrl = api.thumbnailUrl(accountId, f.id, 'sm');
     const img = await loadImage(thumbUrl);
     if (signal.aborted) break;
 
@@ -140,9 +140,10 @@ export async function scanPhotosForFaces({
     batch.push({ fileId: f.id, faces });
     onProgress(scanned, photos.length);
 
-    if (batch.length >= 6) {
+    if (batch.length >= 8) {
       await flush();
     }
+    await new Promise((r) => setTimeout(r, 12));
   }
 
   if (batch.length > 0) {

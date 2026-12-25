@@ -268,7 +268,10 @@ func (p *Provider) DeleteFile(ctx context.Context, accountID int64, fileID strin
 	if deletedSize > 0 {
 		_ = p.db.AdjustAccountStorageUsed(ctx, accountID, -deletedSize)
 	}
-	_ = os.Remove(filepath.Join(p.cfg.ThumbCacheDir, fmt.Sprintf("%d_%s.img", accountID, sanitizeFilename(fileID))))
+	baseThumb := fmt.Sprintf("%d_%s", accountID, sanitizeFilename(fileID))
+	_ = os.Remove(filepath.Join(p.cfg.ThumbCacheDir, baseThumb+".img"))
+	_ = os.Remove(filepath.Join(p.cfg.ThumbCacheDir, baseThumb+"_sm.img"))
+	_ = os.Remove(filepath.Join(p.cfg.ThumbCacheDir, baseThumb+"_lg.img"))
 	p.broker.Publish(realtime.Event{Type: "files_updated", AccountID: accountID, Detail: "delete"})
 	p.RefreshQuotaAsync(accountID, false)
 	return nil
@@ -349,14 +352,21 @@ func (p *Provider) StreamFile(ctx context.Context, accountID int64, fileID, rang
 	}, nil
 }
 
-func (p *Provider) FetchThumbnail(ctx context.Context, accountID int64, fileID string) (string, string, error) {
-	safeName := fmt.Sprintf("%d_%s.img", accountID, sanitizeFilename(fileID))
+func (p *Provider) FetchThumbnail(ctx context.Context, accountID int64, fileID, size string) (string, string, error) {
+	variant := "sm"
+	driveSize := "s280"
+	if strings.EqualFold(size, "lg") {
+		variant = "lg"
+		driveSize = "s720"
+	}
+
+	safeName := fmt.Sprintf("%d_%s_%s.img", accountID, sanitizeFilename(fileID), variant)
 	cachePath := filepath.Join(p.cfg.ThumbCacheDir, safeName)
 	if info, err := os.Stat(cachePath); err == nil && info.Size() > 0 {
 		return cachePath, "image/jpeg", nil
 	}
 
-	rec, err := p.db.GetFile(ctx, accountID, fileID)
+	rec, err := p.db.GetFileMeta(ctx, accountID, fileID)
 	if err != nil {
 		return "", "", err
 	}
@@ -370,7 +380,7 @@ func (p *Provider) FetchThumbnail(ctx context.Context, accountID int64, fileID s
 		if rawURL == "" {
 			return "", db.ErrNotFound
 		}
-		candidates := []string{upgradeThumbSize(rawURL, "s640")}
+		candidates := []string{upgradeThumbSize(rawURL, driveSize)}
 		if candidates[0] != rawURL {
 			candidates = append(candidates, rawURL)
 		}

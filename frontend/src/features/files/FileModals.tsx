@@ -282,26 +282,37 @@ export function NewTagModal({
 }
 
 export function AssignTagsModal({
-  file,
+  files,
   tags,
   onClose,
   onSave,
 }: {
-  file: FileRecord | null;
+  files: FileRecord[];
   tags: Tag[];
   onClose: () => void;
-  onSave: (fileId: string, tagIds: number[]) => Promise<void>;
+  onSave: (fileIds: string[], tagIds: number[]) => Promise<void>;
 }) {
   const [selected, setSelected] = useState<number[]>([]);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (file) setSelected((file.tags || []).map((t) => t.id));
-  }, [file]);
+    if (files.length === 1) {
+      setSelected((files[0].tags || []).map((t) => t.id));
+    } else if (files.length > 1) {
+      const common = (files[0].tags || [])
+        .map((t) => t.id)
+        .filter((id) => files.every((f) => (f.tags || []).some((t) => t.id === id)));
+      setSelected(common);
+    }
+    setBusy(false);
+  }, [files]);
 
   return (
-    <Modal open={Boolean(file)} onClose={onClose}>
+    <Modal open={files.length > 0} onClose={onClose}>
       <div className="p-5 space-y-4">
-        <div className="text-sm font-semibold">Edit Tags</div>
+        <div className="text-sm font-semibold">
+          {files.length > 1 ? `Edit Tags (${files.length} items)` : 'Edit Tags'}
+        </div>
         <div className="space-y-1.5">
           {tags.map((t) => {
             const checked = selected.includes(t.id);
@@ -328,7 +339,7 @@ export function AssignTagsModal({
           })}
           {tags.length === 0 && (
             <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
-              Create a tag in the sidebar first.
+              Create a tag in Locations → Tags first.
             </div>
           )}
         </div>
@@ -338,15 +349,24 @@ export function AssignTagsModal({
           </button>
           <button
             type="button"
+            disabled={busy}
             onClick={async () => {
-              if (!file) return;
-              await onSave(file.id, selected);
-              onClose();
+              if (files.length === 0) return;
+              setBusy(true);
+              try {
+                await onSave(
+                  files.map((f) => f.id),
+                  selected
+                );
+                onClose();
+              } finally {
+                setBusy(false);
+              }
             }}
             style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-            className="px-4 py-2 rounded-lg font-medium cursor-pointer"
+            className="px-4 py-2 rounded-lg font-medium cursor-pointer disabled:opacity-60"
           >
-            Save
+            {busy ? 'Saving...' : 'Save'}
           </button>
         </div>
       </div>

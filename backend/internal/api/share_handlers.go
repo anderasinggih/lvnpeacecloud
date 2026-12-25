@@ -265,7 +265,7 @@ func (s *Server) handlePublicShareThumbnail(w http.ResponseWriter, r *http.Reque
 		targetID = found
 	}
 
-	thumbPath, ct, err := s.provider.FetchThumbnail(r.Context(), link.AccountID, targetID)
+	thumbPath, ct, err := s.provider.FetchThumbnail(r.Context(), link.AccountID, targetID, r.URL.Query().Get("size"))
 	if err != nil {
 
 		if f, err2 := s.db.GetFile(r.Context(), link.AccountID, targetID); err2 == nil && f.FileType == "image" {

@@ -107,7 +107,7 @@ function AuthenticatedApp() {
   const [deleteConfirmFiles, setDeleteConfirmFiles] = useState<FileRecord[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [shareFile, setShareFile] = useState<FileRecord | null>(null);
-  const [tagFile, setTagFile] = useState<FileRecord | null>(null);
+  const [tagFiles, setTagFiles] = useState<FileRecord[]>([]);
   const [organizeTarget, setOrganizeTarget] = useState<{ folderId: string; folderName: string } | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [vaultModal, setVaultModal] = useState<{
@@ -1567,7 +1567,7 @@ function AuthenticatedApp() {
                   onNativeShare={(f) => void handleNativeShare([f])}
                   onShare={(f) => setShareFile(f)}
                   onCopy={(f) => handleCopyFiles([f])}
-                  onEditTags={(f) => setTagFile(f)}
+                  onEditTags={(f) => setTagFiles([f])}
                   onCompress={(f) => setCompressFiles([f])}
                   onExtract={handleExtractArchive}
                   onToggleProtect={(f) => void handleToggleProtect(f)}
@@ -1646,7 +1646,7 @@ function AuthenticatedApp() {
               }}
               onEditTags={(f) => {
                 setMobileSheetOpen(false);
-                setTagFile(f);
+                setTagFiles([f]);
               }}
               onCompress={(f) => {
                 setMobileSheetOpen(false);
@@ -1712,7 +1712,10 @@ function AuthenticatedApp() {
             }}
             onPaste={() => void handlePasteInternal()}
             onToggleStar={handleToggleStar}
-            onEditTags={(f) => setTagFile(f)}
+            onEditTags={(f) => {
+              const targets = selectedIds.has(f.id) && selectedFiles.length > 1 ? selectedFiles : [f];
+              setTagFiles(targets);
+            }}
             onCompress={(f) => {
               const targets = selectedIds.has(f.id) && selectedFiles.length > 1 ? selectedFiles : [f];
               setCompressFiles(targets);
@@ -1856,13 +1859,13 @@ function AuthenticatedApp() {
             }}
           />
           <AssignTagsModal
-            file={tagFile}
+            files={tagFiles}
             tags={tags}
-            onClose={() => setTagFile(null)}
-            onSave={async (id, tagIds) => {
-              await api.setFileTags(accId, id, tagIds);
+            onClose={() => setTagFiles([])}
+            onSave={async (ids, tagIds) => {
+              await Promise.all(ids.map((id) => api.setFileTags(accId, id, tagIds)));
               refreshData();
-              showToast('Tags updated');
+              showToast(ids.length > 1 ? `Updated tags on ${ids.length} items` : 'Tags updated');
             }}
           />
           <ShareCreateModal
@@ -1930,6 +1933,7 @@ function AuthenticatedApp() {
           onCopySelected={handleCopyFiles}
           onCompressSelected={(targets) => setCompressFiles(targets)}
           onMoveSelected={(targets) => setMoveFiles(targets)}
+          onTagSelected={(targets) => setTagFiles(targets)}
           onTrashSelected={requestTrashFiles}
           onInspectSingle={(f) => {
             setSelectMode(false);

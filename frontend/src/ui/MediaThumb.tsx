@@ -8,13 +8,13 @@ interface MediaThumbProps {
   file: FileRecord;
   className?: string;
   iconSize?: number;
+  thumbSize?: 'sm' | 'lg';
 }
 
 type Stage = 'thumb' | 'stream-img' | 'stream-video' | 'icon';
 
 function initialStage(file: FileRecord): Stage {
-  if (file.fileType === 'video') return 'thumb';
-  if (file.fileType === 'image') return file.thumbnailLink ? 'thumb' : 'stream-img';
+  if (file.fileType === 'video' || file.fileType === 'image') return 'thumb';
   if (file.thumbnailLink) return 'thumb';
   return 'icon';
 }
@@ -24,6 +24,7 @@ export function MediaThumb({
   file,
   className = 'w-full h-full object-cover',
   iconSize = 28,
+  thumbSize = 'sm',
 }: MediaThumbProps) {
   const [stage, setStage] = useState<Stage>(() => initialStage(file));
 
@@ -34,9 +35,10 @@ export function MediaThumb({
   if (stage === 'thumb') {
     return (
       <img
-        src={api.thumbnailUrl(accountId, file.id)}
+        src={api.thumbnailUrl(accountId, file.id, thumbSize)}
         alt={file.name}
         loading="lazy"
+        decoding="async"
         className={className}
         onError={() => {
           if (file.fileType === 'video') setStage('stream-video');
@@ -53,6 +55,7 @@ export function MediaThumb({
         src={api.streamUrl(accountId, file.id)}
         alt={file.name}
         loading="lazy"
+        decoding="async"
         className={className}
         onError={() => setStage('icon')}
       />

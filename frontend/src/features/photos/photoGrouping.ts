@@ -109,9 +109,13 @@ export function groupByDay(files: FileRecord[]): DateGroup[] {
   return Array.from(map.entries()).map(([key, v]) => ({ key, ...v }));
 }
 
-const SCREENSHOT_RE = /(screenshot|screen.?shot|screen.?rec|tangkap|ss_|^img_\d+\.png$)/i;
+export const SCREENSHOT_RE = /(screenshot|screen.?shot|screen.?rec|tangkap|ss_|^img_\d+\.png$)/i;
 const SOCIAL_RE = /(wa\d{4}|whatsapp|telegram|ig_|fb_img|snapchat|line_)/i;
 const CAMERA_RE = /^(img_|dsc|pxl_|mvimg|vid_|dcim|dji_|gopr)/i;
+
+export function isScreenshotName(name: string): boolean {
+  return SCREENSHOT_RE.test(name);
+}
 
 export function buildCategoryAlbums(files: FileRecord[]): SmartAlbum[] {
   const sorted = sortPhotosChrono(files);

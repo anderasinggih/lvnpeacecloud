@@ -1,4 +1,4 @@
-import { Archive, ClipboardPaste, Copy, FolderInput, Info, RotateCcw, Share, Star, Trash2, X } from 'lucide-react';
+import { Archive, ClipboardPaste, Copy, FolderInput, Info, RotateCcw, Share, Star, Tag as TagIcon, Trash2, X } from 'lucide-react';
 import type { ClipboardBuffer } from '../../lib/clipboard';
 import { hapticTap } from '../../lib/haptics';
 import type { FileRecord, Section } from '../../lib/types';
@@ -18,6 +18,7 @@ interface MobileBulkBarProps {
   onCopySelected: (targets: FileRecord[]) => void;
   onCompressSelected: (targets: FileRecord[]) => void;
   onMoveSelected: (targets: FileRecord[]) => void;
+  onTagSelected?: (targets: FileRecord[]) => void;
   onTrashSelected: (targets: FileRecord[]) => void;
   onInspectSingle?: (file: FileRecord) => void;
   onClearSelection: () => void;
@@ -38,6 +39,7 @@ export function MobileBulkBar({
   onCopySelected,
   onCompressSelected,
   onMoveSelected,
+  onTagSelected,
   onTrashSelected,
   onInspectSingle,
   onClearSelection,
@@ -149,6 +151,19 @@ export function MobileBulkBar({
                     <Star size={13} />
                     <span>Star</span>
                   </button>
+                  {onTagSelected && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticTap();
+                        onTagSelected(selectedFiles);
+                      }}
+                      className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer shrink-0"
+                    >
+                      <TagIcon size={13} />
+                      <span>Tag</span>
+                    </button>
+                  )}
                   {selectedFiles.some((f) => !f.isFolder) && (
                     <button
                       type="button"
