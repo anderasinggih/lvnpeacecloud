@@ -984,7 +984,7 @@ function AuthenticatedApp() {
     }
   }, [accId, activeAccount?.rootFolderId, clipboard, crumbs, folderId, handleMoveFilesToFolder, refreshData, section, showToast]);
 
-  const { pullPx, refreshing: pullRefreshing, readyToRelease } = usePullToRefresh({
+  const { pullPx, pulling: pullDragging, refreshing: pullRefreshing, readyToRelease } = usePullToRefresh({
     enabled: authenticated && Boolean(activeAccount) && !isSettingsRoute && !selectMode,
     containerRef: mainScrollRef,
     onRefresh: async () => {
@@ -1280,18 +1280,41 @@ function AuthenticatedApp() {
               onExitSelectMode={clearSelection}
             />
 
+            {(pullPx > 6 || pullRefreshing) && (
+              <div
+                style={{
+                  color: 'var(--ink-3)',
+                  opacity: pullRefreshing ? 1 : Math.min(1, pullPx / 42),
+                  transform: `translate3d(0, ${pullRefreshing ? 0 : Math.min(0, pullPx - 36)}px, 0)`,
+                }}
+                className="md:hidden fixed toast-top-offset inset-x-0 z-10 pointer-events-none flex items-center justify-center gap-1.5 text-xs font-medium"
+              >
+                <RefreshCw
+                  size={13}
+                  className={pullRefreshing ? 'animate-spin' : ''}
+                  style={{
+                    color: pullRefreshing || readyToRelease ? 'var(--primary)' : 'var(--ink-3)',
+                    transform: pullRefreshing ? undefined : `rotate(${Math.min(180, pullPx * 3)}deg)`,
+                  }}
+                />
+                <span>
+                  {pullRefreshing ? 'Syncing...' : readyToRelease ? 'Release to sync' : 'Pull to sync'}
+                </span>
+              </div>
+            )}
+
             <main
               ref={mainScrollRef}
               style={
-                edgeSwipe.dragging
+                edgeSwipe.dragging || pullPx > 0 || pullRefreshing
                   ? {
-                      transform: `translate3d(${Math.round(edgeSwipe.offsetX)}px, 0, 0)`,
-                      transition: 'none',
+                      transform: `translate3d(${edgeSwipe.dragging ? Math.round(edgeSwipe.offsetX) : 0}px, ${pullRefreshing ? 36 : pullPx}px, 0)`,
+                      transition:
+                        edgeSwipe.dragging || pullDragging
+                          ? 'none'
+                          : 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)',
                     }
-                  : {
-                      transform: 'translate3d(0, 0, 0)',
-                      transition: 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
-                    }
+                  : undefined
               }
               className="flex-1 min-w-0 overflow-x-clip md:overflow-y-auto mobile-no-scrollbar px-2.5 sm:px-5 canvas-scroll-pad pb-safe-dock md:pb-6"
               onClick={() => {
@@ -1327,25 +1350,6 @@ function AuthenticatedApp() {
                 </div>
               ) : (
                 <>
-                  {(pullPx > 8 || pullRefreshing) && (
-                    <div
-                      style={{ height: Math.max(pullRefreshing ? 32 : 0, Math.min(pullPx, 44)), color: 'var(--ink-3)' }}
-                      className="md:hidden flex items-center justify-center gap-1.5 overflow-hidden transition-all duration-150 mb-1 text-xs font-medium"
-                    >
-                      <RefreshCw
-                        size={13}
-                        className={pullRefreshing ? 'animate-spin' : ''}
-                        style={{
-                          color: pullRefreshing || readyToRelease ? 'var(--primary)' : 'var(--ink-3)',
-                          transform: pullRefreshing ? undefined : `rotate(${Math.min(180, pullPx * 2.5)}deg)`,
-                        }}
-                      />
-                      <span>
-                        {pullRefreshing ? 'Syncing...' : readyToRelease ? 'Release to sync' : 'Pull to sync'}
-                      </span>
-                    </div>
-                  )}
-
                   {activeAccount.syncStatus === 'syncing' && (
                     <div
                       style={{ background: 'var(--card)' }}

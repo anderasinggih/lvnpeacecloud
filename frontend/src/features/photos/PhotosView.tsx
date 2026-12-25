@@ -17,6 +17,7 @@ import { formatBytes } from '../../lib/format';
 import { hapticMedium, hapticTap } from '../../lib/haptics';
 import type { FileRecord, PersonCluster } from '../../lib/types';
 import { MediaThumb } from '../../ui/MediaThumb';
+import { Modal } from '../../ui/Modal';
 import { FaceAvatar } from './FaceAvatar';
 import {
   buildCategoryAlbums,
@@ -95,6 +96,10 @@ export function PhotosView({
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [merging, setMerging] = useState(false);
+  const [comparingPair, setComparingPair] = useState<{
+    personA: PersonCluster;
+    personB: PersonCluster;
+  } | null>(null);
 
   const gridRef = useRef<HTMLDivElement>(null);
   const longPressTimer = useRef<number | undefined>(undefined);
@@ -916,19 +921,29 @@ export function PhotosView({
               style={{ background: 'var(--card)' }}
               className="rounded-2xl b-all px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
             >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="flex items-center -space-x-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  setComparingPair({
+                    personA: validSuggestions[0].personA,
+                    personB: validSuggestions[0].personB,
+                  });
+                }}
+                className="flex items-center gap-3 min-w-0 text-left cursor-pointer active:opacity-80"
+              >
+                <div className="flex items-center gap-1.5 shrink-0">
                   <FaceAvatar
                     accountId={accountId}
                     fileId={validSuggestions[0].personA.coverFileId}
                     faceBox={validSuggestions[0].personA.faceBox}
-                    size={48}
+                    size={52}
                   />
                   <FaceAvatar
                     accountId={accountId}
                     fileId={validSuggestions[0].personB.coverFileId}
                     faceBox={validSuggestions[0].personB.faceBox}
-                    size={48}
+                    size={52}
                   />
                 </div>
                 <div className="min-w-0">
@@ -940,13 +955,11 @@ export function PhotosView({
                       </span>
                     )}
                   </div>
-                  <div className="text-xs truncate mt-0.5" style={{ color: 'var(--ink-3)' }}>
-                    {validSuggestions[0].personA.name || `${validSuggestions[0].personA.photoCount} photos`}
-                    {' · '}
-                    {validSuggestions[0].personB.name || `${validSuggestions[0].personB.photoCount} photos`}
+                  <div className="text-xs truncate mt-0.5" style={{ color: 'var(--primary)' }}>
+                    Tap faces to compare photos
                   </div>
                 </div>
-              </div>
+              </button>
 
               <div className="flex items-center gap-2 shrink-0">
                 <button
@@ -1167,6 +1180,99 @@ export function PhotosView({
           )}
         </div>
       )}
+
+      <Modal open={Boolean(comparingPair)} onClose={() => setComparingPair(null)} maxWidth="sm:max-w-lg">
+        {comparingPair && (
+          <div className="p-4 space-y-4">
+            <div className="text-center space-y-0.5">
+              <div className="text-sm font-semibold">Same person?</div>
+              <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
+                Tap any photo to zoom in
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              {[comparingPair.personA, comparingPair.personB].map((person) => {
+                const samples = person.fileIds
+                  .map((id) => fileById.get(id))
+                  .filter((f): f is FileRecord => Boolean(f))
+                  .slice(0, 4);
+                return (
+                  <div
+                    key={person.id}
+                    style={{ background: 'var(--bg)' }}
+                    className="rounded-xl b-all p-2.5 space-y-2.5"
+                  >
+                    <div className="flex flex-col items-center gap-1.5 text-center">
+                      <FaceAvatar
+                        accountId={accountId}
+                        fileId={person.coverFileId}
+                        faceBox={person.faceBox}
+                        size={68}
+                      />
+                      <div className="min-w-0 max-w-full">
+                        <div className="text-xs font-semibold truncate">
+                          {person.name || 'Unnamed'}
+                        </div>
+                        <div className="mono text-[10.5px]" style={{ color: 'var(--ink-3)' }}>
+                          {person.photoCount} {person.photoCount === 1 ? 'photo' : 'photos'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {samples.map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => {
+                            hapticTap();
+                            onPreview(f);
+                          }}
+                          className="aspect-square rounded-lg overflow-hidden bg-zinc-900 cursor-pointer active:scale-95 transition-transform"
+                        >
+                          <MediaThumb accountId={accountId} file={f} className="w-full h-full object-cover" iconSize={18} />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={pairBusy}
+                onClick={async () => {
+                  hapticTap();
+                  const { personA, personB } = comparingPair;
+                  setComparingPair(null);
+                  await handleDismissSamePerson(personA.id, personB.id);
+                }}
+                style={{ background: 'var(--surface)', color: 'var(--ink)' }}
+                className="h-9.5 rounded-xl text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                No, Different
+              </button>
+              <button
+                type="button"
+                disabled={pairBusy}
+                onClick={async () => {
+                  hapticTap();
+                  const { personA, personB } = comparingPair;
+                  setComparingPair(null);
+                  await handleConfirmSamePerson(personA, personB);
+                }}
+                style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+                className="h-9.5 rounded-xl text-xs font-semibold hover:brightness-95 disabled:opacity-50 cursor-pointer"
+              >
+                Yes, Same Person
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

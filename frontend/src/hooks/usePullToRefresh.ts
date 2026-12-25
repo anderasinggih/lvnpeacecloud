@@ -7,18 +7,20 @@ interface UsePullToRefreshArgs {
   onRefresh: () => Promise<void>;
 }
 
-const THRESHOLD = 62;
+const THRESHOLD = 58;
 
 export function usePullToRefresh({ enabled, containerRef, onRefresh }: UsePullToRefreshArgs) {
   const [pullPx, setPullPx] = useState(0);
+  const [pulling, setPulling] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const startY = useRef<number | null>(null);
   const startX = useRef<number | null>(null);
-  const pulling = useRef(false);
+  const pullingRef = useRef(false);
   const pullRef = useRef(0);
   const snappedRef = useRef(false);
   const refreshingRef = useRef(false);
+  const rafRef = useRef(0);
   const onRefreshRef = useRef(onRefresh);
   onRefreshRef.current = onRefresh;
 
@@ -28,60 +30,76 @@ export function usePullToRefresh({ enabled, containerRef, onRefresh }: UsePullTo
 
     const getScrollTop = () => Math.max(window.scrollY || 0, el.scrollTop || 0);
 
+    const schedulePullUpdate = (val: number) => {
+      pullRef.current = val;
+      if (rafRef.current) return;
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = 0;
+        setPullPx(pullRef.current);
+      });
+    };
+
     const onStart = (e: TouchEvent) => {
       if (window.innerWidth >= 768 || refreshingRef.current || e.touches.length !== 1) return;
       if (getScrollTop() > 2) return;
       startY.current = e.touches[0].clientY;
       startX.current = e.touches[0].clientX;
-      pulling.current = false;
+      pullingRef.current = false;
       snappedRef.current = false;
     };
 
     const onMove = (e: TouchEvent) => {
       if (startY.current === null || startX.current === null || e.touches.length !== 1) return;
-      if (getScrollTop() > 2) {
+      if (getScrollTop() > 2 && !pullingRef.current) {
         startY.current = null;
         return;
       }
       const dy = e.touches[0].clientY - startY.current;
       const dx = Math.abs(e.touches[0].clientX - startX.current);
 
-      if (!pulling.current) {
-        if (dy < 8) return;
+      if (!pullingRef.current) {
+        if (dy < 10) return;
         if (dx > dy) {
           startY.current = null;
           return;
         }
-        pulling.current = true;
+        pullingRef.current = true;
+        setPulling(true);
       }
 
       if (dy <= 0) {
-        pullRef.current = 0;
-        setPullPx(0);
+        schedulePullUpdate(0);
         return;
       }
 
-      const damped = Math.min(82, Math.round(dy * 0.48));
+      if (e.cancelable) e.preventDefault();
+
+      const damped = Math.min(78, Math.round(dy * 0.44));
       if (damped >= THRESHOLD && !snappedRef.current) {
         snappedRef.current = true;
         hapticMedium();
       } else if (damped < THRESHOLD - 6) {
         snappedRef.current = false;
       }
-      pullRef.current = damped;
-      setPullPx(damped);
+      schedulePullUpdate(damped);
     };
 
     const onEnd = () => {
       startY.current = null;
       startX.current = null;
-      if (!pulling.current) return;
-      pulling.current = false;
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = 0;
+      }
+      if (!pullingRef.current) return;
+      pullingRef.current = false;
+      setPulling(false);
 
       if (pullRef.current >= THRESHOLD && !refreshingRef.current) {
         refreshingRef.current = true;
         setRefreshing(true);
-        setPullPx(44);
+        pullRef.current = 40;
+        setPullPx(40);
         void Promise.resolve(onRefreshRef.current()).finally(() => {
           refreshingRef.current = false;
           setRefreshing(false);
@@ -95,10 +113,11 @@ export function usePullToRefresh({ enabled, containerRef, onRefresh }: UsePullTo
     };
 
     el.addEventListener('touchstart', onStart, { passive: true });
-    el.addEventListener('touchmove', onMove, { passive: true });
+    el.addEventListener('touchmove', onMove, { passive: false });
     el.addEventListener('touchend', onEnd, { passive: true });
     el.addEventListener('touchcancel', onEnd, { passive: true });
     return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
       el.removeEventListener('touchstart', onStart);
       el.removeEventListener('touchmove', onMove);
       el.removeEventListener('touchend', onEnd);
@@ -108,6 +127,7 @@ export function usePullToRefresh({ enabled, containerRef, onRefresh }: UsePullTo
 
   return {
     pullPx,
+    pulling,
     refreshing,
     readyToRelease: pullPx >= THRESHOLD,
   };
