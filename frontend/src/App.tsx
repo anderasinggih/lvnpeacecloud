@@ -185,7 +185,7 @@ function AuthenticatedApp() {
       document.documentElement.classList.toggle('dark', dark);
       document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
       const meta = document.getElementById('lvn-theme-color');
-      if (meta) meta.setAttribute('content', dark ? '#161618' : '#f5f5f7');
+      if (meta) meta.setAttribute('content', dark ? '#000000' : '#f5f5f7');
     };
     apply();
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
