@@ -22,6 +22,7 @@ interface FileBrowserProps {
   selectedIds: Set<string>;
   onSelect: (file: FileRecord, e: React.MouseEvent | null, openSheet: boolean) => void;
   onToggleSelect?: (file: FileRecord) => void;
+  onLongPressSelect?: (file: FileRecord) => void;
   onOpenFolder: (folderId: string) => void;
   onPreview: (file: FileRecord) => void;
   onToggleStar: (file: FileRecord) => void;
@@ -82,6 +83,7 @@ export function FileBrowser({
   selectedIds,
   onSelect,
   onToggleSelect,
+  onLongPressSelect,
   onOpenFolder,
   onPreview,
   onToggleStar,
@@ -94,7 +96,6 @@ export function FileBrowser({
   const longPressTriggered = useRef(false);
   const touchStartPos = useRef<{ x: number; y: number } | null>(null);
 
-  // Native iOS-style long-press (450ms) opens mobile detail sheet cleanly without cluttering grid tiles
   const touchLongPressProps = (f: FileRecord) => ({
     onTouchStart: (e: React.TouchEvent) => {
       if (selectMode || window.innerWidth >= 1024 || e.touches.length !== 1) return;
@@ -105,8 +106,8 @@ export function FileBrowser({
       longPressTimer.current = window.setTimeout(() => {
         longPressTriggered.current = true;
         hapticMedium();
-        onSelect(f, null, true);
-      }, 450);
+        onLongPressSelect?.(f);
+      }, 400);
     },
     onTouchMove: (e: React.TouchEvent) => {
       if (!touchStartPos.current || e.touches.length !== 1) return;
@@ -142,7 +143,6 @@ export function FileBrowser({
       return;
     }
 
-    // 1. Internal Finder drag-to-move payload (when item can move)
     if (f.canMove) {
       const ids =
         selectedIds.has(f.id) && selectedIds.size > 1
@@ -153,7 +153,6 @@ export function FileBrowser({
       }
     }
 
-    // 2. Native Chrome/Arc/Edge Drag-Out to macOS Finder / Desktop via DownloadURL
     const safeBase = f.name.replace(/[:/\\]/g, '-').trim() || 'download';
     const isGoogleDoc = f.mimeType.startsWith('application/vnd.google-apps.') && !f.isFolder;
     const dlMime = f.isFolder
@@ -252,13 +251,9 @@ export function FileBrowser({
       return;
     }
     if (window.innerWidth < 1024) {
+      hapticTap();
       if (f.isFolder && !f.trashed) {
         onOpenFolder(f.id);
-        return;
-      }
-      if (!f.isFolder && !f.trashed) {
-        onSelect(f, e, false);
-        onPreview(f);
         return;
       }
       onSelect(f, e, true);
@@ -332,9 +327,16 @@ export function FileBrowser({
                   draggable={!f.trashed}
                   onDragStart={(e) => handleDragStart(e, f)}
                   {...folderDropProps(f)}
+                  {...touchLongPressProps(f)}
                   onClick={(e) => handleClick(f, e)}
                   onDoubleClick={() => handleDoubleClick(f)}
-                  onContextMenu={(e) => onContextMenu(e, f)}
+                  onContextMenu={(e) => {
+                    if (window.innerWidth < 1024) {
+                      e.preventDefault();
+                      return;
+                    }
+                    onContextMenu(e, f);
+                  }}
                   onMouseEnter={() => f.isFolder && onHoverFolder?.(f.id)}
                   style={{
                     background: isDrop ? 'var(--primary-soft)' : selectedIds.has(f.id) ? 'var(--selected)' : undefined,
@@ -404,18 +406,21 @@ export function FileBrowser({
                       >
                         <Star size={14} fill={f.starred ? 'currentColor' : 'none'} />
                       </button>
-                      <button
-                        type="button"
-                        aria-label="Details"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onSelect(f, null, true);
-                        }}
-                        style={{ color: 'var(--ink-3)' }}
-                        className="p-1.5 rounded-md lg:hidden cursor-pointer"
-                      >
-                        <MoreVertical size={15} />
-                      </button>
+                      {f.isFolder && !selectMode && (
+                        <button
+                          type="button"
+                          aria-label="Details"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            hapticTap();
+                            onSelect(f, null, true);
+                          }}
+                          style={{ color: 'var(--ink-3)' }}
+                          className="p-1.5 rounded-md lg:hidden cursor-pointer"
+                        >
+                          <MoreVertical size={15} />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -442,7 +447,6 @@ export function FileBrowser({
         onContextMenu={(e) => {
           if (window.innerWidth < 1024) {
             e.preventDefault();
-            onSelect(f, null, true);
             return;
           }
           onContextMenu(e, f);
@@ -481,7 +485,6 @@ export function FileBrowser({
     );
   };
 
-  // Apple Photos Monthly Timeline View when Photos filter is active in Grid View
   if (photoTimeline && timelineGroups.length > 0) {
     return (
       <div className="space-y-6 select-none">
@@ -505,7 +508,6 @@ export function FileBrowser({
     );
   }
 
-  // Standard Grid View: macOS Finder Folders + FRAMELESS Photos & Videos + Clean Document cards
   const folders = files.filter((f) => f.isFolder);
   const media = files.filter((f) => !f.isFolder && (f.fileType === 'image' || f.fileType === 'video'));
   const others = files.filter((f) => !f.isFolder && f.fileType !== 'image' && f.fileType !== 'video');
@@ -667,21 +669,7 @@ export function FileBrowser({
                   )}
                 </div>
                 <div className="p-2.5 space-y-1 min-w-0">
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-xs font-medium truncate">{f.name}</span>
-                    <button
-                      type="button"
-                      aria-label="Details"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelect(f, null, true);
-                      }}
-                      className="p-0.5 rounded lg:hidden shrink-0 cursor-pointer"
-                      style={{ color: 'var(--ink-3)' }}
-                    >
-                      <MoreVertical size={14} />
-                    </button>
-                  </div>
+                  <div className="text-xs font-medium truncate">{f.name}</div>
                   <div className="flex items-center justify-between text-[11px] mono" style={{ color: 'var(--ink-3)' }}>
                     <span>{formatBytes(f.size)}</span>
                     <span>{formatDate(f.modifiedTime).slice(0, 6)}</span>

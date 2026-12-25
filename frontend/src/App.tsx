@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Cloud, Lock, RefreshCw } from 'lucide-react';
+import { Cloud, Lock, RefreshCw, X } from 'lucide-react';
 import { ApiError, api } from './lib/api';
 import { copyFileToOSClipboard, type ClipboardBuffer } from './lib/clipboard';
 import { extractInputFiles } from './lib/folderUpload';
@@ -368,6 +368,17 @@ function AuthenticatedApp() {
     setLastSelectedId(f.id);
   }, []);
 
+  const handleLongPressSelect = useCallback((f: FileRecord) => {
+    setMobileSheetOpen(false);
+    setSelectMode(true);
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      next.add(f.id);
+      return next;
+    });
+    setLastSelectedId(f.id);
+  }, []);
+
   const selectedFiles = useMemo(
     () => files.filter((f) => selectedIds.has(f.id)),
     [files, selectedIds]
@@ -626,7 +637,6 @@ function AuthenticatedApp() {
       if (!accId || targets.length === 0) return;
       const total = targets.length;
 
-      // Fast atomic Google Drive EmptyTrash when deleting all items in Trash
       if (section === 'trash' && files.length > 1 && total >= files.length) {
         onProgress(Math.max(1, Math.floor(total / 2)), total);
         await api.emptyTrash(accId);
@@ -648,7 +658,6 @@ function AuthenticatedApp() {
         return;
       }
 
-      // Chunked backend batch delete (10 IDs per request) for smooth live progress + clear errors
       const batchSize = 10;
       let done = 0;
       let succeeded = 0;
@@ -761,7 +770,6 @@ function AuthenticatedApp() {
     [files, activeAccount?.rootFolderId, vaultUnlocked, requireVault, navigateRoute, clearSelection]
   );
 
-  // Hover folder prefetch for instant navigation
   const handleHoverFolder = useCallback(
     (id: string) => {
       if (!accId) return;
@@ -815,7 +823,6 @@ function AuthenticatedApp() {
     [accId, files, requestTrashFiles]
   );
 
-  // Unified chunked upload queue + live download transfer manager
   const {
     transfers,
     batchProgress,
@@ -848,7 +855,6 @@ function AuthenticatedApp() {
     onToast: showToast,
   });
 
-  // Seamless Copy / Cut / Paste (LVN Drive ↔ LVN Drive + Mac/iOS Clipboard)
   const handleCopyFiles = useCallback(
     (targets: FileRecord[]) => {
       if (targets.length === 0 || !accId) return;
@@ -929,7 +935,6 @@ function AuthenticatedApp() {
     }
   }, [accId, activeAccount?.rootFolderId, clipboard, crumbs, folderId, handleMoveFilesToFolder, refreshData, section, showToast]);
 
-  // Mobile PWA pull-to-refresh sync
   const { pullPx, refreshing: pullRefreshing, readyToRelease } = usePullToRefresh({
     enabled: authenticated && Boolean(activeAccount) && !isSettingsRoute && !selectMode,
     containerRef: mainScrollRef,
@@ -941,14 +946,12 @@ function AuthenticatedApp() {
     },
   });
 
-  // Stationary-dock mobile edge-swipe Back/Forward (stops iOS PWA from sliding the whole dock away)
   useMobileEdgeSwipe({
     enabled: authenticated && !previewFile && !sidebarOpen && !mobileSheetOpen,
     onBack: () => window.history.back(),
     onForward: () => window.history.forward(),
   });
 
-  // Modular macOS Finder keyboard & OS Clipboard (Cmd+C/X/V, Cmd+A, Arrows, Space, Cmd+O, Cmd+Backspace)
   useFinderKeyboard({
     enabled: authenticated && !isSettingsRoute && Boolean(activeAccount),
     section,
@@ -994,7 +997,6 @@ function AuthenticatedApp() {
     },
   });
 
-  // Lightbox next/prev stepping
   const handleStepPreview = useCallback(
     (dir: -1 | 1) => {
       if (!previewFile) return;
@@ -1006,7 +1008,6 @@ function AuthenticatedApp() {
     [files, previewFile]
   );
 
-  // Loading & Auth gates
   if (authQuery.isLoading) {
     return (
       <div className="min-h-[100svh] md:h-full flex items-center justify-center text-xs" style={{ color: 'var(--ink-3)', background: 'var(--bg)' }}>
@@ -1026,7 +1027,6 @@ function AuthenticatedApp() {
     );
   }
 
-  // Dedicated /settings route (Instagram / iOS grouped decks)
   if (isSettingsRoute && authQuery.data) {
     return (
       <>
@@ -1416,6 +1416,7 @@ function AuthenticatedApp() {
                       selectedIds={selectedIds}
                       onSelect={handleSelectFile}
                       onToggleSelect={handleToggleSelect}
+                      onLongPressSelect={handleLongPressSelect}
                       onOpenFolder={openFolder}
                       onPreview={(f) => setPreviewFile(f)}
                       onToggleStar={handleToggleStar}
@@ -1511,19 +1512,31 @@ function AuthenticatedApp() {
 
       {mobileSheetOpen && selectedFile && activeAccount && (
         <div
-          className="fixed inset-0 z-50 lg:hidden flex items-end justify-center bg-black/50 ios-backdrop-in"
+          className="fixed inset-0 z-50 lg:hidden flex items-end justify-center bg-black/50 backdrop-blur-[2px] ios-backdrop-in"
           onClick={(e) => {
             if (e.target === e.currentTarget) setMobileSheetOpen(false);
           }}
         >
           <div
             style={{ background: 'var(--card)' }}
-            className="w-full sm:max-w-md rounded-t-[26px] b-t px-4 pt-3 pb-safe-sheet space-y-4 max-h-[85dvh] overflow-y-auto ios-sheet-up"
+            className="w-full sm:max-w-md rounded-t-[28px] b-t px-4 pt-2.5 pb-safe-sheet space-y-3 max-h-[88dvh] overflow-y-auto mobile-no-scrollbar ios-sheet-up"
           >
-            <div className="w-10 h-1 rounded-full mx-auto" style={{ background: 'var(--border)' }} />
+            <div className="relative flex items-center justify-center py-1">
+              <div className="w-10 h-1 rounded-full" style={{ background: 'var(--border)' }} />
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setMobileSheetOpen(false)}
+                style={{ background: 'var(--surface)', color: 'var(--ink-2)' }}
+                className="absolute right-0 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full inline-flex items-center justify-center cursor-pointer active:scale-90 transition-transform"
+              >
+                <X size={14} strokeWidth={2.5} />
+              </button>
+            </div>
             <FileDetailContent
               accountId={accId}
               file={selectedFile}
+              variant="sheet"
               onOpenFolder={openFolder}
               onPreview={(f) => {
                 setMobileSheetOpen(false);
@@ -1838,6 +1851,12 @@ function AuthenticatedApp() {
           onCompressSelected={(targets) => setCompressFiles(targets)}
           onMoveSelected={(targets) => setMoveFiles(targets)}
           onTrashSelected={requestTrashFiles}
+          onInspectSingle={(f) => {
+            setSelectMode(false);
+            setSelectedIds(new Set([f.id]));
+            setLastSelectedId(f.id);
+            setMobileSheetOpen(true);
+          }}
           onClearSelection={clearSelection}
         />
       )}

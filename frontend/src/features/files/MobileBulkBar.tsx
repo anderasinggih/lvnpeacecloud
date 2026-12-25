@@ -1,4 +1,4 @@
-import { Archive, ClipboardPaste, Copy, FolderInput, RotateCcw, Share, Star, Trash2, X } from 'lucide-react';
+import { Archive, ClipboardPaste, Copy, FolderInput, Info, RotateCcw, Share, Star, Trash2, X } from 'lucide-react';
 import type { ClipboardBuffer } from '../../lib/clipboard';
 import { hapticTap } from '../../lib/haptics';
 import type { FileRecord, Section } from '../../lib/types';
@@ -19,6 +19,7 @@ interface MobileBulkBarProps {
   onCompressSelected: (targets: FileRecord[]) => void;
   onMoveSelected: (targets: FileRecord[]) => void;
   onTrashSelected: (targets: FileRecord[]) => void;
+  onInspectSingle?: (file: FileRecord) => void;
   onClearSelection: () => void;
 }
 
@@ -38,6 +39,7 @@ export function MobileBulkBar({
   onCompressSelected,
   onMoveSelected,
   onTrashSelected,
+  onInspectSingle,
   onClearSelection,
 }: MobileBulkBarProps) {
   const showPasteBar =
@@ -118,9 +120,26 @@ export function MobileBulkBar({
               </>
             ) : (
               <>
+                {selectedFiles.length === 1 && onInspectSingle && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hapticTap();
+                      onInspectSingle(selectedFiles[0]);
+                    }}
+                    style={{ color: 'var(--primary)' }}
+                    className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 font-medium hover:bg-[var(--surface)] cursor-pointer"
+                  >
+                    <Info size={13} />
+                    <span>Details</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => onToggleStarSelected(selectedFiles)}
+                  onClick={() => {
+                    hapticTap();
+                    onToggleStarSelected(selectedFiles);
+                  }}
                   className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer"
                 >
                   <Star size={13} />
