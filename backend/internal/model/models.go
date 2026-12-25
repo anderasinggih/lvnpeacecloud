@@ -15,6 +15,7 @@ type Owner struct {
 
 type PasskeyRecord struct {
 	ID             int64      `json:"id"`
+	MemberID       *int64     `json:"memberId,omitempty"`
 	CredentialID   []byte     `json:"-"`
 	CredentialJSON []byte     `json:"-"`
 	Name           string     `json:"name"`

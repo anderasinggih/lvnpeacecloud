@@ -14,6 +14,7 @@ import { useMobileEdgeSwipe } from './hooks/useMobileEdgeSwipe';
 import { usePullToRefresh } from './hooks/usePullToRefresh';
 import { useTransferManager } from './hooks/useTransferManager';
 import { SetupScreen, UnlockScreen } from './features/auth/AuthScreens';
+import { MemberPasskeyModal } from './features/auth/MemberPasskeyModal';
 import { VaultUnlockModal } from './features/auth/VaultUnlockModal';
 import { LegalPage } from './features/legal/LegalPage';
 import { Sidebar } from './features/layout/Sidebar';
@@ -100,6 +101,7 @@ function AuthenticatedApp() {
   const [previewFile, setPreviewFile] = useState<FileRecord | null>(null);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newTagOpen, setNewTagOpen] = useState(false);
+  const [memberPasskeyOpen, setMemberPasskeyOpen] = useState(false);
   const [renameFile, setRenameFile] = useState<FileRecord | null>(null);
   const [moveFiles, setMoveFiles] = useState<FileRecord[]>([]);
   const [compressFiles, setCompressFiles] = useState<FileRecord[]>([]);
@@ -1267,6 +1269,7 @@ function AuthenticatedApp() {
           }}
           onNewTagClick={() => setNewTagOpen(true)}
           onOpenSettings={() => openSettings('general')}
+          onOpenPasskeys={() => setMemberPasskeyOpen(true)}
           onLogout={() => void handleLogout()}
           onDropToDriveRoot={(ids) => {
             if (guardWrite()) void handleMoveFilesToFolder(ids, 'root', rootLabel);
@@ -1291,6 +1294,7 @@ function AuthenticatedApp() {
           isMember={isMember}
           onNewTagClick={() => setNewTagOpen(true)}
           onOpenSettings={() => openSettings('general')}
+          onOpenPasskeys={() => setMemberPasskeyOpen(true)}
           onLogout={() => void handleLogout()}
         />
 
@@ -2016,6 +2020,13 @@ function AuthenticatedApp() {
           />
         </>
       )}
+
+      <MemberPasskeyModal
+        open={memberPasskeyOpen}
+        displayName={memberInfo?.displayName}
+        onClose={() => setMemberPasskeyOpen(false)}
+        onToast={showToast}
+      />
 
       <VaultUnlockModal
         open={Boolean(vaultModal)}

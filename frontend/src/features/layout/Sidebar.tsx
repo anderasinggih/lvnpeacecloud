@@ -4,6 +4,7 @@ import {
   BarChart3,
   Clock,
   Cloud,
+  Fingerprint,
   Folder,
   FolderPlus,
   Images,
@@ -38,6 +39,7 @@ interface SidebarProps {
   onNewFolderClick: () => void;
   onNewTagClick: () => void;
   onOpenSettings: () => void;
+  onOpenPasskeys?: () => void;
   onLogout?: () => void;
   onDropToDriveRoot?: (fileIds: string[]) => void;
   onDropToTrash?: (fileIds: string[]) => void;
@@ -61,6 +63,7 @@ export function Sidebar({
   onNewFolderClick,
   onNewTagClick,
   onOpenSettings,
+  onOpenPasskeys,
   onLogout,
   onDropToDriveRoot,
   onDropToTrash,
@@ -206,7 +209,7 @@ export function Sidebar({
 
           <div className="pt-3 b-t space-y-2">
             <div className="flex items-center justify-between px-2">
-              <span className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+              <span className="text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
                 Tags
               </span>
               {!isMember && (
@@ -270,15 +273,28 @@ export function Sidebar({
           )}
 
           {isMember ? (
-            <button
-              type="button"
-              onClick={onLogout}
-              style={{ color: 'var(--error)' }}
-              className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-red-500/10 cursor-pointer"
-            >
-              <LogOut size={15} />
-              <span className="font-medium">Sign Out</span>
-            </button>
+            <div className="space-y-1">
+              {onOpenPasskeys && (
+                <button
+                  type="button"
+                  onClick={onOpenPasskeys}
+                  style={{ color: 'var(--ink-2)' }}
+                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[var(--hover)] cursor-pointer"
+                >
+                  <Fingerprint size={15} style={{ color: 'var(--primary)' }} />
+                  <span className="font-medium">Face ID / Touch ID</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onLogout}
+                style={{ color: 'var(--error)' }}
+                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-red-500/10 cursor-pointer"
+              >
+                <LogOut size={15} />
+                <span className="font-medium">Sign Out</span>
+              </button>
+            </div>
           ) : (
             <button
               type="button"

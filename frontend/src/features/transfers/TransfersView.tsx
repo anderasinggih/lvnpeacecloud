@@ -337,7 +337,7 @@ export function TransfersView({
               {active.length > 0 && (
                 <section className="space-y-2">
                   <div className="flex items-center justify-between gap-2 px-1">
-                    <div className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+                    <div className="text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
                       Active ({active.length})
                     </div>
                     {(combinedSpeed > 0 || totalEta) && (
@@ -359,7 +359,7 @@ export function TransfersView({
               {waiting.length > 0 && (
                 <section className="space-y-2">
                   <div className="flex items-center justify-between px-1 gap-2">
-                    <div className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+                    <div className="text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
                       Waiting ({waiting.length.toLocaleString()})
                     </div>
                     <button
@@ -392,7 +392,7 @@ export function TransfersView({
               {paused.length > 0 && (
                 <section className="space-y-2">
                   <div className="flex items-center justify-between px-1 gap-2">
-                    <div className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--warning)' }}>
+                    <div className="text-xs font-medium" style={{ color: 'var(--warning)' }}>
                       Paused ({paused.length.toLocaleString()})
                     </div>
                     <div className="flex items-center gap-3">
@@ -440,7 +440,7 @@ export function TransfersView({
               {failed.length > 0 && (
                 <section className="space-y-2">
                   <div className="flex items-center justify-between px-1 gap-2">
-                    <div className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--error)' }}>
+                    <div className="text-xs font-medium" style={{ color: 'var(--error)' }}>
                       Failed ({failed.length})
                     </div>
                     <div className="flex items-center gap-3">
@@ -482,7 +482,7 @@ export function TransfersView({
               {history.length > 0 && (
                 <section className="space-y-2">
                   <div className="flex items-center justify-between px-1">
-                    <div className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+                    <div className="text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
                       History ({history.length})
                     </div>
                     <button

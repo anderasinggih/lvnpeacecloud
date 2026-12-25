@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -19,48 +21,124 @@ import (
 
 type Service struct {
 	db         *db.DB
-	wa         *webauthn.WebAuthn
+	rpName     string
+	rpID       string
+	rpOrigins  []string
 	sessions   *SessionManager
 	ceremonies *ceremonyStore
 	ownerEmail string
 }
 
-type waUser struct {
-	owner *model.Owner
-	creds []webauthn.Credential
+type LoginResult struct {
+	Owner  *model.Owner
+	Member *model.Member
 }
 
-func (u *waUser) WebAuthnID() []byte                         { return u.owner.UserHandle }
-func (u *waUser) WebAuthnName() string                       { return u.owner.OwnerEmail }
-func (u *waUser) WebAuthnDisplayName() string                { return u.owner.DisplayName }
+type waUser struct {
+	id          []byte
+	name        string
+	displayName string
+	creds       []webauthn.Credential
+}
+
+func (u *waUser) WebAuthnID() []byte                         { return u.id }
+func (u *waUser) WebAuthnName() string                       { return u.name }
+func (u *waUser) WebAuthnDisplayName() string                { return u.displayName }
 func (u *waUser) WebAuthnCredentials() []webauthn.Credential { return u.creds }
 
 func NewService(cfg config.Config, database *db.DB) (*Service, error) {
-	wa, err := webauthn.New(&webauthn.Config{
-		RPDisplayName: cfg.WebAuthnRPName,
-		RPID:          cfg.WebAuthnRPID,
-		RPOrigins:     cfg.WebAuthnOrigins,
+	rpName := strings.TrimSpace(cfg.WebAuthnRPName)
+	if rpName == "" {
+		rpName = "LVN Cloud"
+	}
+	return &Service{
+		db:         database,
+		rpName:     rpName,
+		rpID:       strings.ToLower(strings.TrimSpace(cfg.WebAuthnRPID)),
+		rpOrigins:  cfg.WebAuthnOrigins,
+		sessions:   NewSessionManager(cfg.SessionSecret, cfg.CookieSecure),
+		ceremonies: newCeremonyStore(),
+		ownerEmail: cfg.OwnerGoogleEmail,
+	}, nil
+}
+
+func (s *Service) buildWebAuthn(rpID, origin string) (*webauthn.WebAuthn, error) {
+	origins := make([]string, 0, len(s.rpOrigins)+1)
+	seen := make(map[string]struct{})
+	addOrigin := func(o string) {
+		o = strings.TrimRight(strings.TrimSpace(o), "/")
+		if o == "" {
+			return
+		}
+		if _, ok := seen[o]; !ok {
+			seen[o] = struct{}{}
+			origins = append(origins, o)
+		}
+	}
+	addOrigin(origin)
+	for _, o := range s.rpOrigins {
+		if u, err := url.Parse(o); err == nil {
+			h := strings.ToLower(u.Hostname())
+			if h == rpID || strings.HasSuffix(h, "."+rpID) {
+				addOrigin(o)
+			}
+		}
+	}
+	return webauthn.New(&webauthn.Config{
+		RPDisplayName: s.rpName,
+		RPID:          rpID,
+		RPOrigins:     origins,
 		AuthenticatorSelection: protocol.AuthenticatorSelection{
-			AuthenticatorAttachment: protocol.Platform,
-			ResidentKey:             protocol.ResidentKeyRequirementPreferred,
-			UserVerification:        protocol.VerificationRequired,
+			ResidentKey:      protocol.ResidentKeyRequirementPreferred,
+			UserVerification: protocol.VerificationPreferred,
 		},
 		Timeouts: webauthn.TimeoutsConfig{
 			Login:        webauthn.TimeoutConfig{Enforce: true, Timeout: CeremonyTTL},
 			Registration: webauthn.TimeoutConfig{Enforce: true, Timeout: CeremonyTTL},
 		},
 	})
-	if err != nil {
-		return nil, fmt.Errorf("init webauthn: %w", err)
+}
+
+func (s *Service) resolveRPForRequest(r *http.Request) (rpID string, origin string, err error) {
+	if r != nil {
+		origin = strings.TrimRight(strings.TrimSpace(r.Header.Get("Origin")), "/")
+		if origin == "" && r.Host != "" {
+			scheme := "https"
+			if proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); proto != "" {
+				scheme = strings.ToLower(strings.Split(proto, ",")[0])
+			} else if r.TLS == nil && (strings.HasPrefix(r.Host, "localhost") || strings.HasPrefix(r.Host, "127.0.0.1")) {
+				scheme = "http"
+			}
+			origin = scheme + "://" + r.Host
+		}
 	}
 
-	return &Service{
-		db:         database,
-		wa:         wa,
-		sessions:   NewSessionManager(cfg.SessionSecret, cfg.CookieSecure),
-		ceremonies: newCeremonyStore(),
-		ownerEmail: cfg.OwnerGoogleEmail,
-	}, nil
+	host := ""
+	if origin != "" {
+		if u, parseErr := url.Parse(origin); parseErr == nil {
+			host = strings.ToLower(u.Hostname())
+		}
+	}
+
+	if host != "" && net.ParseIP(host) != nil {
+		return "", "", errors.New("passkeys require a domain name (not an IP address)")
+	}
+
+	if host == "" {
+		rpID = s.rpID
+		if origin == "" && len(s.rpOrigins) > 0 {
+			origin = s.rpOrigins[0]
+		}
+	} else if s.rpID != "" && (host == s.rpID || strings.HasSuffix(host, "."+s.rpID)) {
+		rpID = s.rpID
+	} else {
+		rpID = host
+	}
+
+	if rpID == "" {
+		rpID = "localhost"
+	}
+	return rpID, origin, nil
 }
 
 func (s *Service) Sessions() *SessionManager {
@@ -131,15 +209,7 @@ func (s *Service) RegenerateRecoveryPhrase(ctx context.Context) (string, error) 
 	return phrase, nil
 }
 
-func (s *Service) loadWAUser(ctx context.Context) (*waUser, error) {
-	owner, err := s.db.GetOwner(ctx)
-	if err != nil {
-		return nil, err
-	}
-	records, err := s.db.ListPasskeys(ctx)
-	if err != nil {
-		return nil, err
-	}
+func decodeCredentials(records []model.PasskeyRecord) []webauthn.Credential {
 	creds := make([]webauthn.Credential, 0, len(records))
 	for _, rec := range records {
 		var c webauthn.Credential
@@ -148,15 +218,74 @@ func (s *Service) loadWAUser(ctx context.Context) (*waUser, error) {
 		}
 		creds = append(creds, c)
 	}
-	return &waUser{owner: owner, creds: creds}, nil
+	return creds
 }
 
-func (s *Service) BeginPasskeyRegistration(ctx context.Context) (*protocol.CredentialCreation, string, error) {
-	user, err := s.loadWAUser(ctx)
+func (s *Service) loadRegistrationUser(ctx context.Context, member *model.Member) (*waUser, error) {
+	if member != nil {
+		records, err := s.db.ListMemberPasskeys(ctx, member.ID)
+		if err != nil {
+			return nil, err
+		}
+		return &waUser{
+			id:          []byte(fmt.Sprintf("lvn-member-%d", member.ID)),
+			name:        member.DisplayName,
+			displayName: member.DisplayName,
+			creds:       decodeCredentials(records),
+		}, nil
+	}
+	owner, err := s.db.GetOwner(ctx)
+	if err != nil {
+		return nil, err
+	}
+	records, err := s.db.ListOwnerPasskeys(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &waUser{
+		id:          owner.UserHandle,
+		name:        owner.OwnerEmail,
+		displayName: owner.DisplayName,
+		creds:       decodeCredentials(records),
+	}, nil
+}
+
+func (s *Service) loadLoginUser(ctx context.Context, ownerOnly bool) (*waUser, *model.Owner, error) {
+	owner, err := s.db.GetOwner(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	var records []model.PasskeyRecord
+	if ownerOnly {
+		records, err = s.db.ListOwnerPasskeys(ctx)
+	} else {
+		records, err = s.db.ListPasskeys(ctx)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	return &waUser{
+		id:          owner.UserHandle,
+		name:        owner.OwnerEmail,
+		displayName: owner.DisplayName,
+		creds:       decodeCredentials(records),
+	}, owner, nil
+}
+
+func (s *Service) BeginPasskeyRegistration(ctx context.Context, r *http.Request, member *model.Member) (*protocol.CredentialCreation, string, error) {
+	rpID, origin, err := s.resolveRPForRequest(r)
 	if err != nil {
 		return nil, "", err
 	}
-	creation, sess, err := s.wa.BeginRegistration(user)
+	wa, err := s.buildWebAuthn(rpID, origin)
+	if err != nil {
+		return nil, "", err
+	}
+	user, err := s.loadRegistrationUser(ctx, member)
+	if err != nil {
+		return nil, "", err
+	}
+	creation, sess, err := wa.BeginRegistration(user)
 	if err != nil {
 		return nil, "", err
 	}
@@ -164,20 +293,24 @@ func (s *Service) BeginPasskeyRegistration(ctx context.Context) (*protocol.Crede
 	if err != nil {
 		return nil, "", err
 	}
-	s.ceremonies.Put(cid, *sess)
+	s.ceremonies.Put(cid, *sess, rpID, origin)
 	return creation, cid, nil
 }
 
-func (s *Service) FinishPasskeyRegistration(ctx context.Context, ceremonyID, deviceName string, r *http.Request) (model.PasskeyRecord, error) {
-	sess, ok := s.ceremonies.Take(ceremonyID)
+func (s *Service) FinishPasskeyRegistration(ctx context.Context, ceremonyID, deviceName string, r *http.Request, member *model.Member) (model.PasskeyRecord, error) {
+	entry, ok := s.ceremonies.Take(ceremonyID)
 	if !ok {
 		return model.PasskeyRecord{}, errors.New("passkey registration session expired")
 	}
-	user, err := s.loadWAUser(ctx)
+	wa, err := s.buildWebAuthn(entry.rpID, entry.origin)
 	if err != nil {
 		return model.PasskeyRecord{}, err
 	}
-	cred, err := s.wa.FinishRegistration(user, sess, r)
+	user, err := s.loadRegistrationUser(ctx, member)
+	if err != nil {
+		return model.PasskeyRecord{}, err
+	}
+	cred, err := wa.FinishRegistration(user, entry.data, r)
 	if err != nil {
 		return model.PasskeyRecord{}, err
 	}
@@ -189,18 +322,31 @@ func (s *Service) FinishPasskeyRegistration(ctx context.Context, ceremonyID, dev
 	if name == "" {
 		name = "Passkey (" + time.Now().Format("Jan 2") + ")"
 	}
-	return s.db.CreatePasskey(ctx, cred.ID, raw, name)
+	var memberID *int64
+	if member != nil {
+		id := member.ID
+		memberID = &id
+	}
+	return s.db.CreatePasskey(ctx, memberID, cred.ID, raw, name)
 }
 
-func (s *Service) BeginPasskeyLogin(ctx context.Context) (*protocol.CredentialAssertion, string, error) {
-	user, err := s.loadWAUser(ctx)
+func (s *Service) BeginPasskeyLogin(ctx context.Context, r *http.Request, ownerOnly bool) (*protocol.CredentialAssertion, string, error) {
+	rpID, origin, err := s.resolveRPForRequest(r)
+	if err != nil {
+		return nil, "", err
+	}
+	wa, err := s.buildWebAuthn(rpID, origin)
+	if err != nil {
+		return nil, "", err
+	}
+	user, _, err := s.loadLoginUser(ctx, ownerOnly)
 	if err != nil {
 		return nil, "", err
 	}
 	if len(user.creds) == 0 {
 		return nil, "", errors.New("no passkeys registered")
 	}
-	assertion, sess, err := s.wa.BeginLogin(user)
+	assertion, sess, err := wa.BeginLogin(user)
 	if err != nil {
 		return nil, "", err
 	}
@@ -208,25 +354,68 @@ func (s *Service) BeginPasskeyLogin(ctx context.Context) (*protocol.CredentialAs
 	if err != nil {
 		return nil, "", err
 	}
-	s.ceremonies.Put(cid, *sess)
+	s.ceremonies.Put(cid, *sess, rpID, origin)
 	return assertion, cid, nil
 }
 
-func (s *Service) FinishPasskeyLogin(ctx context.Context, ceremonyID string, r *http.Request) (*model.Owner, error) {
-	sess, ok := s.ceremonies.Take(ceremonyID)
+func (s *Service) FinishPasskeyLogin(ctx context.Context, ceremonyID string, r *http.Request, ownerOnly bool) (*LoginResult, error) {
+	entry, ok := s.ceremonies.Take(ceremonyID)
 	if !ok {
 		return nil, errors.New("passkey login session expired")
 	}
-	user, err := s.loadWAUser(ctx)
+	wa, err := s.buildWebAuthn(entry.rpID, entry.origin)
 	if err != nil {
 		return nil, err
 	}
-	cred, err := s.wa.FinishLogin(user, sess, r)
+	parsedResponse, err := protocol.ParseCredentialRequestResponse(r)
+	if err != nil {
+		return nil, err
+	}
+	rec, err := s.db.GetPasskeyByCredID(ctx, parsedResponse.RawID)
+	if err != nil {
+		return nil, errors.New("passkey not recognized")
+	}
+
+	var (
+		member      *model.Member
+		owner       *model.Owner
+		matchedUser *waUser
+	)
+	if rec.MemberID != nil {
+		if ownerOnly {
+			return nil, errors.New("owner passkey required")
+		}
+		m, err := s.db.GetMemberByID(ctx, *rec.MemberID)
+		if err != nil || !m.Active {
+			return nil, errors.New("member account is disabled")
+		}
+		member = m
+		matchedUser, err = s.loadRegistrationUser(ctx, member)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		owner, err = s.db.GetOwner(ctx)
+		if err != nil {
+			return nil, err
+		}
+		matchedUser, err = s.loadRegistrationUser(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	sess := entry.data
+	sess.UserID = matchedUser.WebAuthnID()
+	cred, err := wa.ValidateLogin(matchedUser, sess, parsedResponse)
 	if err != nil {
 		return nil, err
 	}
 	if raw, err := json.Marshal(cred); err == nil {
 		_ = s.db.UpdatePasskeyCredential(ctx, cred.ID, raw)
 	}
-	return user.owner, nil
+	if member != nil {
+		return &LoginResult{Member: member}, nil
+	}
+	return &LoginResult{Owner: owner}, nil
 }

@@ -11,6 +11,7 @@ import (
 
 	"lvnpeace/backend/internal/crypto"
 	"lvnpeace/backend/internal/db"
+	"lvnpeace/backend/internal/model"
 )
 
 func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
@@ -75,7 +76,7 @@ func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	opts, cid, _ := s.auth.BeginPasskeyRegistration(r.Context())
+	opts, cid, _ := s.auth.BeginPasskeyRegistration(r.Context(), r, nil)
 
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"owner": map[string]string{
@@ -163,7 +164,7 @@ func (s *Server) handleVaultUnlockPassphrase(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *Server) handleVaultUnlockPasskeyBegin(w http.ResponseWriter, r *http.Request) {
-	opts, cid, err := s.auth.BeginPasskeyLogin(r.Context())
+	opts, cid, err := s.auth.BeginPasskeyLogin(r.Context(), r, true)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -176,12 +177,16 @@ func (s *Server) handleVaultUnlockPasskeyBegin(w http.ResponseWriter, r *http.Re
 
 func (s *Server) handleVaultUnlockPasskeyFinish(w http.ResponseWriter, r *http.Request) {
 	cid := r.URL.Query().Get("ceremonyId")
-	owner, err := s.auth.FinishPasskeyLogin(r.Context(), cid, r)
-	if err != nil {
-		writeError(w, http.StatusUnauthorized, err.Error())
+	res, err := s.auth.FinishPasskeyLogin(r.Context(), cid, r, true)
+	if err != nil || res.Owner == nil {
+		msg := "owner passkey required"
+		if err != nil {
+			msg = err.Error()
+		}
+		writeError(w, http.StatusUnauthorized, msg)
 		return
 	}
-	if err := s.auth.Sessions().SetVaultUnlock(w, owner.OwnerEmail); err != nil {
+	if err := s.auth.Sessions().SetVaultUnlock(w, res.Owner.OwnerEmail); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to unlock vault")
 		return
 	}
@@ -194,7 +199,16 @@ func (s *Server) handleVaultLock(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListPasskeys(w http.ResponseWriter, r *http.Request) {
-	list, err := s.db.ListPasskeys(r.Context())
+	p := principalFromRequest(r)
+	var (
+		list any
+		err  error
+	)
+	if !p.IsOwner && p.Member != nil {
+		list, err = s.db.ListMemberPasskeys(r.Context(), p.Member.ID)
+	} else {
+		list, err = s.db.ListOwnerPasskeys(r.Context())
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -208,7 +222,13 @@ func (s *Server) handleDeletePasskey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid passkey id")
 		return
 	}
-	if err := s.db.DeletePasskey(r.Context(), id); err != nil {
+	p := principalFromRequest(r)
+	var memberID *int64
+	if !p.IsOwner && p.Member != nil {
+		mid := p.Member.ID
+		memberID = &mid
+	}
+	if err := s.db.DeletePasskeyForPrincipal(r.Context(), id, memberID); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -216,7 +236,12 @@ func (s *Server) handleDeletePasskey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBeginPasskeyRegister(w http.ResponseWriter, r *http.Request) {
-	opts, cid, err := s.auth.BeginPasskeyRegistration(r.Context())
+	p := principalFromRequest(r)
+	var member *model.Member
+	if !p.IsOwner {
+		member = p.Member
+	}
+	opts, cid, err := s.auth.BeginPasskeyRegistration(r.Context(), r, member)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -230,7 +255,12 @@ func (s *Server) handleBeginPasskeyRegister(w http.ResponseWriter, r *http.Reque
 func (s *Server) handleFinishPasskeyRegister(w http.ResponseWriter, r *http.Request) {
 	cid := r.URL.Query().Get("ceremonyId")
 	name := r.URL.Query().Get("name")
-	rec, err := s.auth.FinishPasskeyRegistration(r.Context(), cid, name, r)
+	p := principalFromRequest(r)
+	var member *model.Member
+	if !p.IsOwner {
+		member = p.Member
+	}
+	rec, err := s.auth.FinishPasskeyRegistration(r.Context(), cid, name, r, member)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -239,7 +269,7 @@ func (s *Server) handleFinishPasskeyRegister(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *Server) handleBeginPasskeyLogin(w http.ResponseWriter, r *http.Request) {
-	opts, cid, err := s.auth.BeginPasskeyLogin(r.Context())
+	opts, cid, err := s.auth.BeginPasskeyLogin(r.Context(), r, false)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -252,16 +282,25 @@ func (s *Server) handleBeginPasskeyLogin(w http.ResponseWriter, r *http.Request)
 
 func (s *Server) handleFinishPasskeyLogin(w http.ResponseWriter, r *http.Request) {
 	cid := r.URL.Query().Get("ceremonyId")
-	owner, err := s.auth.FinishPasskeyLogin(r.Context(), cid, r)
+	res, err := s.auth.FinishPasskeyLogin(r.Context(), cid, r, false)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, err.Error())
 		return
 	}
-	if err := s.auth.Sessions().SetOwnerSession(w, owner.OwnerEmail); err != nil {
+	if res.Member != nil {
+		if err := s.auth.Sessions().SetMemberSession(w, res.Member.ID); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to create session")
+			return
+		}
+		_ = s.db.TouchMemberLogin(r.Context(), res.Member.ID)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "member"})
+		return
+	}
+	if err := s.auth.Sessions().SetOwnerSession(w, res.Owner.OwnerEmail); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create session")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "owner"})
 }
 
 func (s *Server) handleGoogleOwnerLogin(w http.ResponseWriter, r *http.Request) {

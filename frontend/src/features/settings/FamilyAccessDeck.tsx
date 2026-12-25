@@ -525,7 +525,7 @@ export function FamilyAccessDeck({ activeAccountId, onToast }: FamilyAccessDeckP
       ) : (
         <div className="space-y-2">
           <div className="px-1 flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+            <span className="text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
               Members ({members.length})
             </span>
             {activeAccountId && (

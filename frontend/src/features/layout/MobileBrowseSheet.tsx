@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Clock,
   Cloud,
+  Fingerprint,
   Link2,
   Lock,
   LogOut,
@@ -33,6 +34,7 @@ interface MobileBrowseSheetProps {
   isMember?: boolean;
   onNewTagClick: () => void;
   onOpenSettings: () => void;
+  onOpenPasskeys?: () => void;
   onLogout?: () => void;
 }
 
@@ -53,6 +55,7 @@ export function MobileBrowseSheet({
   isMember = false,
   onNewTagClick,
   onOpenSettings,
+  onOpenPasskeys,
   onLogout,
 }: MobileBrowseSheetProps) {
   useBodyScrollLock(open);
@@ -180,19 +183,37 @@ export function MobileBrowseSheet({
             </div>
 
             {isMember ? (
-              <button
-                type="button"
-                onClick={() => {
-                  hapticTap();
-                  onClose();
-                  onLogout?.();
-                }}
-                style={{ background: 'var(--surface)', color: 'var(--error)' }}
-                className="h-9 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 shrink-0 active:scale-95 transition-transform cursor-pointer"
-              >
-                <LogOut size={14} />
-                <span>Sign Out</span>
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {onOpenPasskeys && (
+                  <button
+                    type="button"
+                    aria-label="Passkeys"
+                    onClick={() => {
+                      hapticTap();
+                      onClose();
+                      onOpenPasskeys();
+                    }}
+                    style={{ background: 'var(--surface)', color: 'var(--primary)' }}
+                    className="h-9 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 active:scale-95 transition-transform cursor-pointer"
+                  >
+                    <Fingerprint size={14} />
+                    <span>Face ID</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap();
+                    onClose();
+                    onLogout?.();
+                  }}
+                  style={{ background: 'var(--surface)', color: 'var(--error)' }}
+                  className="h-9 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 active:scale-95 transition-transform cursor-pointer"
+                >
+                  <LogOut size={14} />
+                  <span>Sign Out</span>
+                </button>
+              </div>
             ) : (
               <button
                 type="button"
@@ -229,7 +250,7 @@ export function MobileBrowseSheet({
         </div>
 
         <div className="space-y-1.5">
-          <div className="px-1 text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+          <div className="px-1 text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
             Locations
           </div>
           <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">
@@ -270,7 +291,7 @@ export function MobileBrowseSheet({
 
         <div className="space-y-1.5">
           <div className="flex items-center justify-between px-1">
-            <span className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+            <span className="text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
               Tags
             </span>
             {!isMember && (

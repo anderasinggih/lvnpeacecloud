@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect x="6" y="6" width="500" height="500" rx="116" fill="#000000" stroke="#2c2c2e" stroke-width="12" />
+  <text x="256" y="246" text-anchor="middle" fill="#ffffff" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="148" font-weight="700" letter-spacing="-6">LVN</text>
+  <text x="256" y="346" text-anchor="middle" fill="#98989d" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="82" font-weight="400" letter-spacing="-1.5">Cloud</text>
+</svg>

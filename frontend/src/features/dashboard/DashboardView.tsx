@@ -137,7 +137,7 @@ export function DashboardView({
   const maxFolderBytes = topFolders.reduce((m, f) => Math.max(m, f.totalBytes), 0) || 1;
   const maxMonthCount = monthlyActivity.reduce((m, b) => Math.max(m, b.count), 0) || 1;
 
-  const sectionLabel = 'px-1 text-[11px] font-medium uppercase tracking-wider';
+  const sectionLabel = 'px-1 text-xs font-medium';
 
   return (
     <div className="w-full space-y-5 pb-4">
@@ -250,7 +250,7 @@ export function DashboardView({
 
         <section className="xl:col-span-5 flex flex-col gap-2">
           <div className="flex items-center justify-between px-1">
-            <span className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+            <span className="text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
               Activity
             </span>
             <span className="text-[11px]" style={{ color: 'var(--ink-3)' }}>
@@ -302,7 +302,7 @@ export function DashboardView({
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         <section className="xl:col-span-7 space-y-2">
           <div className="flex items-center justify-between px-1">
-            <span className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+            <span className="text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
               Largest Files
             </span>
             <span className="mono text-[11px]" style={{ color: 'var(--ink-3)' }}>
@@ -406,7 +406,7 @@ export function DashboardView({
 
           <section className="space-y-2">
             <div className="flex items-center justify-between px-1">
-              <span className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+              <span className="text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
                 Duplicates (MD5)
               </span>
               {overview.duplicateWastedBytes > 0 && (
@@ -488,7 +488,7 @@ export function DashboardView({
           {topShares.length > 0 && (
             <section className="space-y-2">
               <div className="flex items-center justify-between px-1">
-                <span className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+                <span className="text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
                   Shared Links
                 </span>
                 <button

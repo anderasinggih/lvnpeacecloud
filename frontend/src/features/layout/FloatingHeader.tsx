@@ -367,7 +367,7 @@ export function FloatingHeader({
               style={{ background: 'var(--card)' }}
               className="ios-pop-in absolute right-0 top-11 w-48 max-h-[70dvh] overflow-y-auto rounded-2xl b-all shadow-2xl p-1.5 text-xs z-40"
             >
-              <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+              <div className="px-2.5 py-1 text-[11px] font-medium" style={{ color: 'var(--ink-3)' }}>
                 Sort By
               </div>
               {SORT_FIELDS.map((item) => {
@@ -392,7 +392,7 @@ export function FloatingHeader({
 
               <div className="my-1 b-t" />
 
-              <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+              <div className="px-2.5 py-1 text-[11px] font-medium" style={{ color: 'var(--ink-3)' }}>
                 Order
               </div>
               <button

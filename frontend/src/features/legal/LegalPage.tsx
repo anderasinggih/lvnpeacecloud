@@ -1,4 +1,4 @@
-import { ArrowLeft, Cloud, ShieldCheck } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 
 interface LegalPageProps {
   kind: 'privacy' | 'terms';
@@ -8,8 +8,11 @@ export function LegalPage({ kind }: LegalPageProps) {
   const isPrivacy = kind === 'privacy';
 
   return (
-    <div className="min-h-[100svh] md:h-full md:overflow-y-auto px-4 pt-safe-sidebar pb-safe-sheet sm:py-12" style={{ background: 'var(--bg)', color: 'var(--ink)' }}>
-      <div className="max-w-2xl mx-auto space-y-6 pb-safe">
+    <div
+      className="min-h-[100svh] md:h-full md:overflow-y-auto px-4 pt-safe-sidebar pb-safe-sheet sm:py-12"
+      style={{ background: 'var(--bg)', color: 'var(--ink)' }}
+    >
+      <div className="max-w-xl mx-auto space-y-5 pb-safe">
         <div className="flex items-center justify-between">
           <a
             href="/"
@@ -17,81 +20,54 @@ export function LegalPage({ kind }: LegalPageProps) {
             className="h-8 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 hover:opacity-80"
           >
             <ArrowLeft size={14} />
-            <span>Back to LVN Drive</span>
+            <span>Back</span>
           </a>
-          <div className="inline-flex items-center gap-1.5 text-xs font-semibold">
-            <Cloud size={15} style={{ color: 'var(--primary)' }} />
-            <span>LVN Drive</span>
-          </div>
+          <span className="text-xs font-semibold tracking-tight">LVN Cloud</span>
         </div>
 
-        <article style={{ background: 'var(--card)' }} className="rounded-2xl b-all p-6 sm:p-8 space-y-5 selectable">
-          <div className="flex items-center gap-3">
-            <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-              style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
-            >
-              <ShieldCheck size={19} />
-            </div>
-            <div>
-              <h1 className="text-lg font-semibold leading-tight">
-                {isPrivacy ? 'Privacy Policy' : 'Terms of Service'}
-              </h1>
-              <p className="text-xs" style={{ color: 'var(--ink-3)' }}>
-                Self-hosted personal Google Drive interface · Last updated December 2026
-              </p>
-            </div>
+        <article style={{ background: 'var(--card)' }} className="rounded-2xl b-all p-6 sm:p-7 space-y-5 selectable">
+          <div className="space-y-1">
+            <h1 className="text-lg font-semibold leading-tight m-0">
+              {isPrivacy ? 'Privacy Policy' : 'Terms of Service'}
+            </h1>
+            <p className="text-xs m-0" style={{ color: 'var(--ink-3)' }}>
+              LVN Cloud · Updated December 2026
+            </p>
           </div>
 
           {isPrivacy ? (
-            <div className="space-y-4 text-sm leading-relaxed" style={{ color: 'var(--ink-2)' }}>
-              <p>
-                <strong style={{ color: 'var(--ink)' }}>LVN Drive</strong> is a private, self-hosted cloud storage
-                interface operated exclusively by its owner to browse, preview, organize, upload, and manage files
-                stored in the owner&apos;s own Google Drive accounts.
+            <div className="space-y-4 text-[13.5px] leading-relaxed" style={{ color: 'var(--ink-2)' }}>
+              <p className="m-0">
+                LVN Cloud is a private personal cloud interface connected to your own Google Drive account.
               </p>
 
-              <section className="space-y-1.5">
-                <h2 className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--ink)' }}>
-                  1. Google User Data Accessed
+              <section className="space-y-1">
+                <h2 className="text-[13px] font-semibold m-0" style={{ color: 'var(--ink)' }}>
+                  Data we access
                 </h2>
-                <p>
-                  When connected via Google OAuth 2.0, LVN Drive requests access to your Google profile (email address,
-                  display name, avatar) and Google Drive files (`drive` scope) solely to index file metadata locally in
-                  your private MySQL/MariaDB database and proxy file operations (preview, upload, download, archive,
-                  organize) directly between your browser and Google Drive.
+                <p className="m-0">
+                  When you sign in with Google, LVN Cloud reads your basic profile and Google Drive file metadata to
+                  display, preview, upload, and organize your files. File contents stay in your Google Drive.
                 </p>
               </section>
 
-              <section className="space-y-1.5">
-                <h2 className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--ink)' }}>
-                  2. Storage, Encryption &amp; Security
+              <section className="space-y-1">
+                <h2 className="text-[13px] font-semibold m-0" style={{ color: 'var(--ink)' }}>
+                  Security
                 </h2>
-                <p>
-                  OAuth access and refresh tokens are encrypted at rest using AES-256-GCM before storage in your private
-                  database. Authentication uses WebAuthn Passkeys (Face ID / Touch ID) and Argon2id-hashed recovery
-                  phrases. File contents remain in Google Drive and are never sold, shared with third parties, or used
-                  for advertising or AI training.
+                <p className="m-0">
+                  OAuth tokens are encrypted at rest with AES-256-GCM. Sign-in uses Passkeys (Face ID / Touch ID) and
+                  Argon2id-hashed passphrases. Nothing is shared, sold, or used for ads.
                 </p>
               </section>
 
-              <section className="space-y-1.5">
-                <h2 className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--ink)' }}>
-                  3. Data Retention &amp; Revocation
+              <section className="space-y-1">
+                <h2 className="text-[13px] font-semibold m-0" style={{ color: 'var(--ink)' }}>
+                  Removing access
                 </h2>
-                <p>
-                  You can disconnect any linked Google Drive account at any time inside LVN Drive Settings, which
-                  immediately deletes its encrypted OAuth tokens and local metadata index. You may also revoke access
-                  directly from your Google Account Security settings.
-                </p>
-              </section>
-
-              <section className="space-y-1.5">
-                <h2 className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--ink)' }}>
-                  4. Google API Services User Data Policy
-                </h2>
-                <p>
-                  LVN Drive&apos;s use and transfer of information received from Google APIs adheres to the{' '}
+                <p className="m-0">
+                  You can disconnect your Google account anytime in Settings or from your Google Account security page.
+                  Use of Google API data follows the{' '}
                   <a
                     href="https://developers.google.com/terms/api-services-user-data-policy"
                     target="_blank"
@@ -101,41 +77,40 @@ export function LegalPage({ kind }: LegalPageProps) {
                   >
                     Google API Services User Data Policy
                   </a>
-                  , including the Limited Use requirements.
+                  .
                 </p>
               </section>
             </div>
           ) : (
-            <div className="space-y-4 text-sm leading-relaxed" style={{ color: 'var(--ink-2)' }}>
-              <p>
-                <strong style={{ color: 'var(--ink)' }}>LVN Drive</strong> is a personal self-hosted web application
-                provided &ldquo;as is&rdquo; for private cloud storage management by its instance owner.
+            <div className="space-y-4 text-[13.5px] leading-relaxed" style={{ color: 'var(--ink-2)' }}>
+              <p className="m-0">
+                LVN Cloud is a private, self-hosted storage interface provided as-is for personal and invited family use.
               </p>
 
-              <section className="space-y-1.5">
-                <h2 className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--ink)' }}>
-                  1. Authorized Use
+              <section className="space-y-1">
+                <h2 className="text-[13px] font-semibold m-0" style={{ color: 'var(--ink)' }}>
+                  Access
                 </h2>
-                <p>
-                  Access to this instance is restricted to the configured owner and recipients of explicit public share
-                  links created by the owner. Unauthorized access attempts are rate-limited and logged.
+                <p className="m-0">
+                  Only the owner, invited family members, and recipients of explicit share links may access files on
+                  this server.
                 </p>
               </section>
 
-              <section className="space-y-1.5">
-                <h2 className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--ink)' }}>
-                  2. Ownership &amp; Liability
+              <section className="space-y-1">
+                <h2 className="text-[13px] font-semibold m-0" style={{ color: 'var(--ink)' }}>
+                  Files &amp; deletions
                 </h2>
-                <p>
-                  All files remain the sole property of the Google Drive account owner. Permanent deletions (including
-                  emptying Trash) directly invoke the Google Drive API and cannot be reversed.
+                <p className="m-0">
+                  All files remain owned by the connected Google Drive account. Permanent deletes and emptying Trash
+                  remove files directly from Google Drive and cannot be undone.
                 </p>
               </section>
             </div>
           )}
 
           <div className="pt-4 b-t flex items-center justify-between text-xs" style={{ color: 'var(--ink-3)' }}>
-            <span>LVN Drive · Personal Cloud Storage</span>
+            <span>LVN Cloud</span>
             <div className="flex items-center gap-3">
               <a href="/privacy" style={{ color: isPrivacy ? 'var(--primary)' : 'var(--ink-2)' }}>
                 Privacy

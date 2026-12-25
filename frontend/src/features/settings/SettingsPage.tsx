@@ -271,7 +271,7 @@ export function SettingsPage({
   const preferencesDeck = (
     <div className="space-y-5">
       <div className="space-y-2">
-        <div className="px-1 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+        <div className="px-1 text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
           Appearance
         </div>
         <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden divide-y divide-[var(--border)]">
@@ -335,7 +335,7 @@ export function SettingsPage({
       </div>
 
       <div className="space-y-2">
-        <div className="px-1 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+        <div className="px-1 text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
           Browsing
         </div>
         <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden divide-y divide-[var(--border)]">
@@ -395,7 +395,7 @@ export function SettingsPage({
       </div>
 
       <div className="space-y-2">
-        <div className="px-1 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+        <div className="px-1 text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
           Folder Organize
         </div>
         <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden divide-y divide-[var(--border)]">
@@ -518,7 +518,7 @@ export function SettingsPage({
     <div className="space-y-5">
       <div className="space-y-2">
         <div className="px-1 flex items-center justify-between">
-          <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+          <span className="text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
             Connected Accounts
           </span>
           <span className="mono text-[11px]" style={{ color: 'var(--ink-3)' }}>
@@ -616,7 +616,7 @@ export function SettingsPage({
 
       {activeAccountId && webdav && (
         <div className="space-y-2">
-          <div className="px-1 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+          <div className="px-1 text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
             Finder Mount (WebDAV)
           </div>
           <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden divide-y divide-[var(--border)]">
@@ -740,7 +740,7 @@ export function SettingsPage({
 
       {activeAccountId && (
         <div className="space-y-2">
-          <div className="px-1 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+          <div className="px-1 text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
             Maintenance
           </div>
           <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden divide-y divide-[var(--border)]">
@@ -766,8 +766,8 @@ export function SettingsPage({
   const securityDeck = (
     <div className="space-y-5">
       <div className="space-y-2">
-        <div className="px-1 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
-          Face ID &amp; Touch ID (Passkeys)
+        <div className="px-1 text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
+          Face ID &amp; Touch ID
         </div>
         <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden divide-y divide-[var(--border)]">
           {passkeys.map((pk) => (
@@ -831,8 +831,8 @@ export function SettingsPage({
       </div>
 
       <div className="space-y-2">
-        <div className="px-1 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
-          Backup Recovery Phrase
+        <div className="px-1 text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
+          Recovery Phrase
         </div>
         <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden divide-y divide-[var(--border)]">
           <div className="p-4 flex items-center justify-between gap-3">
@@ -903,7 +903,7 @@ export function SettingsPage({
       </div>
 
       <div className="space-y-2">
-        <div className="px-1 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+        <div className="px-1 text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
           Session
         </div>
         <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all overflow-hidden divide-y divide-[var(--border)]">

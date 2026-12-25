@@ -181,7 +181,7 @@ export function SetupScreen({ onComplete }: SetupScreenProps) {
           >
             <Cloud size={24} />
           </div>
-          <h1 className="text-base font-semibold m-0">LVN Drive</h1>
+          <h1 className="text-base font-semibold m-0">LVN Cloud</h1>
           <p className="text-xs m-0 leading-relaxed" style={{ color: 'var(--ink-2)' }}>
             Sign in with Face ID or Touch ID.
           </p>
@@ -277,7 +277,7 @@ export function UnlockScreen({ status, onUnlocked }: UnlockScreenProps) {
           >
             <ShieldCheck size={24} />
           </div>
-          <h1 className="text-base font-semibold m-0">LVN Drive</h1>
+          <h1 className="text-base font-semibold m-0">LVN Cloud</h1>
           <p className="text-xs m-0" style={{ color: 'var(--ink-2)' }}>
             Sign in to continue
           </p>

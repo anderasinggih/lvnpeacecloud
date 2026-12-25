@@ -729,7 +729,7 @@ export function PhotosView({
     if (albums.length === 0) return null;
     return (
       <section className="space-y-2.5">
-        <div className="px-0.5 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
+        <div className="px-0.5 text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
           {title}
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">

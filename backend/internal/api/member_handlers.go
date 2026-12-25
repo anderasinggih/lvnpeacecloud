@@ -315,6 +315,7 @@ func (s *Server) handleDeleteMember(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid member id")
 		return
 	}
+	_ = s.db.DeleteMemberPasskeys(r.Context(), id)
 	if err := s.db.DeleteMember(r.Context(), id); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

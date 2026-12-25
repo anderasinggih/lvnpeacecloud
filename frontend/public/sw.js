@@ -1,5 +1,5 @@
-const CACHE = 'lvn-drive-shell-v4';
-const SHELL = ['/', '/manifest.webmanifest', '/icon.svg'];
+const CACHE = 'lvn-cloud-shell-v5';
+const SHELL = ['/', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();
@@ -24,7 +24,6 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
-  // Never intercept private API, Auth, SSE, or Share streams
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/') || url.pathname.startsWith('/s/')) {
     return;
   }

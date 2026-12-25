@@ -1,4 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="118" fill="#2563eb"/>
-  <path d="M358 346H174c-48.6 0-88-39.4-88-88 0-44.7 33.4-81.6 76.6-87.2C177.2 132.4 214.4 106 258 106c53.5 0 97.6 40.9 102.5 93.2 35.6 5.6 62.5 36.4 62.5 73.3 0 40.6-32.9 73.5-73.5 73.5H358Z" fill="none" stroke="#ffffff" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/>
+  <style>
+    .bg { fill: #ffffff; stroke: #e5e5ea; stroke-width: 12; }
+    .title { fill: #000000; }
+    .sub { fill: #6e6e73; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #000000; stroke: #2c2c2e; stroke-width: 12; }
+      .title { fill: #ffffff; }
+      .sub { fill: #98989d; }
+    }
+  </style>
+  <rect class="bg" x="6" y="6" width="500" height="500" rx="116" />
+  <text class="title" x="256" y="246" text-anchor="middle" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="148" font-weight="700" letter-spacing="-6">LVN</text>
+  <text class="sub" x="256" y="346" text-anchor="middle" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="82" font-weight="400" letter-spacing="-1.5">Cloud</text>
 </svg>

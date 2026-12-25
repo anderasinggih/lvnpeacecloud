@@ -217,6 +217,8 @@ func (m *SessionManager) ConsumeOAuthState(w http.ResponseWriter, r *http.Reques
 
 type ceremonyEntry struct {
 	data      webauthn.SessionData
+	rpID      string
+	origin    string
 	expiresAt time.Time
 }
 
@@ -229,7 +231,7 @@ func newCeremonyStore() *ceremonyStore {
 	return &ceremonyStore{entries: make(map[string]ceremonyEntry)}
 }
 
-func (s *ceremonyStore) Put(id string, data webauthn.SessionData) {
+func (s *ceremonyStore) Put(id string, data webauthn.SessionData, rpID, origin string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
@@ -238,19 +240,19 @@ func (s *ceremonyStore) Put(id string, data webauthn.SessionData) {
 			delete(s.entries, k)
 		}
 	}
-	s.entries[id] = ceremonyEntry{data: data, expiresAt: now.Add(CeremonyTTL)}
+	s.entries[id] = ceremonyEntry{data: data, rpID: rpID, origin: origin, expiresAt: now.Add(CeremonyTTL)}
 }
 
-func (s *ceremonyStore) Take(id string) (webauthn.SessionData, bool) {
+func (s *ceremonyStore) Take(id string) (ceremonyEntry, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entry, ok := s.entries[id]
 	if !ok {
-		return webauthn.SessionData{}, false
+		return ceremonyEntry{}, false
 	}
 	delete(s.entries, id)
 	if time.Now().After(entry.expiresAt) {
-		return webauthn.SessionData{}, false
+		return ceremonyEntry{}, false
 	}
-	return entry.data, true
+	return entry, true
 }
