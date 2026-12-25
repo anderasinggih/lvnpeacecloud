@@ -22,6 +22,114 @@ export interface SmartAlbum {
   items: FileRecord[];
 }
 
+export interface OnThisDayMemory {
+  dateLabel: string;
+  yearsLabel: string;
+  cover: FileRecord;
+  items: FileRecord[];
+}
+
+export interface PlaceGroup {
+  key: string;
+  title: string;
+  fullName: string;
+  lat: number;
+  lon: number;
+  cover: FileRecord;
+  items: FileRecord[];
+}
+
+export function shortPlaceTitle(placeName: string): string {
+  const parts = placeName
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (parts.length <= 2) return parts.join(', ');
+  return `${parts[0]}, ${parts[1]}`;
+}
+
+export function buildOnThisDay(files: FileRecord[], now = new Date()): OnThisDayMemory | null {
+  const curMonth = now.getMonth();
+  const curDay = now.getDate();
+  const curYear = now.getFullYear();
+
+  const matches: FileRecord[] = [];
+  const years = new Set<number>();
+
+  for (const f of sortPhotosChrono(files)) {
+    const d = photoDate(f);
+    if (!d) continue;
+    if (d.getMonth() === curMonth && d.getDate() === curDay && d.getFullYear() < curYear) {
+      matches.push(f);
+      years.add(d.getFullYear());
+    }
+  }
+  if (matches.length === 0) return null;
+
+  const sortedYears = Array.from(years).sort((a, b) => b - a);
+  const newestDiff = curYear - sortedYears[0];
+  const oldestDiff = curYear - sortedYears[sortedYears.length - 1];
+  const yearsLabel =
+    newestDiff === oldestDiff
+      ? newestDiff === 1
+        ? '1 year ago'
+        : `${newestDiff} years ago`
+      : `${newestDiff}–${oldestDiff} years ago`;
+
+  const dateLabel = now.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return {
+    dateLabel,
+    yearsLabel,
+    cover: matches[0],
+    items: matches,
+  };
+}
+
+export function buildPlaceGroups(files: FileRecord[]): PlaceGroup[] {
+  const sorted = sortPhotosChrono(files);
+  const map = new Map<
+    string,
+    { title: string; fullName: string; sumLat: number; sumLon: number; items: FileRecord[] }
+  >();
+
+  for (const f of sorted) {
+    if (typeof f.latitude !== 'number' || typeof f.longitude !== 'number') continue;
+    const rawName = (f.placeName || '').trim();
+    const key = rawName
+      ? `name:${rawName.toLowerCase()}`
+      : `geo:${(Math.round(f.latitude * 20) / 20).toFixed(2)},${(Math.round(f.longitude * 20) / 20).toFixed(2)}`;
+    const title = rawName
+      ? shortPlaceTitle(rawName)
+      : `${f.latitude.toFixed(2)}, ${f.longitude.toFixed(2)}`;
+    const existing = map.get(key);
+    if (existing) {
+      existing.sumLat += f.latitude;
+      existing.sumLon += f.longitude;
+      existing.items.push(f);
+    } else {
+      map.set(key, {
+        title,
+        fullName: rawName || title,
+        sumLat: f.latitude,
+        sumLon: f.longitude,
+        items: [f],
+      });
+    }
+  }
+
+  return Array.from(map.entries())
+    .sort((a, b) => b[1].items.length - a[1].items.length)
+    .map(([key, v]) => ({
+      key,
+      title: v.title,
+      fullName: v.fullName,
+      lat: v.sumLat / v.items.length,
+      lon: v.sumLon / v.items.length,
+      cover: v.items[0],
+      items: v.items,
+    }));
+}
+
 function photoDate(f: FileRecord): Date | null {
   const iso = f.createdTime || f.modifiedTime;
   if (!iso) return null;

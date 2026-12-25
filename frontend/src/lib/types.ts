@@ -89,6 +89,9 @@ export interface FileRecord {
   protected: boolean;
   modifiedTime?: string | null;
   createdTime?: string | null;
+  latitude?: number;
+  longitude?: number;
+  placeName?: string;
   webViewLink: string;
   thumbnailLink: string;
   md5Checksum: string;

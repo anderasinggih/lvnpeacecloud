@@ -100,6 +100,7 @@ func (d *DB) SmartSearchFiles(ctx context.Context, p SmartSearchParams) ([]model
 		where = append(where, `(
 			f.name LIKE ?
 			OR COALESCE(p.name, '') LIKE ?
+			OR f.place_name LIKE ?
 			OR COALESCE(si.summary_text, '') LIKE ?
 			OR EXISTS (
 				SELECT 1 FROM file_tags ft
@@ -112,7 +113,7 @@ func (d *DB) SmartSearchFiles(ctx context.Context, p SmartSearchParams) ([]model
 				WHERE ff.account_id = f.account_id AND ff.file_id = f.id AND fc.name <> '' AND fc.name LIKE ?
 			)
 		)`)
-		args = append(args, pat, pat, pat, pat, pat)
+		args = append(args, pat, pat, pat, pat, pat, pat)
 	}
 	if !p.IncludeProtected {
 		where = append(where, "f.id NOT IN (SELECT id FROM hidden_protected)")
@@ -311,13 +312,14 @@ func (d *DB) ListSemanticCandidates(ctx context.Context, accountID int64) ([]Sem
 			starred, trashed, shared, owned, rename, move, trash, del int
 			isProtected                                               int
 			mod, crt                                                  sql.NullTime
+			lat, lon                                                  sql.NullFloat64
 			tagNames, personNames, sourceHash                         string
 			visualDone                                                int
 		)
 		if err := rows.Scan(
 			&f.ID, &f.AccountID, &f.Name, &f.MimeType, &f.FileType, &f.IsFolder, &f.ParentID, &f.ParentName,
 			&f.Size, &starred, &trashed, &shared, &owned, &rename, &move, &trash, &del, &isProtected,
-			&mod, &crt, &f.WebViewLink, &f.ThumbnailLink, &f.MD5Checksum,
+			&mod, &crt, &lat, &lon, &f.PlaceName, &f.WebViewLink, &f.ThumbnailLink, &f.MD5Checksum,
 			&tagNames, &personNames, &sourceHash, &visualDone,
 		); err != nil {
 			return nil, err
@@ -338,6 +340,11 @@ func (d *DB) ListSemanticCandidates(ctx context.Context, accountID int64) ([]Sem
 		if crt.Valid {
 			t := crt.Time.UTC()
 			f.CreatedTime = &t
+		}
+		if lat.Valid && lon.Valid {
+			vLat, vLon := lat.Float64, lon.Float64
+			f.Latitude = &vLat
+			f.Longitude = &vLon
 		}
 		out = append(out, SemanticCandidate{
 			File:        f,

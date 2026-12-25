@@ -364,6 +364,9 @@ func buildMetadataDocument(c db.SemanticCandidate) string {
 	if ts != nil {
 		parts = append(parts, "date: "+ts.Format("2006-01-02 January"))
 	}
+	if c.File.PlaceName != "" {
+		parts = append(parts, "place: "+c.File.PlaceName)
+	}
 	if c.TagNames != "" {
 		parts = append(parts, "tags: "+c.TagNames)
 	}

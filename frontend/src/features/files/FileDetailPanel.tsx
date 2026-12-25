@@ -11,6 +11,7 @@ import {
   Link2,
   Lock,
   LockOpen,
+  MapPin,
   Pencil,
   Play,
   RotateCcw,
@@ -411,6 +412,12 @@ export function FileDetailContent({
               )}
             </span>
           </div>
+          {file.placeName && (
+            <div className="flex items-center gap-1 text-[11px] truncate pt-0.5" style={{ color: 'var(--ink-3)' }}>
+              <MapPin size={11} className="shrink-0" />
+              <span className="truncate">{file.placeName}</span>
+            </div>
+          )}
           {((file.isFolder && file.protected) || !file.ownedByMe) && (
             <div className="flex flex-wrap items-center gap-1.5 pt-1">
               {file.isFolder && file.protected && (

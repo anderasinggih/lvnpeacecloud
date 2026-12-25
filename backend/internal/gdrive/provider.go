@@ -26,15 +26,17 @@ import (
 	"lvnpeace/backend/internal/storage"
 )
 
-const fileFields = "id,name,mimeType,parents,size,starred,trashed,shared,ownedByMe,capabilities(canRename,canMoveItemWithinDrive,canTrash,canDelete),modifiedTime,createdTime,imageMediaMetadata(time),webViewLink,thumbnailLink,md5Checksum"
+const fileFields = "id,name,mimeType,parents,size,starred,trashed,shared,ownedByMe,capabilities(canRename,canMoveItemWithinDrive,canTrash,canDelete),modifiedTime,createdTime,imageMediaMetadata(time,location),webViewLink,thumbnailLink,md5Checksum"
 
 type Provider struct {
-	cfg           config.Config
-	db            *db.DB
-	oauth         *OAuthManager
-	broker        *realtime.Broker
+	cfg               config.Config
+	db                *db.DB
+	oauth             *OAuthManager
+	broker            *realtime.Broker
 	syncLock          sync.Map
 	mediaBackfillLock sync.Map
+	geoBackfillLock   sync.Map
+	placeCache        sync.Map
 	lastQuotaUnix     sync.Map
 	lastPruneUnix     atomic.Int64
 }
@@ -835,6 +837,18 @@ func mapDriveFile(accountID int64, df *drive.File) model.FileRecord {
 		mediaDateChecked = true
 	}
 
+	var latPtr, lonPtr *float64
+	mediaGeoChecked := fileType != "image" && fileType != "video"
+	if df.ImageMediaMetadata != nil && df.ImageMediaMetadata.Location != nil {
+		lat := df.ImageMediaMetadata.Location.Latitude
+		lon := df.ImageMediaMetadata.Location.Longitude
+		if isValidCoords(lat, lon) {
+			latPtr = &lat
+			lonPtr = &lon
+			mediaGeoChecked = true
+		}
+	}
+
 	canRename, canMove, canTrash, canDelete := df.OwnedByMe, df.OwnedByMe, df.OwnedByMe, df.OwnedByMe
 	if df.Capabilities != nil {
 		canRename = df.Capabilities.CanRename
@@ -862,6 +876,9 @@ func mapDriveFile(accountID int64, df *drive.File) model.FileRecord {
 		ModifiedTime:     modPtr,
 		CreatedTime:      crtPtr,
 		MediaDateChecked: mediaDateChecked,
+		Latitude:         latPtr,
+		Longitude:        lonPtr,
+		MediaGeoChecked:  mediaGeoChecked,
 		WebViewLink:      df.WebViewLink,
 		ThumbnailLink:    df.ThumbnailLink,
 		MD5Checksum:      df.Md5Checksum,

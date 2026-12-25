@@ -35,7 +35,8 @@ const fileSelectCols = `
 		f.size, f.starred, f.trashed, f.shared,
 		f.owned_by_me, f.can_rename, f.can_move, f.can_trash, f.can_delete,
 		IF(pf.folder_id IS NOT NULL, 1, 0) AS is_protected,
-		f.modified_time, f.created_time, f.web_view_link, f.thumbnail_link, f.md5_checksum`
+		f.modified_time, f.created_time, f.latitude, f.longitude, f.place_name,
+		f.web_view_link, f.thumbnail_link, f.md5_checksum`
 
 const protectedSubtreeCTE = `
 	WITH RECURSIVE hidden_protected AS (
@@ -811,22 +812,24 @@ func (d *DB) UpsertFilesBatch(ctx context.Context, items []model.FileRecord) err
 		sb.WriteString(`INSERT INTO files (
 			account_id, id, name, mime_type, file_type, is_folder, parent_id, size,
 			starred, trashed, shared, owned_by_me, can_rename, can_move, can_trash, can_delete,
-			modified_time, created_time, media_date_checked, web_view_link, thumbnail_link, md5_checksum
+			modified_time, created_time, media_date_checked, latitude, longitude, place_name, media_geo_checked,
+			web_view_link, thumbnail_link, md5_checksum
 		) VALUES `)
 
-		args := make([]any, 0, len(chunk)*22)
+		args := make([]any, 0, len(chunk)*26)
 		for i, f := range chunk {
 			if i > 0 {
 				sb.WriteString(",")
 			}
-			sb.WriteString("(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+			sb.WriteString("(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
 			if f.FileType == "" {
 				f.FileType = ClassifyFileType(f.MimeType, f.Name)
 			}
 			args = append(args,
 				f.AccountID, f.ID, f.Name, f.MimeType, f.FileType, f.IsFolder, f.ParentID, f.Size,
 				f.Starred, f.Trashed, f.Shared, f.OwnedByMe, f.CanRename, f.CanMove, f.CanTrash, f.CanDelete,
-				f.ModifiedTime, f.CreatedTime, f.MediaDateChecked, f.WebViewLink, f.ThumbnailLink, f.MD5Checksum,
+				f.ModifiedTime, f.CreatedTime, f.MediaDateChecked, f.Latitude, f.Longitude, f.PlaceName, f.MediaGeoChecked,
+				f.WebViewLink, f.ThumbnailLink, f.MD5Checksum,
 			)
 		}
 
@@ -852,6 +855,10 @@ func (d *DB) UpsertFilesBatch(ctx context.Context, items []model.FileRecord) err
 				VALUES(created_time)
 			),
 			media_date_checked = GREATEST(media_date_checked, VALUES(media_date_checked)),
+			latitude = COALESCE(VALUES(latitude), latitude),
+			longitude = COALESCE(VALUES(longitude), longitude),
+			place_name = IF(VALUES(place_name) <> '', VALUES(place_name), place_name),
+			media_geo_checked = GREATEST(media_geo_checked, VALUES(media_geo_checked)),
 			web_view_link = VALUES(web_view_link),
 			thumbnail_link = VALUES(thumbnail_link),
 			md5_checksum = VALUES(md5_checksum)`)
@@ -987,6 +994,127 @@ func (d *DB) UpdateMediaDatesBatch(ctx context.Context, accountID int64, items [
 		}
 	}
 	return tx.Commit()
+}
+
+func (d *DB) UpdateMediaGeoBatch(ctx context.Context, accountID int64, items []model.FileRecord) error {
+	if len(items) == 0 {
+		return nil
+	}
+	tx, err := d.sql.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	stmt, err := tx.PrepareContext(ctx, `
+		UPDATE files
+		SET latitude = COALESCE(?, latitude),
+		    longitude = COALESCE(?, longitude),
+		    media_geo_checked = GREATEST(media_geo_checked, ?)
+		WHERE account_id = ? AND id = ?
+	`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+
+	for _, f := range items {
+		if _, err := stmt.ExecContext(ctx, f.Latitude, f.Longitude, f.MediaGeoChecked, accountID, f.ID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (d *DB) ListUncheckedGeoMediaFiles(ctx context.Context, accountID int64, limit int) ([]MediaProbeTarget, error) {
+	if limit <= 0 || limit > 1000 {
+		limit = 300
+	}
+	rows, err := d.sql.QueryContext(ctx, `
+		SELECT id, name, mime_type, size
+		FROM files
+		WHERE account_id = ? AND owned_by_me = 1 AND trashed = 0 AND is_folder = 0
+		  AND file_type IN ('image', 'video') AND media_geo_checked = 0 AND latitude IS NULL AND size > 0
+		ORDER BY created_time DESC
+		LIMIT ?
+	`, accountID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]MediaProbeTarget, 0)
+	for rows.Next() {
+		var t MediaProbeTarget
+		if err := rows.Scan(&t.ID, &t.Name, &t.MimeType, &t.Size); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (d *DB) UpdateMediaLocation(ctx context.Context, accountID int64, fileID string, lat, lon *float64) error {
+	if lat != nil && lon != nil {
+		_, err := d.sql.ExecContext(ctx, `
+			UPDATE files
+			SET latitude = ?, longitude = ?, media_geo_checked = 1
+			WHERE account_id = ? AND id = ?
+		`, *lat, *lon, accountID, fileID)
+		return err
+	}
+	_, err := d.sql.ExecContext(ctx, `
+		UPDATE files
+		SET media_geo_checked = 1
+		WHERE account_id = ? AND id = ?
+	`, accountID, fileID)
+	return err
+}
+
+type GeoBucket struct {
+	LatBucket float64
+	LonBucket float64
+}
+
+func (d *DB) ListUngeocodedBuckets(ctx context.Context, accountID int64, limit int) ([]GeoBucket, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 60
+	}
+	rows, err := d.sql.QueryContext(ctx, `
+		SELECT ROUND(latitude * 20) / 20 AS lat_b, ROUND(longitude * 20) / 20 AS lon_b
+		FROM files
+		WHERE account_id = ? AND owned_by_me = 1 AND trashed = 0
+		  AND latitude IS NOT NULL AND longitude IS NOT NULL AND place_name = ''
+		GROUP BY lat_b, lon_b
+		LIMIT ?
+	`, accountID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]GeoBucket, 0)
+	for rows.Next() {
+		var b GeoBucket
+		if err := rows.Scan(&b.LatBucket, &b.LonBucket); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+func (d *DB) UpdatePlaceNameForBucket(ctx context.Context, accountID int64, latBucket, lonBucket float64, placeName string) (int64, error) {
+	res, err := d.sql.ExecContext(ctx, `
+		UPDATE files
+		SET place_name = ?
+		WHERE account_id = ? AND latitude IS NOT NULL AND longitude IS NOT NULL
+		  AND place_name = ''
+		  AND ABS((ROUND(latitude * 20) / 20) - ?) < 0.001
+		  AND ABS((ROUND(longitude * 20) / 20) - ?) < 0.001
+	`, placeName, accountID, latBucket, lonBucket)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 func (d *DB) ClearAccountFiles(ctx context.Context, accountID int64) error {
@@ -1128,6 +1256,8 @@ func scanFile(s scanner) (model.FileRecord, error) {
 		f         model.FileRecord
 		modTime   sql.NullTime
 		crtTime   sql.NullTime
+		lat       sql.NullFloat64
+		lon       sql.NullFloat64
 		isFolder  int
 		starred   int
 		trashed   int
@@ -1143,7 +1273,8 @@ func scanFile(s scanner) (model.FileRecord, error) {
 		&f.ID, &f.AccountID, &f.Name, &f.MimeType, &f.FileType, &isFolder, &f.ParentID, &f.ParentName,
 		&f.Size, &starred, &trashed, &shared,
 		&ownedByMe, &canRename, &canMove, &canTrash, &canDelete, &protected,
-		&modTime, &crtTime, &f.WebViewLink, &f.ThumbnailLink, &f.MD5Checksum,
+		&modTime, &crtTime, &lat, &lon, &f.PlaceName,
+		&f.WebViewLink, &f.ThumbnailLink, &f.MD5Checksum,
 	)
 	if err != nil {
 		return f, err
@@ -1165,6 +1296,11 @@ func scanFile(s scanner) (model.FileRecord, error) {
 	if crtTime.Valid {
 		t := crtTime.Time.UTC()
 		f.CreatedTime = &t
+	}
+	if lat.Valid && lon.Valid {
+		vLat, vLon := lat.Float64, lon.Float64
+		f.Latitude = &vLat
+		f.Longitude = &vLon
 	}
 	return f, nil
 }

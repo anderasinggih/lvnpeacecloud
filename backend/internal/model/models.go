@@ -43,6 +43,7 @@ type Account struct {
 	LastFullSyncAt   *time.Time `json:"lastFullSyncAt"`
 	LastDeltaSyncAt  *time.Time `json:"lastDeltaSyncAt"`
 	MediaDatesSynced bool       `json:"-"`
+	MediaGeoSynced   bool       `json:"-"`
 	CreatedAt        time.Time  `json:"createdAt"`
 }
 
@@ -69,6 +70,10 @@ type FileRecord struct {
 	ModifiedTime     *time.Time `json:"modifiedTime"`
 	CreatedTime      *time.Time `json:"createdTime"`
 	MediaDateChecked bool       `json:"-"`
+	Latitude         *float64   `json:"latitude,omitempty"`
+	Longitude        *float64   `json:"longitude,omitempty"`
+	PlaceName        string     `json:"placeName,omitempty"`
+	MediaGeoChecked  bool       `json:"-"`
 	WebViewLink      string     `json:"webViewLink"`
 	ThumbnailLink string     `json:"thumbnailLink"`
 	MD5Checksum   string     `json:"md5Checksum"`

@@ -1,8 +1,9 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Check,
   ChevronLeft,
+  ChevronRight,
   Merge,
   Pencil,
   Play,
@@ -24,6 +25,7 @@ import { FaceAvatar } from './FaceAvatar';
 import {
   buildCategoryAlbums,
   buildFolderAlbums,
+  buildOnThisDay,
   buildTagAlbums,
   extractLivePhotoPairs,
   groupByDay,
@@ -34,7 +36,9 @@ import {
   type SmartAlbum,
 } from './photoGrouping';
 
-type PhotoTab = 'years' | 'months' | 'days' | 'albums' | 'people';
+const PlacesMap = lazy(() => import('./PlacesMap'));
+
+type PhotoTab = 'years' | 'months' | 'days' | 'albums' | 'places' | 'people';
 type MediaKindFilter = 'all' | 'image' | 'video';
 
 interface PhotosViewProps {
@@ -67,6 +71,7 @@ const TABS: Array<{ id: PhotoTab; label: string }> = [
   { id: 'months', label: 'Months' },
   { id: 'days', label: 'Days' },
   { id: 'albums', label: 'Albums' },
+  { id: 'places', label: 'Places' },
   { id: 'people', label: 'People' },
 ];
 
@@ -180,6 +185,12 @@ export function PhotosView({
   const [mediaFilter, setMediaFilter] = useState<MediaKindFilter>('all');
   const [selectedYear, setSelectedYear] = useState<string | null>(null);
   const [activeAlbum, setActiveAlbum] = useState<SmartAlbum | null>(null);
+  const [activeCollection, setActiveCollection] = useState<{
+    backLabel: string;
+    title: string;
+    subtitle: string;
+    items: FileRecord[];
+  } | null>(null);
   const [activePersonId, setActivePersonId] = useState<number | null>(null);
 
   const [scanning, setScanning] = useState(false);
@@ -249,6 +260,8 @@ export function PhotosView({
     [displayFiles]
   );
 
+  const onThisDay = useMemo(() => buildOnThisDay(displayFiles), [displayFiles]);
+
   const yearGroups = useMemo(() => (tab === 'years' ? groupByYear(filteredMedia) : []), [tab, filteredMedia]);
   const monthGroups = useMemo(
     () => (tab === 'months' ? groupByMonth(filteredMedia, selectedYear) : []),
@@ -311,12 +324,13 @@ export function PhotosView({
   );
 
   const visibleGridIds = useMemo(() => {
+    if (activeCollection) return activeCollection.items.map((f) => f.id);
     if (tab === 'months') return monthGroups.flatMap((g) => g.items.map((f) => f.id));
     if (tab === 'days') return dayGroups.flatMap((g) => g.items.map((f) => f.id));
     if (tab === 'albums' && activeAlbum) return activeAlbum.items.map((f) => f.id);
     if (tab === 'people' && activePerson) return activePersonPhotos.map((f) => f.id);
     return [];
-  }, [tab, monthGroups, dayGroups, activeAlbum, activePerson, activePersonPhotos]);
+  }, [activeCollection, tab, monthGroups, dayGroups, activeAlbum, activePerson, activePersonPhotos]);
 
   const visibleIdsRef = useRef<string[]>(visibleGridIds);
   visibleIdsRef.current = visibleGridIds;
@@ -452,7 +466,7 @@ export function PhotosView({
       container.removeEventListener('touchend', onEnd);
       container.removeEventListener('touchcancel', onEnd);
     };
-  }, [selectMode, tab, activeAlbum, activePersonId]);
+  }, [selectMode, tab, activeAlbum, activeCollection, activePersonId]);
 
   const handleTileTouchStart = useCallback((e: React.TouchEvent, f: FileRecord) => {
     if (selectModeRef.current || window.innerWidth >= 1024 || e.touches.length !== 1) return;
@@ -773,6 +787,7 @@ export function PhotosView({
                   setTab(t.id);
                   if (t.id !== 'months') setSelectedYear(null);
                   setActiveAlbum(null);
+                  setActiveCollection(null);
                   setActivePersonId(null);
                   setEditingName(false);
                   setMerging(false);
@@ -830,7 +845,78 @@ export function PhotosView({
         )}
       </div>
 
-      {tab === 'years' && (
+      {activeCollection ? (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                setActiveCollection(null);
+              }}
+              style={{ color: 'var(--primary)' }}
+              className="inline-flex items-center gap-1 text-xs font-medium cursor-pointer"
+            >
+              <ChevronLeft size={14} />
+              <span>{activeCollection.backLabel}</span>
+            </button>
+            <span className="text-xs font-semibold truncate">{activeCollection.title}</span>
+            <span className="mono text-[11px] shrink-0" style={{ color: 'var(--ink-3)' }}>
+              {activeCollection.subtitle}
+            </span>
+          </div>
+          <div ref={gridRef} className="select-none">
+            <VirtualMediaGrid
+              sections={[{ key: activeCollection.title, items: activeCollection.items }]}
+              colPx={scale.col}
+              vwPct={scale.vw}
+              renderTile={renderSingleTile}
+            />
+          </div>
+        </div>
+      ) : (
+        <>
+          {(tab === 'months' || tab === 'days') && !selectedYear && onThisDay && (
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                setActiveCollection({
+                  backLabel: tab === 'months' ? 'Months' : 'Days',
+                  title: `On This Day · ${onThisDay.dateLabel}`,
+                  subtitle: `${onThisDay.yearsLabel} · ${onThisDay.items.length}`,
+                  items: onThisDay.items,
+                });
+              }}
+              style={{ background: 'var(--card)' }}
+              className="w-full rounded-2xl b-all p-2.5 pr-3.5 flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition-transform hover:bg-[var(--hover)]"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-12 h-12 rounded-xl overflow-hidden bg-zinc-900 shrink-0">
+                  <MediaThumb
+                    accountId={accountId}
+                    file={onThisDay.cover}
+                    thumbSize="sm"
+                    deferMs={0}
+                    className="w-full h-full object-cover"
+                    iconSize={20}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[13px] font-semibold leading-tight truncate">
+                    On This Day
+                  </div>
+                  <div className="text-xs truncate mt-0.5" style={{ color: 'var(--ink-3)' }}>
+                    {onThisDay.yearsLabel} · {onThisDay.dateLabel} · {onThisDay.items.length}{' '}
+                    {onThisDay.items.length === 1 ? 'item' : 'items'}
+                  </div>
+                </div>
+              </div>
+              <ChevronRight size={15} style={{ color: 'var(--ink-3)' }} className="shrink-0" />
+            </button>
+          )}
+
+          {tab === 'years' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {yearGroups.map((yg) => (
             <button
@@ -925,6 +1011,25 @@ export function PhotosView({
             {renderAlbumGrid('Tags', tagAlbums)}
           </div>
         ))}
+
+      {tab === 'places' && (
+        <Suspense
+          fallback={<div className="h-[300px] sm:h-[380px] rounded-2xl skeleton-shimmer" />}
+        >
+          <PlacesMap
+            accountId={accountId}
+            files={displayFiles}
+            onOpenPlace={(title, subtitle, items) =>
+              setActiveCollection({
+                backLabel: 'Places',
+                title,
+                subtitle,
+                items,
+              })
+            }
+          />
+        </Suspense>
+      )}
 
       {tab === 'people' && (
         <div className="space-y-4">
@@ -1273,6 +1378,8 @@ export function PhotosView({
             </div>
           )}
         </div>
+      )}
+        </>
       )}
 
       <Modal open={Boolean(comparingPair)} onClose={() => setComparingPair(null)} maxWidth="sm:max-w-lg">

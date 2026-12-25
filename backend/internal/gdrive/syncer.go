@@ -490,6 +490,179 @@ func (p *Provider) BackfillMediaDates(ctx context.Context, accountID int64) {
 	}
 }
 
+func (p *Provider) geoBackfillLockFor(accountID int64) *sync.Mutex {
+	val, _ := p.geoBackfillLock.LoadOrStore(accountID, &sync.Mutex{})
+	return val.(*sync.Mutex)
+}
+
+func (p *Provider) BackfillMediaPlaces(ctx context.Context, accountID int64) {
+	mu := p.geoBackfillLockFor(accountID)
+	if !mu.TryLock() {
+		return
+	}
+	defer mu.Unlock()
+
+	acc, err := p.db.GetAccount(ctx, accountID)
+	if err != nil || acc.Provider != "gdrive" || acc.StartPageToken == "" {
+		return
+	}
+
+	if !acc.MediaGeoSynced {
+		srv, err := p.oauth.DriveService(ctx, accountID)
+		if err != nil {
+			return
+		}
+		total := 0
+		located := 0
+		pageToken := ""
+		failed := false
+		for {
+			call := srv.Files.List().
+				PageSize(1000).
+				Spaces("drive").
+				Q("'me' in owners and trashed = false and (mimeType contains 'image/' or mimeType contains 'video/')").
+				Fields("nextPageToken, files(id,name,mimeType,imageMediaMetadata(location))").
+				Context(ctx)
+			if pageToken != "" {
+				call = call.PageToken(pageToken)
+			}
+			res, err := call.Do()
+			if err != nil {
+				log.Printf("[media-geo] Drive API refresh error (account %d): %v", accountID, err)
+				failed = true
+				break
+			}
+			batch := make([]model.FileRecord, 0, len(res.Files))
+			for _, df := range res.Files {
+				rec := mapDriveFile(accountID, df)
+				if rec.Latitude != nil && rec.Longitude != nil {
+					located++
+				} else if rec.FileType == "image" {
+					rec.MediaGeoChecked = true
+				}
+				batch = append(batch, rec)
+			}
+			if err := p.db.UpdateMediaGeoBatch(ctx, accountID, batch); err != nil {
+				log.Printf("[media-geo] update error (account %d): %v", accountID, err)
+				failed = true
+				break
+			}
+			total += len(batch)
+			if res.NextPageToken == "" {
+				break
+			}
+			pageToken = res.NextPageToken
+		}
+		if !failed {
+			_ = p.db.MarkAccountMediaGeoSynced(ctx, accountID)
+			log.Printf("[media-geo] Drive GPS refreshed (account %d, %d items, %d geotagged)", accountID, total, located)
+			if located > 0 {
+				p.broker.Publish(realtime.Event{Type: "files_updated", AccountID: accountID, Detail: "media_geo"})
+			}
+		}
+	}
+
+	client, err := p.oauth.HTTPClientForAccount(ctx, accountID)
+	if err == nil {
+		var probed, found atomic.Int64
+		for {
+			if ctx.Err() != nil {
+				return
+			}
+			targets, err := p.db.ListUncheckedGeoMediaFiles(ctx, accountID, 200)
+			if err != nil || len(targets) == 0 {
+				break
+			}
+			jobs := make(chan db.MediaProbeTarget, len(targets))
+			for _, t := range targets {
+				jobs <- t
+			}
+			close(jobs)
+
+			var batchFailed atomic.Int64
+			var wg sync.WaitGroup
+			workers := 4
+			if len(targets) < workers {
+				workers = len(targets)
+			}
+			for i := 0; i < workers; i++ {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					for item := range jobs {
+						if ctx.Err() != nil {
+							return
+						}
+						reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+						lat, lon, err := ProbeDriveMediaLocation(reqCtx, client, item.ID, item.MimeType, item.Name, item.Size)
+						cancel()
+						if err != nil {
+							batchFailed.Add(1)
+							continue
+						}
+						if err := p.db.UpdateMediaLocation(ctx, accountID, item.ID, lat, lon); err != nil {
+							batchFailed.Add(1)
+							continue
+						}
+						probed.Add(1)
+						if lat != nil && lon != nil {
+							found.Add(1)
+						}
+					}
+				}()
+			}
+			wg.Wait()
+			if batchFailed.Load() == int64(len(targets)) {
+				break
+			}
+		}
+		if found.Load() > 0 {
+			log.Printf("[media-geo] probed %d headers (account %d, %d GPS found)", probed.Load(), accountID, found.Load())
+			p.broker.Publish(realtime.Event{Type: "files_updated", AccountID: accountID, Detail: "media_geo"})
+		}
+	}
+
+	buckets, err := p.db.ListUngeocodedBuckets(ctx, accountID, 80)
+	if err != nil || len(buckets) == 0 {
+		return
+	}
+	resolved := 0
+	for _, b := range buckets {
+		if ctx.Err() != nil {
+			return
+		}
+		cacheKey := fmt.Sprintf("%.2f,%.2f", b.LatBucket, b.LonBucket)
+		var label string
+		if cached, ok := p.placeCache.Load(cacheKey); ok {
+			label = cached.(string)
+		} else {
+			reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			name, err := reverseGeocodeBucket(reqCtx, b.LatBucket, b.LonBucket)
+			cancel()
+			if err != nil {
+				continue
+			}
+			if name == "" {
+				name = fmt.Sprintf("%.2f, %.2f", b.LatBucket, b.LonBucket)
+			}
+			label = name
+			p.placeCache.Store(cacheKey, label)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(1150 * time.Millisecond):
+			}
+		}
+		if n, err := p.db.UpdatePlaceNameForBucket(ctx, accountID, b.LatBucket, b.LonBucket, label); err == nil && n > 0 {
+			resolved += int(n)
+		}
+	}
+	if resolved > 0 {
+		log.Printf("[media-geo] resolved place names for %d items (account %d)", resolved, accountID)
+		p.broker.Publish(realtime.Event{Type: "files_updated", AccountID: accountID, Detail: "media_places"})
+	}
+}
+
 func (p *Provider) runMediaDateBackfillLoop(ctx context.Context) {
 	runAll := func() {
 		accounts, err := p.db.ListAccounts(ctx)
@@ -502,6 +675,7 @@ func (p *Provider) runMediaDateBackfillLoop(ctx context.Context) {
 			}
 			if acc.Provider == "gdrive" && acc.StartPageToken != "" {
 				p.BackfillMediaDates(ctx, acc.ID)
+				p.BackfillMediaPlaces(ctx, acc.ID)
 			}
 		}
 	}
