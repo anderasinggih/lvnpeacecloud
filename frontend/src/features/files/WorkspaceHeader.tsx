@@ -25,13 +25,10 @@ interface WorkspaceHeaderProps {
   crumbs: Breadcrumb[];
   finderPathItems: Breadcrumb[];
   selectMode: boolean;
-  selectedIds: Set<string>;
   isViewLocked: boolean;
   vaultUnlocked: boolean;
   organizerConfigured: boolean;
   onEnterSelectMode: () => void;
-  onToggleSelectAll: () => void;
-  onClearSelection: () => void;
   onOpenFolder: (id: string) => void;
   onGridScaleChange: (scale: number) => void;
   onLockVault: () => void;
@@ -53,13 +50,10 @@ export function WorkspaceHeader({
   crumbs,
   finderPathItems,
   selectMode,
-  selectedIds,
   isViewLocked,
   vaultUnlocked,
   organizerConfigured,
   onEnterSelectMode,
-  onToggleSelectAll,
-  onClearSelection,
   onOpenFolder,
   onGridScaleChange,
   onLockVault,
@@ -73,39 +67,7 @@ export function WorkspaceHeader({
 
   return (
     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 mb-3.5">
-      {selectMode && (
-        <div className="lg:hidden flex items-center justify-between gap-2 w-full">
-          <div className="flex items-center gap-2.5 text-xs">
-            <button
-              type="button"
-              onClick={() => {
-                hapticTap();
-                onToggleSelectAll();
-              }}
-              style={{ color: 'var(--primary)' }}
-              className="font-medium cursor-pointer"
-            >
-              {selectedIds.size >= files.length ? 'Deselect All' : 'Select All'}
-            </button>
-            <span className="mono" style={{ color: 'var(--ink-3)' }}>
-              {selectedIds.size} selected
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              hapticTap();
-              onClearSelection();
-            }}
-            style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-            className="h-8 px-3.5 rounded-full text-xs font-medium cursor-pointer"
-          >
-            Done
-          </button>
-        </div>
-      )}
-
-      <div className={`${selectMode ? 'hidden lg:flex' : 'flex'} items-center justify-between gap-2 min-w-0`}>
+      <div className="flex items-center justify-between gap-2 min-w-0">
         {showMobileBreadcrumb && (
           <div className="md:hidden flex items-center gap-0.5 overflow-x-auto no-scrollbar whitespace-nowrap min-w-0 text-sm">
             {finderPathItems.map((seg, idx) => {
@@ -157,7 +119,7 @@ export function WorkspaceHeader({
           )}
         </div>
 
-        {isBrowserSection && (
+        {isBrowserSection && !selectMode && (
           <div className="lg:hidden flex items-center gap-1.5 shrink-0">
             {files.length > 0 && !isViewLocked && (
               <button

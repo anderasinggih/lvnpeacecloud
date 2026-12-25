@@ -1263,6 +1263,14 @@ function AuthenticatedApp() {
                 }
               }}
               onOpenMobileSheet={() => setSidebarOpen(true)}
+              selectMode={selectMode}
+              selectedCount={selectedIds.size}
+              totalCount={files.length}
+              onToggleSelectAll={() => {
+                if (selectedIds.size >= files.length) setSelectedIds(new Set());
+                else setSelectedIds(new Set(files.map((f) => f.id)));
+              }}
+              onExitSelectMode={clearSelection}
             />
 
             <main
@@ -1356,16 +1364,10 @@ function AuthenticatedApp() {
                     crumbs={crumbs}
                     finderPathItems={finderPathItems}
                     selectMode={selectMode}
-                    selectedIds={selectedIds}
                     isViewLocked={isViewLocked}
                     vaultUnlocked={vaultUnlocked}
                     organizerConfigured={organizerConfigured}
                     onEnterSelectMode={() => setSelectMode(true)}
-                    onToggleSelectAll={() => {
-                      if (selectedIds.size >= files.length) setSelectedIds(new Set());
-                      else setSelectedIds(new Set(files.map((f) => f.id)));
-                    }}
-                    onClearSelection={clearSelection}
                     onOpenFolder={openFolder}
                     onGridScaleChange={(next) => {
                       setGridScale(next);

@@ -43,6 +43,11 @@ interface FloatingHeaderProps {
   onSyncNow: () => void;
   onSelectAll: () => void;
   onOpenMobileSheet: () => void;
+  selectMode?: boolean;
+  selectedCount?: number;
+  totalCount?: number;
+  onToggleSelectAll?: () => void;
+  onExitSelectMode?: () => void;
 }
 
 const SORT_FIELDS: Array<{ key: 'name' | 'kind' | 'modified' | 'created' | 'size' | 'starred'; label: string; defaultDir: 'asc' | 'desc' }> = [
@@ -75,6 +80,11 @@ export function FloatingHeader({
   onSyncNow,
   onSelectAll,
   onOpenMobileSheet,
+  selectMode = false,
+  selectedCount = 0,
+  totalCount = 0,
+  onToggleSelectAll,
+  onExitSelectMode,
 }: FloatingHeaderProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const menuWrapRef = useRef<HTMLDivElement>(null);
@@ -109,7 +119,43 @@ export function FloatingHeader({
 
   return (
     <div className="fixed md:absolute top-0 inset-x-0 z-20 floating-top-wrap px-2.5 sm:px-5 pointer-events-none">
-      <header className="ios-glass pointer-events-auto h-[52px] md:h-11 rounded-full px-2.5 flex items-center justify-between gap-1.5 max-w-full">
+      {selectMode && (
+        <header className="lg:hidden ios-glass pointer-events-auto h-[52px] rounded-full px-3 flex items-center justify-between gap-2 max-w-full ios-pop-in">
+          <button
+            type="button"
+            onClick={() => {
+              hapticTap();
+              onToggleSelectAll?.();
+            }}
+            style={{ color: 'var(--primary)' }}
+            className="text-xs font-semibold px-1.5 py-1.5 rounded-full active:opacity-70 whitespace-nowrap cursor-pointer shrink-0"
+          >
+            {totalCount > 0 && selectedCount >= totalCount ? 'Deselect All' : 'Select All'}
+          </button>
+
+          <span className="text-[13px] font-semibold mono truncate text-center">
+            {selectedCount} selected
+          </span>
+
+          <button
+            type="button"
+            onClick={() => {
+              hapticTap();
+              onExitSelectMode?.();
+            }}
+            style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+            className="h-8 px-3.5 rounded-full text-xs font-semibold active:scale-95 transition-transform whitespace-nowrap cursor-pointer shrink-0"
+          >
+            Done
+          </button>
+        </header>
+      )}
+
+      <header
+        className={`${
+          selectMode ? 'hidden lg:flex' : 'flex'
+        } ios-glass pointer-events-auto h-[52px] md:h-11 rounded-full px-2.5 items-center justify-between gap-1.5 max-w-full`}
+      >
         <div className="flex items-center gap-1 flex-1 min-w-0">
           <button
             type="button"

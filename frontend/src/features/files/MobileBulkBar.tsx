@@ -88,122 +88,147 @@ export function MobileBulkBar({
 
       {showSelectionBar && (
         <div className="lg:hidden fixed ios-above-dock md:bottom-12 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-20px)]">
-          <div className="ios-glass px-3 py-2 rounded-full flex items-center gap-1.5 text-xs whitespace-nowrap overflow-x-auto no-scrollbar">
-            <span className="font-semibold px-1.5 mono">{selectedFiles.length} selected</span>
-            <div className="h-4 w-px" style={{ background: 'var(--border)' }} />
-
-            {section === 'trash' ? (
-              <>
-                {selectedFiles.some((f) => f.canTrash) && (
-                  <button
-                    type="button"
-                    disabled={bulkBusy}
-                    onClick={() => onRestoreSelected(selectedFiles.filter((f) => f.canTrash))}
-                    className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] disabled:opacity-50 cursor-pointer"
-                  >
-                    <RotateCcw size={13} />
-                    <span>{bulkBusy ? 'Working...' : 'Restore'}</span>
-                  </button>
-                )}
-                {selectedFiles.some((f) => f.canDelete) && (
-                  <button
-                    type="button"
-                    disabled={bulkBusy}
-                    onClick={() => onDeletePermanentSelected(selectedFiles.filter((f) => f.canDelete))}
-                    style={{ color: 'var(--error)' }}
-                    className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 hover:bg-red-500/10 disabled:opacity-50 cursor-pointer"
-                  >
-                    <Trash2 size={13} />
-                    <span>Delete</span>
-                  </button>
-                )}
-              </>
-            ) : (
-              <>
-                {selectedFiles.length === 1 && onInspectSingle && (
+          <div className="ios-glass pl-2 pr-1.5 py-1.5 rounded-full flex items-center gap-1 text-xs">
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar whitespace-nowrap min-w-0 flex-1 pr-1">
+              {section === 'trash' ? (
+                <>
+                  {selectedFiles.some((f) => f.canTrash) && (
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={() => {
+                        hapticTap();
+                        onRestoreSelected(selectedFiles.filter((f) => f.canTrash));
+                      }}
+                      className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] disabled:opacity-50 cursor-pointer shrink-0"
+                    >
+                      <RotateCcw size={13} />
+                      <span>{bulkBusy ? 'Working...' : 'Restore'}</span>
+                    </button>
+                  )}
+                  {selectedFiles.some((f) => f.canDelete) && (
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={() => {
+                        hapticTap();
+                        onDeletePermanentSelected(selectedFiles.filter((f) => f.canDelete));
+                      }}
+                      style={{ color: 'var(--error)' }}
+                      className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 hover:bg-red-500/10 disabled:opacity-50 cursor-pointer shrink-0"
+                    >
+                      <Trash2 size={13} />
+                      <span>Delete</span>
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  {selectedFiles.length === 1 && onInspectSingle && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticTap();
+                        onInspectSingle(selectedFiles[0]);
+                      }}
+                      style={{ color: 'var(--primary)' }}
+                      className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 font-medium hover:bg-[var(--surface)] cursor-pointer shrink-0"
+                    >
+                      <Info size={13} />
+                      <span>Details</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
                       hapticTap();
-                      onInspectSingle(selectedFiles[0]);
+                      onToggleStarSelected(selectedFiles);
                     }}
-                    style={{ color: 'var(--primary)' }}
-                    className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 font-medium hover:bg-[var(--surface)] cursor-pointer"
+                    className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer shrink-0"
                   >
-                    <Info size={13} />
-                    <span>Details</span>
+                    <Star size={13} />
+                    <span>Star</span>
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    hapticTap();
-                    onToggleStarSelected(selectedFiles);
-                  }}
-                  className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer"
-                >
-                  <Star size={13} />
-                  <span>Star</span>
-                </button>
-                {selectedFiles.some((f) => !f.isFolder) && (
+                  {selectedFiles.some((f) => !f.isFolder) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticTap();
+                        onNativeShareSelected(selectedFiles);
+                      }}
+                      className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer shrink-0"
+                    >
+                      <Share size={13} />
+                      <span>Send</span>
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => onNativeShareSelected(selectedFiles)}
-                    className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer"
+                    onClick={() => {
+                      hapticTap();
+                      onCopySelected(selectedFiles);
+                    }}
+                    className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer shrink-0"
                   >
-                    <Share size={13} />
-                    <span>Send</span>
+                    <Copy size={13} />
+                    <span>Copy</span>
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onCopySelected(selectedFiles)}
-                  className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer"
-                >
-                  <Copy size={13} />
-                  <span>Copy</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onCompressSelected(selectedFiles)}
-                  className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer"
-                >
-                  <Archive size={13} />
-                  <span>Compress</span>
-                </button>
-                {selectedFiles.some((f) => f.canMove) && (
                   <button
                     type="button"
-                    onClick={() => onMoveSelected(selectedFiles.filter((f) => f.canMove))}
-                    className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer"
+                    onClick={() => {
+                      hapticTap();
+                      onCompressSelected(selectedFiles);
+                    }}
+                    className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer shrink-0"
                   >
-                    <FolderInput size={13} />
-                    <span>Move</span>
+                    <Archive size={13} />
+                    <span>Zip</span>
                   </button>
-                )}
-                {selectedFiles.some((f) => f.canTrash) && (
-                  <button
-                    type="button"
-                    disabled={bulkBusy}
-                    onClick={() => onTrashSelected(selectedFiles.filter((f) => f.canTrash))}
-                    style={{ color: 'var(--error)' }}
-                    className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 hover:bg-red-500/10 disabled:opacity-50 cursor-pointer"
-                  >
-                    <Trash2 size={13} />
-                    <span>{bulkBusy ? 'Working...' : 'Trash'}</span>
-                  </button>
-                )}
-              </>
-            )}
+                  {selectedFiles.some((f) => f.canMove) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticTap();
+                        onMoveSelected(selectedFiles.filter((f) => f.canMove));
+                      }}
+                      className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer shrink-0"
+                    >
+                      <FolderInput size={13} />
+                      <span>Move</span>
+                    </button>
+                  )}
+                  {selectedFiles.some((f) => f.canTrash) && (
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={() => {
+                        hapticTap();
+                        onTrashSelected(selectedFiles.filter((f) => f.canTrash));
+                      }}
+                      style={{ color: 'var(--error)' }}
+                      className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 hover:bg-red-500/10 disabled:opacity-50 cursor-pointer shrink-0"
+                    >
+                      <Trash2 size={13} />
+                      <span>Trash</span>
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
 
+            <div className="h-4 w-px shrink-0" style={{ background: 'var(--border)' }} />
             <button
               type="button"
+              aria-label="Clear selection"
               title="Clear selection (Esc)"
-              onClick={onClearSelection}
-              style={{ color: 'var(--ink-3)' }}
-              className="p-1.5 rounded-full hover:bg-[var(--surface)] cursor-pointer"
+              onClick={() => {
+                hapticTap();
+                onClearSelection();
+              }}
+              style={{ background: 'var(--surface)', color: 'var(--ink-2)' }}
+              className="w-7 h-7 rounded-full flex items-center justify-center shrink-0 active:scale-90 transition-transform cursor-pointer"
             >
-              <X size={14} />
+              <X size={14} strokeWidth={2.4} />
             </button>
           </div>
         </div>
