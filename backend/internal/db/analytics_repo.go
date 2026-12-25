@@ -3,10 +3,44 @@ package db
 import (
 	"context"
 	"fmt"
+	"regexp"
+	"sort"
 	"strings"
 
 	"lvnpeace/backend/internal/model"
 )
+
+var copySuffixRe = regexp.MustCompile(`(?i)(\s*\(\d+\)|\s+\d+|\s+copy(\s+\d+)?)(\.[^.]+)?$`)
+
+func duplicateKeepScore(f model.FileRecord) int {
+	if copySuffixRe.MatchString(f.Name) {
+		return 1
+	}
+	return 0
+}
+
+func sortDuplicateGroupFiles(files []model.FileRecord) {
+	sort.SliceStable(files, func(i, j int) bool {
+		si, sj := duplicateKeepScore(files[i]), duplicateKeepScore(files[j])
+		if si != sj {
+			return si < sj
+		}
+		if len(files[i].Name) != len(files[j].Name) {
+			return len(files[i].Name) < len(files[j].Name)
+		}
+		ti, tj := files[i].CreatedTime, files[j].CreatedTime
+		if ti == nil {
+			ti = files[i].ModifiedTime
+		}
+		if tj == nil {
+			tj = files[j].ModifiedTime
+		}
+		if ti != nil && tj != nil && !ti.Equal(*tj) {
+			return ti.Before(*tj)
+		}
+		return files[i].ID < files[j].ID
+	})
+}
 
 type TypeBreakdown struct {
 	FileType string `json:"fileType"`
@@ -50,6 +84,7 @@ type AnalyticsOverview struct {
 	TotalShareDownloads   int   `json:"totalShareDownloads"`
 	DuplicateWastedBytes  int64 `json:"duplicateWastedBytes"`
 	DuplicateGroupsCount  int   `json:"duplicateGroupsCount"`
+	DuplicateExtraCount   int   `json:"duplicateExtraCount"`
 }
 
 type AnalyticsReport struct {
@@ -203,6 +238,23 @@ func (d *DB) GetAnalytics(ctx context.Context, accountID int64, includeProtected
 		rows.Close()
 	}
 
+	_ = d.sql.QueryRowContext(ctx, fmt.Sprintf(`
+		%s
+		SELECT COUNT(*), COALESCE(SUM(cnt - 1), 0), COALESCE(SUM(sz * (cnt - 1)), 0)
+		FROM (
+			SELECT f.md5_checksum, MAX(f.size) AS sz, COUNT(*) AS cnt
+			FROM files f
+			WHERE f.account_id = ? AND f.owned_by_me = 1 AND f.trashed = 0 AND f.is_folder = 0
+			  AND f.md5_checksum <> '' AND f.size > 0%s
+			GROUP BY f.md5_checksum
+			HAVING COUNT(*) > 1
+		) d
+	`, ctePrefix, excludeSQL), baseArgs(accountID)...).Scan(
+		&report.Overview.DuplicateGroupsCount,
+		&report.Overview.DuplicateExtraCount,
+		&report.Overview.DuplicateWastedBytes,
+	)
+
 	rows, err = d.sql.QueryContext(ctx, fmt.Sprintf(`
 		%s
 		SELECT f.md5_checksum, MAX(f.size) AS sz, COUNT(*) AS cnt
@@ -212,7 +264,7 @@ func (d *DB) GetAnalytics(ctx context.Context, accountID int64, includeProtected
 		GROUP BY f.md5_checksum
 		HAVING COUNT(*) > 1
 		ORDER BY (MAX(f.size) * (COUNT(*) - 1)) DESC
-		LIMIT 12
+		LIMIT 15
 	`, ctePrefix, excludeSQL), baseArgs(accountID)...)
 	if err == nil {
 		type dupMeta struct {
@@ -247,7 +299,6 @@ func (d *DB) GetAnalytics(ctx context.Context, accountID int64, includeProtected
 				LEFT JOIN protected_folders pf ON pf.account_id = f.account_id AND pf.folder_id = f.id
 				WHERE f.account_id = ? AND f.owned_by_me = 1 AND f.trashed = 0 AND f.is_folder = 0
 				  AND f.md5_checksum IN (%s)%s
-				ORDER BY f.modified_time DESC
 			`, ctePrefix, fileSelectCols, placeholders, excludeSQL), inArgs...)
 			byMD5 := make(map[string][]model.FileRecord)
 			if err == nil {
@@ -259,15 +310,15 @@ func (d *DB) GetAnalytics(ctx context.Context, accountID int64, includeProtected
 				frows.Close()
 			}
 			for _, dm := range dupMetas {
+				grpFiles := byMD5[dm.md5]
+				sortDuplicateGroupFiles(grpFiles)
 				wasted := dm.size * int64(dm.count-1)
-				report.Overview.DuplicateWastedBytes += wasted
-				report.Overview.DuplicateGroupsCount++
 				report.Duplicates = append(report.Duplicates, DuplicateGroup{
 					MD5:         dm.md5,
 					Size:        dm.size,
 					Count:       dm.count,
 					WastedBytes: wasted,
-					Files:       byMD5[dm.md5],
+					Files:       grpFiles,
 				})
 			}
 		}
@@ -305,4 +356,61 @@ func (d *DB) GetAnalytics(ctx context.Context, accountID int64, includeProtected
 	}
 
 	return report, nil
+}
+
+func (d *DB) ListDuplicateExtraFiles(ctx context.Context, accountID int64, includeProtected bool) ([]model.FileRecord, error) {
+	ctePrefix := ""
+	excludeSQL := ""
+	var args []any
+	if !includeProtected {
+		ctePrefix = protectedSubtreeCTE
+		excludeSQL = " AND f.id NOT IN (SELECT id FROM hidden_protected)"
+		args = append(args, accountID, accountID)
+	}
+	args = append(args, accountID, accountID)
+
+	rows, err := d.sql.QueryContext(ctx, fmt.Sprintf(`
+		%s
+		SELECT %s
+		FROM files f
+		LEFT JOIN files p ON p.account_id = f.account_id AND p.id = f.parent_id
+		LEFT JOIN protected_folders pf ON pf.account_id = f.account_id AND pf.folder_id = f.id
+		WHERE f.account_id = ? AND f.owned_by_me = 1 AND f.trashed = 0 AND f.is_folder = 0
+		  AND f.md5_checksum <> '' AND f.size > 0%s
+		  AND f.md5_checksum IN (
+			SELECT md5_checksum
+			FROM files
+			WHERE account_id = ? AND owned_by_me = 1 AND trashed = 0 AND is_folder = 0
+			  AND md5_checksum <> '' AND size > 0
+			GROUP BY md5_checksum
+			HAVING COUNT(*) > 1
+		  )
+	`, ctePrefix, fileSelectCols, excludeSQL), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	all, err := scanFiles(rows)
+	if err != nil {
+		return nil, err
+	}
+	byMD5 := make(map[string][]model.FileRecord)
+	for _, f := range all {
+		byMD5[f.MD5Checksum] = append(byMD5[f.MD5Checksum], f)
+	}
+
+	extras := make([]model.FileRecord, 0)
+	for _, grp := range byMD5 {
+		if len(grp) <= 1 {
+			continue
+		}
+		sortDuplicateGroupFiles(grp)
+		for _, dup := range grp[1:] {
+			if dup.CanTrash {
+				extras = append(extras, dup)
+			}
+		}
+	}
+	return extras, nil
 }

@@ -255,6 +255,7 @@ export interface AnalyticsOverview {
   totalShareDownloads: number;
   duplicateWastedBytes: number;
   duplicateGroupsCount: number;
+  duplicateExtraCount?: number;
 }
 
 export interface TransferItem {

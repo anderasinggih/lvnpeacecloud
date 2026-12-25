@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   CheckCircle2,
   ChevronRight,
@@ -7,8 +8,12 @@ import {
   Play,
   Trash2,
 } from 'lucide-react';
+import { api } from '../../lib/api';
 import { formatBytes } from '../../lib/format';
+import { hapticTap } from '../../lib/haptics';
+import { playTrash } from '../../lib/sounds';
 import type { AnalyticsReport, FileRecord, FileTypeFilter } from '../../lib/types';
+import { ConfirmDialog } from '../../ui/ConfirmDialog';
 import { FileIcon, MacFolderIcon } from '../../ui/FileIcon';
 import { MediaThumb } from '../../ui/MediaThumb';
 
@@ -22,6 +27,8 @@ interface DashboardViewProps {
   onOpenShares: () => void;
   onPreviewFile: (f: FileRecord) => void;
   onTrashFile: (f: FileRecord) => void;
+  onRefresh?: () => void;
+  onToast?: (msg: string) => void;
 }
 
 const TYPE_META: Record<string, { label: string; color: string; filter?: FileTypeFilter }> = {
@@ -77,7 +84,15 @@ export function DashboardView({
   onOpenShares,
   onPreviewFile,
   onTrashFile,
+  onRefresh,
+  onToast,
 }: DashboardViewProps) {
+  const [cleaningDups, setCleaningDups] = useState(false);
+  const [confirmCleanup, setConfirmCleanup] = useState<{
+    title: string;
+    message: string;
+    fileIds?: string[];
+  } | null>(null);
   if (loading && !report) {
     return (
       <div className="w-full space-y-5">
@@ -405,14 +420,37 @@ export function DashboardView({
           )}
 
           <section className="space-y-2">
-            <div className="flex items-center justify-between px-1">
-              <span className="text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
-                Duplicates (MD5)
-              </span>
-              {overview.duplicateWastedBytes > 0 && (
-                <span className="mono text-[11px] font-medium" style={{ color: 'var(--warning)' }}>
-                  {formatBytes(overview.duplicateWastedBytes)} reclaimable
+            <div className="flex items-center justify-between gap-2 px-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
+                  Duplicates (MD5)
                 </span>
+                {overview.duplicateWastedBytes > 0 && (
+                  <span className="mono text-[11px] font-medium truncate" style={{ color: 'var(--warning)' }}>
+                    {formatBytes(overview.duplicateWastedBytes)} reclaimable
+                  </span>
+                )}
+              </div>
+              {duplicates.length > 0 && (
+                <button
+                  type="button"
+                  disabled={cleaningDups}
+                  onClick={() => {
+                    hapticTap();
+                    const totalExtras =
+                      overview.duplicateExtraCount ??
+                      duplicates.reduce((sum, g) => sum + Math.max(0, g.count - 1), 0);
+                    setConfirmCleanup({
+                      title: `Remove all ${totalExtras} duplicates?`,
+                      message: `All ${totalExtras} extra copies (${formatBytes(overview.duplicateWastedBytes)}) will be moved to Trash. 1 original copy of each file will be kept safely.`,
+                    });
+                  }}
+                  style={{ color: 'var(--error)', background: 'rgba(255,69,58,0.1)' }}
+                  className="h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 hover:opacity-85 disabled:opacity-50 cursor-pointer shrink-0 whitespace-nowrap"
+                >
+                  <Trash2 size={11} />
+                  <span>{cleaningDups ? 'Removing...' : 'Remove All'}</span>
+                </button>
               )}
             </div>
             <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden">
@@ -422,15 +460,37 @@ export function DashboardView({
                   <span className="font-medium">No duplicates</span>
                 </div>
               ) : (
-                duplicates.map((grp) => (
+                duplicates.map((grp) => {
+                  const extraFiles = grp.files.slice(1).filter((f) => f.canTrash);
+                  return (
                   <div key={grp.md5} className="px-4 py-3 space-y-2">
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="font-medium">
                         {grp.count} copies · {formatBytes(grp.size)}
                       </span>
-                      <span className="mono text-[11px]" style={{ color: 'var(--warning)' }}>
-                        Save {formatBytes(grp.wastedBytes)}
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="mono text-[11px]" style={{ color: 'var(--warning)' }}>
+                          Save {formatBytes(grp.wastedBytes)}
+                        </span>
+                        {extraFiles.length > 0 && (
+                          <button
+                            type="button"
+                            disabled={cleaningDups}
+                            onClick={() => {
+                              hapticTap();
+                              setConfirmCleanup({
+                                title: `Remove ${extraFiles.length} duplicate ${extraFiles.length === 1 ? 'copy' : 'copies'}?`,
+                                message: `Keeps "${grp.files[0]?.name}" and moves ${extraFiles.length} extra ${extraFiles.length === 1 ? 'copy' : 'copies'} (${formatBytes(grp.wastedBytes)}) to Trash.`,
+                                fileIds: extraFiles.map((f) => f.id),
+                              });
+                            }}
+                            style={{ color: 'var(--error)' }}
+                            className="text-[11px] font-medium hover:underline disabled:opacity-50 cursor-pointer"
+                          >
+                            Remove extras
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div className="space-y-1.5">
                       {grp.files.map((f, idx) => (
@@ -480,10 +540,42 @@ export function DashboardView({
                       ))}
                     </div>
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
           </section>
+
+          <ConfirmDialog
+            open={Boolean(confirmCleanup)}
+            title={confirmCleanup?.title || ''}
+            message={confirmCleanup?.message || ''}
+            confirmLabel="Move to Trash"
+            onClose={() => setConfirmCleanup(null)}
+            onConfirm={async () => {
+              if (!confirmCleanup) return;
+              const ids = confirmCleanup.fileIds;
+              setCleaningDups(true);
+              try {
+                const res = await api.trashDuplicates(accountId, ids);
+                if (res.trashed > 0) {
+                  playTrash();
+                  onRefresh?.();
+                  onToast?.(
+                    res.failed > 0
+                      ? `Moved ${res.trashed} duplicates to Trash (${res.failed} failed)`
+                      : `Removed ${res.trashed} duplicates · Saved ${formatBytes(res.reclaimedBytes)}`
+                  );
+                } else {
+                  onToast?.('No duplicate copies to remove');
+                }
+              } catch (err) {
+                onToast?.(err instanceof Error ? err.message : 'Failed to remove duplicates');
+              } finally {
+                setCleaningDups(false);
+              }
+            }}
+          />
 
           {topShares.length > 0 && (
             <section className="space-y-2">

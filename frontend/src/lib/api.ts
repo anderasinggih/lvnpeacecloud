@@ -256,6 +256,12 @@ export const api = {
   // Files, Analytics & Search
   analytics: (accountId: number) =>
     request<AnalyticsReport>('/api/analytics', { headers: withAccount(accountId) }),
+  trashDuplicates: (accountId: number, fileIds?: string[]) =>
+    request<{ trashed: number; failed: number; reclaimedBytes: number }>('/api/analytics/duplicates/trash', {
+      method: 'POST',
+      headers: withAccount(accountId),
+      body: JSON.stringify(fileIds && fileIds.length > 0 ? { fileIds } : {}),
+    }),
   listPeople: (accountId: number) =>
     request<PeopleSummary>('/api/photos/people', { headers: withAccount(accountId) }),
   upsertFaceBatch: (

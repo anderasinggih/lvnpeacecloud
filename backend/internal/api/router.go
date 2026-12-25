@@ -98,6 +98,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/accounts/{id}", s.requireOwner(s.handleDeleteAccount))
 
 	mux.HandleFunc("GET /api/analytics", s.requireOwner(s.handleAnalytics))
+	mux.HandleFunc("POST /api/analytics/duplicates/trash", s.requireOwner(s.handleTrashDuplicates))
 	mux.HandleFunc("GET /api/photos/people", s.requireOwner(s.handleListPeople))
 	mux.HandleFunc("POST /api/photos/people/batch", s.requireOwner(s.handleUpsertFaceBatch))
 	mux.HandleFunc("PATCH /api/photos/people/{id}", s.requireOwner(s.handleRenamePerson))

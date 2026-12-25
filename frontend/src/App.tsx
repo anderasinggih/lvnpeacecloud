@@ -1532,6 +1532,8 @@ function AuthenticatedApp() {
                       onOpenShares={() => handleSelectSection('shares')}
                       onPreviewFile={(f) => setPreviewFile(f)}
                       onTrashFile={(f) => void handleTrashFile(f)}
+                      onRefresh={refreshData}
+                      onToast={showToast}
                     />
                   ) : section === 'photos' && !trimmedSearch ? (
                     <PhotosView
