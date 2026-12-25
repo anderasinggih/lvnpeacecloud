@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Check,
@@ -34,6 +34,9 @@ import {
 type PhotoTab = 'years' | 'months' | 'days' | 'albums' | 'people';
 type MediaKindFilter = 'all' | 'image' | 'video';
 
+const INITIAL_RENDER_COUNT = 90;
+const LOAD_MORE_STEP = 90;
+
 interface PhotosViewProps {
   accountId: number;
   files: FileRecord[];
@@ -66,6 +69,109 @@ const TABS: Array<{ id: PhotoTab; label: string }> = [
   { id: 'people', label: 'People' },
 ];
 
+interface PhotoTileProps {
+  accountId: number;
+  file: FileRecord;
+  selected: boolean;
+  selectMode: boolean;
+  onTileClick: (f: FileRecord, e: React.MouseEvent) => void;
+  onTileDoubleClick: (f: FileRecord) => void;
+  onTileContextMenu: (e: React.MouseEvent, f: FileRecord) => void;
+  onTileTouchStart: (e: React.TouchEvent, f: FileRecord) => void;
+  onTileTouchMove: (e: React.TouchEvent) => void;
+  onTileTouchEnd: () => void;
+}
+
+const PhotoTile = memo(function PhotoTile({
+  accountId,
+  file,
+  selected,
+  selectMode,
+  onTileClick,
+  onTileDoubleClick,
+  onTileContextMenu,
+  onTileTouchStart,
+  onTileTouchMove,
+  onTileTouchEnd,
+}: PhotoTileProps) {
+  return (
+    <div
+      data-file-id={file.id}
+      data-selected={selected}
+      onTouchStart={(e) => onTileTouchStart(e, file)}
+      onTouchMove={onTileTouchMove}
+      onTouchEnd={onTileTouchEnd}
+      onTouchCancel={onTileTouchEnd}
+      onClick={(e) => onTileClick(file, e)}
+      onDoubleClick={() => onTileDoubleClick(file)}
+      onContextMenu={(e) => onTileContextMenu(e, file)}
+      className="photo-tile group bg-zinc-900"
+    >
+      <MediaThumb accountId={accountId} file={file} className="photo-img" iconSize={28} />
+
+      {file.fileType === 'video' && (
+        <div className="absolute bottom-1.5 left-1.5 pointer-events-none">
+          <span className="h-5 px-1.5 rounded-full bg-black/60 backdrop-blur-xs text-white inline-flex items-center gap-1 text-[10px] font-medium">
+            <Play size={9} fill="currentColor" />
+            <span>Video</span>
+          </span>
+        </div>
+      )}
+
+      {selectMode && (
+        <div className="absolute top-2 left-2 z-10 pointer-events-none">
+          <span
+            style={
+              selected
+                ? { background: 'var(--primary)', borderColor: 'var(--primary)', color: '#ffffff' }
+                : { background: 'rgba(0,0,0,0.35)', borderColor: 'rgba(255,255,255,0.85)' }
+            }
+            className="w-5 h-5 rounded-full border-[1.5px] inline-flex items-center justify-center"
+          >
+            {selected && <Check size={12} strokeWidth={3} />}
+          </span>
+        </div>
+      )}
+
+      {file.starred && (
+        <div className="absolute top-2 right-2 pointer-events-none">
+          <span className="w-5 h-5 rounded-full bg-black/45 text-amber-400 flex items-center justify-center text-[11px]">
+            ★
+          </span>
+        </div>
+      )}
+
+      <div className="photo-scrim absolute inset-x-0 bottom-0 px-2 pt-7 pb-1.5 text-white opacity-0 group-hover:opacity-100 transition-opacity duration-150 pointer-events-none">
+        <div className="text-[11px] font-medium truncate">{file.name}</div>
+        <div className="mono text-[10px] text-white/75">{formatBytes(file.size)}</div>
+      </div>
+    </div>
+  );
+});
+
+function sliceDateGroups(groups: DateGroup[], limit: number): { groups: DateGroup[]; hasMore: boolean; rendered: number } {
+  const out: DateGroup[] = [];
+  let count = 0;
+  let hasMore = false;
+  for (const g of groups) {
+    if (count >= limit) {
+      hasMore = true;
+      break;
+    }
+    const remaining = limit - count;
+    if (g.items.length <= remaining) {
+      out.push(g);
+      count += g.items.length;
+    } else {
+      out.push({ key: g.key, label: g.label, items: g.items.slice(0, remaining) });
+      count += remaining;
+      hasMore = true;
+      break;
+    }
+  }
+  return { groups: out, hasMore, rendered: count };
+}
+
 export function PhotosView({
   accountId,
   files,
@@ -87,6 +193,7 @@ export function PhotosView({
   const [selectedYear, setSelectedYear] = useState<string | null>(null);
   const [activeAlbum, setActiveAlbum] = useState<SmartAlbum | null>(null);
   const [activePersonId, setActivePersonId] = useState<number | null>(null);
+  const [renderLimit, setRenderLimit] = useState(INITIAL_RENDER_COUNT);
 
   const [scanning, setScanning] = useState(false);
   const [scanStatus, setScanStatus] = useState('');
@@ -100,16 +207,30 @@ export function PhotosView({
     personA: PersonCluster;
     personB: PersonCluster;
   } | null>(null);
+  const [pairBusy, setPairBusy] = useState(false);
 
   const gridRef = useRef<HTMLDivElement>(null);
+  const loadMoreRef = useRef<HTMLDivElement>(null);
   const longPressTimer = useRef<number | undefined>(undefined);
   const longPressTriggered = useRef(false);
   const touchStartPos = useRef<{ x: number; y: number } | null>(null);
   const dragSelectJustEnded = useRef(false);
   const selectedIdsRef = useRef(selectedIds);
   selectedIdsRef.current = selectedIds;
+  const selectModeRef = useRef(selectMode);
+  selectModeRef.current = selectMode;
   const onBatchSelectRef = useRef(onBatchSelectChange);
   onBatchSelectRef.current = onBatchSelectChange;
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
+  const onToggleSelectRef = useRef(onToggleSelect);
+  onToggleSelectRef.current = onToggleSelect;
+  const onLongPressRef = useRef(onLongPressSelect);
+  onLongPressRef.current = onLongPressSelect;
+  const onPreviewRef = useRef(onPreview);
+  onPreviewRef.current = onPreview;
+  const onContextMenuRef = useRef(onContextMenu);
+  onContextMenuRef.current = onContextMenu;
 
   const peopleQuery = useQuery({
     queryKey: ['people', accountId],
@@ -117,6 +238,10 @@ export function PhotosView({
     enabled: accountId > 0 && tab === 'people',
     staleTime: 20_000,
   });
+
+  useEffect(() => {
+    setRenderLimit(INITIAL_RENDER_COUNT);
+  }, [tab, mediaFilter, selectedYear, activeAlbum?.id, activePersonId]);
 
   useEffect(() => {
     return () => {
@@ -140,12 +265,24 @@ export function PhotosView({
     [files]
   );
 
-  const yearGroups = useMemo(() => groupByYear(filteredMedia), [filteredMedia]);
-  const monthGroups = useMemo(() => groupByMonth(filteredMedia, selectedYear), [filteredMedia, selectedYear]);
-  const dayGroups = useMemo(() => groupByDay(filteredMedia), [filteredMedia]);
-  const categoryAlbums = useMemo(() => buildCategoryAlbums(files), [files]);
-  const folderAlbums = useMemo(() => buildFolderAlbums(files), [files]);
-  const tagAlbums = useMemo(() => buildTagAlbums(files), [files]);
+  const yearGroups = useMemo(() => (tab === 'years' ? groupByYear(filteredMedia) : []), [tab, filteredMedia]);
+  const monthGroups = useMemo(
+    () => (tab === 'months' ? groupByMonth(filteredMedia, selectedYear) : []),
+    [tab, filteredMedia, selectedYear]
+  );
+  const dayGroups = useMemo(() => (tab === 'days' ? groupByDay(filteredMedia) : []), [tab, filteredMedia]);
+  const categoryAlbums = useMemo(
+    () => (tab === 'albums' && !activeAlbum ? buildCategoryAlbums(files) : []),
+    [tab, activeAlbum, files]
+  );
+  const folderAlbums = useMemo(
+    () => (tab === 'albums' && !activeAlbum ? buildFolderAlbums(files) : []),
+    [tab, activeAlbum, files]
+  );
+  const tagAlbums = useMemo(
+    () => (tab === 'albums' && !activeAlbum ? buildTagAlbums(files) : []),
+    [tab, activeAlbum, files]
+  );
 
   const people: PersonCluster[] = peopleQuery.data?.people || [];
   const peopleById = useMemo(() => {
@@ -164,7 +301,6 @@ export function PhotosView({
         Boolean(s.personA && s.personB)
       );
   }, [peopleQuery.data?.suggestions, peopleById]);
-  const [pairBusy, setPairBusy] = useState(false);
   const scannedSet = useMemo(
     () => new Set(peopleQuery.data?.scannedFileIds || []),
     [peopleQuery.data?.scannedFileIds]
@@ -182,21 +318,53 @@ export function PhotosView({
   }, [activePerson, fileById]);
 
   const scannablePhotos = useMemo(
-    () => files.filter((f) => f.fileType === 'image' && !isScreenshotName(f.name)),
-    [files]
+    () => (tab === 'people' ? files.filter((f) => f.fileType === 'image' && !isScreenshotName(f.name)) : []),
+    [tab, files]
   );
   const unscannedPhotos = useMemo(
     () => scannablePhotos.filter((f) => !scannedSet.has(f.id)),
     [scannablePhotos, scannedSet]
   );
 
+  const slicedMonths = useMemo(() => sliceDateGroups(monthGroups, renderLimit), [monthGroups, renderLimit]);
+  const slicedDays = useMemo(() => sliceDateGroups(dayGroups, renderLimit), [dayGroups, renderLimit]);
+  const slicedAlbumItems = useMemo(
+    () => (activeAlbum ? activeAlbum.items.slice(0, renderLimit) : []),
+    [activeAlbum, renderLimit]
+  );
+  const slicedPersonPhotos = useMemo(
+    () => activePersonPhotos.slice(0, renderLimit),
+    [activePersonPhotos, renderLimit]
+  );
+
+  const hasMoreItems =
+    (tab === 'months' && slicedMonths.hasMore) ||
+    (tab === 'days' && slicedDays.hasMore) ||
+    (tab === 'albums' && Boolean(activeAlbum) && activeAlbum!.items.length > renderLimit) ||
+    (tab === 'people' && Boolean(activePerson) && activePersonPhotos.length > renderLimit);
+
+  useEffect(() => {
+    const sentinel = loadMoreRef.current;
+    if (!hasMoreItems || !sentinel) return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setRenderLimit((n) => n + LOAD_MORE_STEP);
+        }
+      },
+      { rootMargin: '800px 0px' }
+    );
+    obs.observe(sentinel);
+    return () => obs.disconnect();
+  }, [hasMoreItems, renderLimit]);
+
   const visibleGridIds = useMemo(() => {
-    if (tab === 'months') return monthGroups.flatMap((g) => g.items.map((f) => f.id));
-    if (tab === 'days') return dayGroups.flatMap((g) => g.items.map((f) => f.id));
-    if (tab === 'albums' && activeAlbum) return activeAlbum.items.map((f) => f.id);
-    if (tab === 'people' && activePerson) return activePersonPhotos.map((f) => f.id);
+    if (tab === 'months') return slicedMonths.groups.flatMap((g) => g.items.map((f) => f.id));
+    if (tab === 'days') return slicedDays.groups.flatMap((g) => g.items.map((f) => f.id));
+    if (tab === 'albums' && activeAlbum) return slicedAlbumItems.map((f) => f.id);
+    if (tab === 'people' && activePerson) return slicedPersonPhotos.map((f) => f.id);
     return [];
-  }, [tab, monthGroups, dayGroups, activeAlbum, activePerson, activePersonPhotos]);
+  }, [tab, slicedMonths.groups, slicedDays.groups, activeAlbum, slicedAlbumItems, activePerson, slicedPersonPhotos]);
 
   const visibleIdsRef = useRef<string[]>(visibleGridIds);
   visibleIdsRef.current = visibleGridIds;
@@ -334,6 +502,66 @@ export function PhotosView({
     };
   }, [selectMode, tab, activeAlbum, activePersonId]);
 
+  const handleTileTouchStart = useCallback((e: React.TouchEvent, f: FileRecord) => {
+    if (selectModeRef.current || window.innerWidth >= 1024 || e.touches.length !== 1) return;
+    longPressTriggered.current = false;
+    const t = e.touches[0];
+    touchStartPos.current = { x: t.clientX, y: t.clientY };
+    window.clearTimeout(longPressTimer.current);
+    longPressTimer.current = window.setTimeout(() => {
+      longPressTriggered.current = true;
+      hapticMedium();
+      onLongPressRef.current(f);
+    }, 400);
+  }, []);
+
+  const handleTileTouchMove = useCallback((e: React.TouchEvent) => {
+    if (!touchStartPos.current || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    if (
+      Math.abs(t.clientX - touchStartPos.current.x) > 8 ||
+      Math.abs(t.clientY - touchStartPos.current.y) > 8
+    ) {
+      window.clearTimeout(longPressTimer.current);
+    }
+  }, []);
+
+  const handleTileTouchEnd = useCallback(() => {
+    window.clearTimeout(longPressTimer.current);
+    touchStartPos.current = null;
+  }, []);
+
+  const handleTileClick = useCallback((f: FileRecord, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (longPressTriggered.current || dragSelectJustEnded.current) {
+      longPressTriggered.current = false;
+      return;
+    }
+    if (selectModeRef.current) {
+      hapticTap();
+      onToggleSelectRef.current(f);
+      return;
+    }
+    if (window.innerWidth < 1024) {
+      hapticTap();
+      onSelectRef.current(f, e, true);
+      return;
+    }
+    onSelectRef.current(f, e, false);
+  }, []);
+
+  const handleTileDoubleClick = useCallback((f: FileRecord) => {
+    onPreviewRef.current(f);
+  }, []);
+
+  const handleTileContextMenu = useCallback((e: React.MouseEvent, f: FileRecord) => {
+    if (window.innerWidth < 1024) {
+      e.preventDefault();
+      return;
+    }
+    onContextMenuRef.current(e, f);
+  }, []);
+
   async function handleStartScan(maxCount?: number) {
     if (scanning || unscannedPhotos.length === 0) return;
     const queue = maxCount ? unscannedPhotos.slice(0, maxCount) : unscannedPhotos;
@@ -455,125 +683,29 @@ export function PhotosView({
     }
   }
 
-  const touchLongPressProps = (f: FileRecord) => ({
-    onTouchStart: (e: React.TouchEvent) => {
-      if (selectMode || window.innerWidth >= 1024 || e.touches.length !== 1) return;
-      longPressTriggered.current = false;
-      const t = e.touches[0];
-      touchStartPos.current = { x: t.clientX, y: t.clientY };
-      window.clearTimeout(longPressTimer.current);
-      longPressTimer.current = window.setTimeout(() => {
-        longPressTriggered.current = true;
-        hapticMedium();
-        onLongPressSelect(f);
-      }, 400);
-    },
-    onTouchMove: (e: React.TouchEvent) => {
-      if (!touchStartPos.current || e.touches.length !== 1) return;
-      const t = e.touches[0];
-      if (
-        Math.abs(t.clientX - touchStartPos.current.x) > 8 ||
-        Math.abs(t.clientY - touchStartPos.current.y) > 8
-      ) {
-        window.clearTimeout(longPressTimer.current);
-      }
-    },
-    onTouchEnd: () => {
-      window.clearTimeout(longPressTimer.current);
-      touchStartPos.current = null;
-    },
-    onTouchCancel: () => {
-      window.clearTimeout(longPressTimer.current);
-      touchStartPos.current = null;
-    },
-  });
-
-  const handleTileClick = (f: FileRecord, e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (longPressTriggered.current || dragSelectJustEnded.current) {
-      longPressTriggered.current = false;
-      return;
-    }
-    if (selectMode) {
-      hapticTap();
-      onToggleSelect(f);
-      return;
-    }
-    if (window.innerWidth < 1024) {
-      hapticTap();
-      onSelect(f, e, true);
-      return;
-    }
-    onSelect(f, e, false);
-  };
-
   const scale = PHOTO_GRID_SCALES[gridScale] || PHOTO_GRID_SCALES[3];
 
-  const renderTile = (f: FileRecord) => {
-    const selected = selectedIds.has(f.id);
-    return (
-      <div
+  const renderPhotoList = (items: FileRecord[]) =>
+    items.map((f) => (
+      <PhotoTile
         key={f.id}
-        data-file-id={f.id}
-        data-selected={selected}
-        {...touchLongPressProps(f)}
-        onClick={(e) => handleTileClick(f, e)}
-        onDoubleClick={() => onPreview(f)}
-        onContextMenu={(e) => {
-          if (window.innerWidth < 1024) {
-            e.preventDefault();
-            return;
-          }
-          onContextMenu(e, f);
-        }}
-        className="photo-tile group bg-zinc-900"
-      >
-        <MediaThumb accountId={accountId} file={f} className="photo-img" iconSize={28} />
-
-        {f.fileType === 'video' && (
-          <div className="absolute bottom-1.5 left-1.5 pointer-events-none">
-            <span className="h-5 px-1.5 rounded-full bg-black/60 backdrop-blur-xs text-white inline-flex items-center gap-1 text-[10px] font-medium">
-              <Play size={9} fill="currentColor" />
-              <span>Video</span>
-            </span>
-          </div>
-        )}
-
-        {selectMode && (
-          <div className="absolute top-2 left-2 z-10 pointer-events-none">
-            <span
-              style={
-                selected
-                  ? { background: 'var(--primary)', borderColor: 'var(--primary)', color: '#ffffff' }
-                  : { background: 'rgba(0,0,0,0.35)', borderColor: 'rgba(255,255,255,0.85)' }
-              }
-              className="w-5 h-5 rounded-full border-[1.5px] inline-flex items-center justify-center"
-            >
-              {selected && <Check size={12} strokeWidth={3} />}
-            </span>
-          </div>
-        )}
-
-        {f.starred && (
-          <div className="absolute top-2 right-2 pointer-events-none">
-            <span className="w-5 h-5 rounded-full bg-black/45 text-amber-400 flex items-center justify-center text-[11px]">
-              ★
-            </span>
-          </div>
-        )}
-
-        <div className="photo-scrim absolute inset-x-0 bottom-0 px-2 pt-7 pb-1.5 text-white opacity-0 group-hover:opacity-100 transition-opacity duration-150 pointer-events-none">
-          <div className="text-[11px] font-medium truncate">{f.name}</div>
-          <div className="mono text-[10px] text-white/75">{formatBytes(f.size)}</div>
-        </div>
-      </div>
-    );
-  };
+        accountId={accountId}
+        file={f}
+        selected={selectedIds.has(f.id)}
+        selectMode={selectMode}
+        onTileClick={handleTileClick}
+        onTileDoubleClick={handleTileDoubleClick}
+        onTileContextMenu={handleTileContextMenu}
+        onTileTouchStart={handleTileTouchStart}
+        onTileTouchMove={handleTileTouchMove}
+        onTileTouchEnd={handleTileTouchEnd}
+      />
+    ));
 
   const renderDateGroups = (groups: DateGroup[]) => (
     <div ref={gridRef} className="space-y-5 select-none">
       {groups.map((g) => (
-        <section key={g.key} className="space-y-2">
+        <section key={g.key} className="photo-section space-y-2">
           <div className="flex items-baseline justify-between gap-2 px-0.5">
             <h2 className="text-sm font-semibold tracking-[-0.01em]">{g.label}</h2>
             <span className="mono text-[11px]" style={{ color: 'var(--ink-3)' }}>
@@ -584,7 +716,7 @@ export function PhotosView({
             className="grid gap-1.5 sm:gap-2"
             style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.col}px, ${scale.vw}vw), 1fr))` }}
           >
-            {g.items.map(renderTile)}
+            {renderPhotoList(g.items)}
           </div>
         </section>
       ))}
@@ -790,11 +922,11 @@ export function PhotosView({
               <span>All Years · {selectedYear}</span>
             </button>
           )}
-          {renderDateGroups(monthGroups)}
+          {renderDateGroups(slicedMonths.groups)}
         </div>
       )}
 
-      {tab === 'days' && renderDateGroups(dayGroups)}
+      {tab === 'days' && renderDateGroups(slicedDays.groups)}
 
       {tab === 'albums' &&
         (activeAlbum ? (
@@ -822,7 +954,7 @@ export function PhotosView({
               className="grid gap-1.5 sm:gap-2 select-none"
               style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.col}px, ${scale.vw}vw), 1fr))` }}
             >
-              {activeAlbum.items.map(renderTile)}
+              {renderPhotoList(slicedAlbumItems)}
             </div>
           </div>
         ) : (
@@ -1127,7 +1259,7 @@ export function PhotosView({
                 className="grid gap-1.5 sm:gap-2 select-none"
                 style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${scale.col}px, ${scale.vw}vw), 1fr))` }}
               >
-                {activePersonPhotos.map(renderTile)}
+                {renderPhotoList(slicedPersonPhotos)}
               </div>
             </div>
           ) : peopleQuery.isLoading ? (
@@ -1145,7 +1277,7 @@ export function PhotosView({
                 No People Grouped Yet
               </div>
               <div className="text-xs max-w-[280px] mx-auto leading-relaxed">
-                Tap Scan Faces to detect and group faces privately on your device.
+                Tap Scan 50 Newest to detect and group faces privately on your device.
               </div>
             </div>
           ) : (
@@ -1180,6 +1312,8 @@ export function PhotosView({
           )}
         </div>
       )}
+
+      {hasMoreItems && <div ref={loadMoreRef} className="h-8" />}
 
       <Modal open={Boolean(comparingPair)} onClose={() => setComparingPair(null)} maxWidth="sm:max-w-lg">
         {comparingPair && (

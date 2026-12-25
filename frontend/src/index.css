@@ -283,7 +283,12 @@ html.dark .ios-glass {
   border-radius: 12px;
   overflow: hidden;
   cursor: pointer;
+  contain: layout paint style;
   transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.photo-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 360px;
 }
 .photo-tile:active { transform: scale(0.98); }
 .photo-tile[data-selected="true"] {

@@ -70,6 +70,9 @@ function SelectBadge({ checked, overlay = false }: { checked: boolean; overlay?:
   );
 }
 
+const INITIAL_FILE_RENDER = 100;
+const LOAD_MORE_FILES = 100;
+
 export function FileBrowser({
   accountId,
   files,
@@ -94,10 +97,12 @@ export function FileBrowser({
   onContextMenu,
 }: FileBrowserProps) {
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  const [renderLimit, setRenderLimit] = useState(INITIAL_FILE_RENDER);
   const longPressTimer = useRef<number | undefined>(undefined);
   const longPressTriggered = useRef(false);
   const touchStartPos = useRef<{ x: number; y: number } | null>(null);
   const browserRef = useRef<HTMLDivElement>(null);
+  const loadMoreRef = useRef<HTMLDivElement>(null);
   const dragSelectJustEnded = useRef(false);
   const selectedIdsRef = useRef(selectedIds);
   selectedIdsRef.current = selectedIds;
@@ -206,9 +211,31 @@ export function FileBrowser({
     };
   };
 
+  useEffect(() => {
+    setRenderLimit(INITIAL_FILE_RENDER);
+  }, [files.length, view, photoTimeline]);
+
+  const visibleFiles = useMemo(() => files.slice(0, renderLimit), [files, renderLimit]);
+  const hasMoreFiles = files.length > renderLimit;
+
+  useEffect(() => {
+    const sentinel = loadMoreRef.current;
+    if (!hasMoreFiles || !sentinel) return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setRenderLimit((n) => n + LOAD_MORE_FILES);
+        }
+      },
+      { rootMargin: '800px 0px' }
+    );
+    obs.observe(sentinel);
+    return () => obs.disconnect();
+  }, [hasMoreFiles, renderLimit]);
+
   const timelineGroups = useMemo(() => {
     if (!photoTimeline) return [];
-    const sorted = [...files]
+    const sorted = [...visibleFiles]
       .filter((f) => !f.isFolder && (f.fileType === 'image' || f.fileType === 'video'))
       .sort((a, b) => monthGroupKey(b).sortTs - monthGroupKey(a).sortTs);
     const map = new Map<string, { label: string; items: FileRecord[] }>();
@@ -219,18 +246,18 @@ export function FileBrowser({
       else map.set(g.key, { label: g.label, items: [f] });
     }
     return Array.from(map.entries()).map(([key, val]) => ({ key, ...val }));
-  }, [photoTimeline, files]);
+  }, [photoTimeline, visibleFiles]);
 
   const orderedIds = useMemo(() => {
-    if (view === 'list') return files.map((f) => f.id);
+    if (view === 'list') return visibleFiles.map((f) => f.id);
     if (photoTimeline && timelineGroups.length > 0) {
       return timelineGroups.flatMap((g) => g.items.map((f) => f.id));
     }
-    const flds = files.filter((f) => f.isFolder);
-    const med = files.filter((f) => !f.isFolder && (f.fileType === 'image' || f.fileType === 'video'));
-    const oth = files.filter((f) => !f.isFolder && f.fileType !== 'image' && f.fileType !== 'video');
+    const flds = visibleFiles.filter((f) => f.isFolder);
+    const med = visibleFiles.filter((f) => !f.isFolder && (f.fileType === 'image' || f.fileType === 'video'));
+    const oth = visibleFiles.filter((f) => !f.isFolder && f.fileType !== 'image' && f.fileType !== 'video');
     return [...flds, ...med, ...oth].map((f) => f.id);
-  }, [view, photoTimeline, timelineGroups, files]);
+  }, [view, photoTimeline, timelineGroups, visibleFiles]);
 
   const orderedIdsRef = useRef<string[]>(orderedIds);
   orderedIdsRef.current = orderedIds;
@@ -511,7 +538,7 @@ export function FileBrowser({
             </tr>
           </thead>
           <tbody>
-            {files.map((f, idx) => {
+            {visibleFiles.map((f, idx) => {
               const isDrop = dropTargetId === f.id;
               return (
                 <tr
@@ -626,6 +653,7 @@ export function FileBrowser({
             })}
           </tbody>
         </table>
+        {hasMoreFiles && <div ref={loadMoreRef} className="h-8" />}
       </div>
     );
   }
@@ -688,7 +716,7 @@ export function FileBrowser({
     return (
       <div ref={browserRef} className="space-y-6 select-none">
         {timelineGroups.map((group) => (
-          <section key={group.key} className="space-y-2.5">
+          <section key={group.key} className="photo-section space-y-2.5">
             <div className="flex items-baseline justify-between gap-2">
               <h2 className="text-sm font-semibold tracking-tight">{group.label}</h2>
               <span className="mono text-[11px]" style={{ color: 'var(--ink-3)' }}>
@@ -703,13 +731,14 @@ export function FileBrowser({
             </div>
           </section>
         ))}
+        {hasMoreFiles && <div ref={loadMoreRef} className="h-8" />}
       </div>
     );
   }
 
-  const folders = files.filter((f) => f.isFolder);
-  const media = files.filter((f) => !f.isFolder && (f.fileType === 'image' || f.fileType === 'video'));
-  const others = files.filter((f) => !f.isFolder && f.fileType !== 'image' && f.fileType !== 'video');
+  const folders = visibleFiles.filter((f) => f.isFolder);
+  const media = visibleFiles.filter((f) => !f.isFolder && (f.fileType === 'image' || f.fileType === 'video'));
+  const others = visibleFiles.filter((f) => !f.isFolder && f.fileType !== 'image' && f.fileType !== 'video');
   const multiSection = [folders.length > 0, media.length > 0, others.length > 0].filter(Boolean).length > 1;
 
   return (
@@ -885,6 +914,7 @@ export function FileBrowser({
           </div>
         </section>
       )}
+      {hasMoreFiles && <div ref={loadMoreRef} className="h-8" />}
     </div>
   );
 }
