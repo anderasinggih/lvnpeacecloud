@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"lvnpeace/backend/internal/db"
+	"lvnpeace/backend/internal/model"
 	"lvnpeace/backend/internal/storage"
 )
 
@@ -50,17 +51,42 @@ func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "account not found")
 		return
 	}
+	p := principalFromRequest(r)
 	q := r.URL.Query()
 	section := q.Get("section")
 	parentID := q.Get("parentId")
-	vaultUnlocked := s.auth.Sessions().VerifyVaultUnlock(r)
+	vaultUnlocked := p.IsOwner && s.auth.Sessions().VerifyVaultUnlock(r)
 
-	if section == "trash" && !vaultUnlocked {
-		writeVaultLocked(w, "trash")
-		return
+	if section == "trash" {
+		if !p.IsOwner {
+			writeError(w, http.StatusForbidden, "trash is owner-only")
+			return
+		}
+		if !vaultUnlocked {
+			writeVaultLocked(w, "trash")
+			return
+		}
 	}
-	if (section == "" || section == "drive") && parentID != "" && parentID != "root" && parentID != acc.RootFolderID && !vaultUnlocked {
+
+	rootID := acc.RootFolderID
+	scopeRootID := ""
+	if m, isSandbox := s.isSandboxMember(r); isSandbox {
+		rootID = m.HomeFolderID
+		scopeRootID = m.HomeFolderID
+		if parentID == "" || parentID == "root" {
+			parentID = m.HomeFolderID
+		}
+		if (section == "" || section == "drive") && parentID != m.HomeFolderID {
+			if !s.canReadItem(w, r, accountID, parentID) {
+				return
+			}
+		}
+	} else if (section == "" || section == "drive") && parentID != "" && parentID != "root" && parentID != acc.RootFolderID && !vaultUnlocked {
 		if protected, err := s.db.IsPathProtected(r.Context(), accountID, parentID); err == nil && protected {
+			if !p.IsOwner {
+				writeError(w, http.StatusForbidden, "folder is restricted")
+				return
+			}
 			writeVaultLocked(w, "protected_folder")
 			return
 		}
@@ -73,7 +99,8 @@ func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request) {
 	items, err := s.db.ListFiles(r.Context(), db.ListFilesParams{
 		AccountID:        accountID,
 		ParentID:         parentID,
-		RootID:           acc.RootFolderID,
+		RootID:           rootID,
+		ScopeRootID:      scopeRootID,
 		Section:          section,
 		FileType:         q.Get("type"),
 		TagID:            tagID,
@@ -87,6 +114,17 @@ func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if !p.IsOwner {
+		filtered := items[:0]
+		for _, it := range items {
+			if it.Protected {
+				continue
+			}
+			filtered = append(filtered, it)
+		}
+		items = filtered
+		s.applyMemberCapabilities(r.Context(), p, accountID, items)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"files": items})
 }
 
@@ -96,10 +134,24 @@ func (s *Server) handleFolderCounts(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]int{"all": 0, "photos": 0, "recent": 0, "starred": 0, "shares": 0, "trash": 0})
 		return
 	}
+	p := principalFromRequest(r)
+	if m, isSandbox := s.isSandboxMember(r); isSandbox {
+		counts, err := s.db.GetScopedFolderCounts(r.Context(), accountID, m.HomeFolderID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, counts)
+		return
+	}
 	counts, err := s.db.GetFolderCounts(r.Context(), accountID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if !p.IsOwner {
+		counts.Trash = 0
+		counts.Shares = 0
 	}
 	writeJSON(w, http.StatusOK, counts)
 }
@@ -110,11 +162,22 @@ func (s *Server) handleListFolders(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"folders": []any{}})
 		return
 	}
-	vaultUnlocked := s.auth.Sessions().VerifyVaultUnlock(r)
+	p := principalFromRequest(r)
+	vaultUnlocked := p.IsOwner && s.auth.Sessions().VerifyVaultUnlock(r)
 	folders, err := s.db.ListFolders(r.Context(), accountID, vaultUnlocked)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if !p.IsOwner && p.Member != nil {
+		allowed, _ := s.db.ListSubtreeIDs(r.Context(), accountID, p.Member.HomeFolderID)
+		filtered := folders[:0]
+		for _, fl := range folders {
+			if _, ok := allowed[fl.ID]; ok {
+				filtered = append(filtered, fl)
+			}
+		}
+		folders = filtered
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"folders": folders})
 }
@@ -125,13 +188,30 @@ func (s *Server) handleSearchFiles(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"files": []any{}, "mode": "empty"})
 		return
 	}
+	p := principalFromRequest(r)
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	vaultUnlocked := s.auth.Sessions().VerifyVaultUnlock(r)
+	vaultUnlocked := p.IsOwner && s.auth.Sessions().VerifyVaultUnlock(r)
 	items, mode, err := s.db.SearchFiles(r.Context(), accountID, q.Get("q"), q.Get("type"), limit, vaultUnlocked)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if !p.IsOwner && p.Member != nil {
+		if p.Member.AccessMode == "sandbox" {
+			allowed, _ := s.db.ListSubtreeIDs(r.Context(), accountID, p.Member.HomeFolderID)
+			filtered := items[:0]
+			for _, it := range items {
+				if it.ID == p.Member.HomeFolderID {
+					continue
+				}
+				if _, ok := allowed[it.ID]; ok {
+					filtered = append(filtered, it)
+				}
+			}
+			items = filtered
+		}
+		s.applyMemberCapabilities(r.Context(), p, accountID, items)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"files": items, "mode": mode})
 }
@@ -143,7 +223,7 @@ func (s *Server) handleGetFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fileID := r.PathValue("id")
-	if !s.requireVaultForItem(w, r, accountID, fileID) {
+	if !s.canReadItem(w, r, accountID, fileID) {
 		return
 	}
 	f, err := s.db.GetFile(r.Context(), accountID, fileID)
@@ -154,6 +234,12 @@ func (s *Server) handleGetFile(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	p := principalFromRequest(r)
+	if !p.IsOwner {
+		slice := []model.FileRecord{*f}
+		s.applyMemberCapabilities(r.Context(), p, accountID, slice)
+		*f = slice[0]
 	}
 	writeJSON(w, http.StatusOK, f)
 }
@@ -212,6 +298,23 @@ func (s *Server) handleBreadcrumbs(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"breadcrumbs": []any{}})
 		return
 	}
+	if m, isSandbox := s.isSandboxMember(r); isSandbox {
+		targetID := r.PathValue("id")
+		if targetID == "" || targetID == "root" {
+			targetID = m.HomeFolderID
+		}
+		rootLabel := m.HomeFolderName
+		if rootLabel == "" {
+			rootLabel = m.DisplayName
+		}
+		crumbs, err := s.db.GetScopedBreadcrumbs(r.Context(), accountID, m.HomeFolderID, rootLabel, targetID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"breadcrumbs": crumbs})
+		return
+	}
 	acc, err := s.db.GetAccount(r.Context(), accountID)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "account not found")
@@ -239,10 +342,11 @@ func (s *Server) handleCreateFolder(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "folder name is required")
 		return
 	}
-	if !s.requireVaultForItem(w, r, accountID, body.ParentID) {
+	resolvedParent, ok := s.canWriteFolder(w, r, accountID, body.ParentID)
+	if !ok {
 		return
 	}
-	rec, err := s.provider.CreateFolder(r.Context(), accountID, body.ParentID, body.Name)
+	rec, err := s.provider.CreateFolder(r.Context(), accountID, resolvedParent, body.Name)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
@@ -257,16 +361,26 @@ func (s *Server) handleUpdateFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fileID := r.PathValue("id")
-	if !s.requireVaultForItem(w, r, accountID, fileID) {
-		return
-	}
 	var patch storage.UpdatePatch
 	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid patch payload")
 		return
 	}
-	if patch.ParentID != nil && !s.requireVaultForItem(w, r, accountID, *patch.ParentID) {
+	p := principalFromRequest(r)
+	if !p.IsOwner && patch.Trashed != nil && !*patch.Trashed {
+		writeError(w, http.StatusForbidden, "restoring from trash is owner-only")
 		return
+	}
+	isTrashOp := patch.Trashed != nil && *patch.Trashed
+	if !s.canMutateItem(w, r, accountID, fileID, isTrashOp) {
+		return
+	}
+	if patch.ParentID != nil {
+		resolvedParent, ok := s.canWriteFolder(w, r, accountID, *patch.ParentID)
+		if !ok {
+			return
+		}
+		patch.ParentID = &resolvedParent
 	}
 	rec, err := s.provider.UpdateFile(r.Context(), accountID, fileID, patch)
 	if err != nil {
@@ -290,11 +404,13 @@ func (s *Server) handleCopyFiles(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "fileIds is required")
 		return
 	}
-	if !s.requireVaultForItem(w, r, accountID, body.DestinationParentID) {
+	resolvedDest, ok := s.canWriteFolder(w, r, accountID, body.DestinationParentID)
+	if !ok {
 		return
 	}
+	body.DestinationParentID = resolvedDest
 	for _, id := range body.FileIDs {
-		if !s.requireVaultForItem(w, r, accountID, id) {
+		if !s.canReadItem(w, r, accountID, id) {
 			return
 		}
 	}
@@ -402,8 +518,13 @@ func (s *Server) handleBatchTrashFiles(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "fileIds is required")
 		return
 	}
+	p := principalFromRequest(r)
+	if !p.IsOwner && !body.Trashed {
+		writeError(w, http.StatusForbidden, "restoring from trash is owner-only")
+		return
+	}
 	for _, id := range body.FileIDs {
-		if !s.requireVaultForItem(w, r, accountID, id) {
+		if !s.canMutateItem(w, r, accountID, id, body.Trashed) {
 			return
 		}
 	}
@@ -470,7 +591,7 @@ func (s *Server) handleThumbnail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fileID := r.PathValue("id")
-	if !s.requireVaultForItem(w, r, accountID, fileID) {
+	if !s.canReadItem(w, r, accountID, fileID) {
 		return
 	}
 	path, ct, err := s.provider.FetchThumbnail(r.Context(), accountID, fileID, r.URL.Query().Get("size"))
@@ -502,7 +623,7 @@ func (s *Server) handleDownloadFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) proxyStream(w http.ResponseWriter, r *http.Request, accountID int64, fileID string, asAttachment bool) {
-	if !s.requireVaultForItem(w, r, accountID, fileID) {
+	if !s.canReadItem(w, r, accountID, fileID) {
 		return
 	}
 	s.streamFileDirect(w, r, accountID, fileID, asAttachment)

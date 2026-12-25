@@ -52,7 +52,7 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "fileId is required")
 		return
 	}
-	if !s.requireVaultForItem(w, r, accountID, body.FileID) {
+	if !s.canMutateItem(w, r, accountID, body.FileID, false) {
 		return
 	}
 

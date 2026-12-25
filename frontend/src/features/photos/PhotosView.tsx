@@ -44,6 +44,7 @@ interface PhotosViewProps {
   gridScale: number;
   selectMode: boolean;
   selectedIds: Set<string>;
+  showPeople?: boolean;
   onSelect: (file: FileRecord, e: React.MouseEvent | null, openSheet: boolean) => void;
   onToggleSelect: (file: FileRecord) => void;
   onLongPressSelect: (file: FileRecord) => void;
@@ -179,6 +180,7 @@ export function PhotosView({
   gridScale,
   selectMode,
   selectedIds,
+  showPeople = true,
   onSelect,
   onToggleSelect,
   onLongPressSelect,
@@ -235,7 +237,7 @@ export function PhotosView({
   const peopleQuery = useQuery({
     queryKey: ['people', accountId],
     queryFn: () => api.listPeople(accountId),
-    enabled: accountId > 0 && tab === 'people',
+    enabled: showPeople && accountId > 0 && tab === 'people',
     staleTime: 20_000,
   });
 
@@ -804,7 +806,7 @@ export function PhotosView({
           style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
           className="inline-flex items-center p-1 rounded-full border max-w-full overflow-x-auto no-scrollbar"
         >
-          {TABS.map((t) => {
+          {(showPeople ? TABS : TABS.filter((t) => t.id !== 'people')).map((t) => {
             const active = tab === t.id;
             return (
               <button

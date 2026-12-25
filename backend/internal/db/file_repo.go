@@ -17,6 +17,7 @@ type ListFilesParams struct {
 	AccountID        int64
 	ParentID         string
 	RootID           string
+	ScopeRootID      string
 	Section          string
 	FileType         string
 	TagID            int64
@@ -150,9 +151,36 @@ func (d *DB) ListFiles(ctx context.Context, p ListFilesParams) ([]model.FileReco
 
 	isCrossFolderView := p.TagID > 0 || (p.Section != "" && p.Section != "drive") || (p.FileType != "" && p.FileType != "all")
 	excludeProtected := !p.IncludeProtected && isCrossFolderView && p.Section != "trash"
-	if excludeProtected {
-		ctePrefix = protectedSubtreeCTE
-		args = append(args, p.AccountID, p.AccountID)
+	hasScope := p.ScopeRootID != "" && isCrossFolderView
+	if excludeProtected || hasScope {
+		var cteParts []string
+		if excludeProtected {
+			cteParts = append(cteParts, `hidden_protected AS (
+				SELECT folder_id AS id, 0 AS depth
+				FROM protected_folders
+				WHERE account_id = ?
+				UNION ALL
+				SELECT f.id, h.depth + 1
+				FROM files f
+				INNER JOIN hidden_protected h ON f.parent_id = h.id
+				WHERE f.account_id = ? AND h.depth < 32
+			)`)
+			args = append(args, p.AccountID, p.AccountID)
+		}
+		if hasScope {
+			cteParts = append(cteParts, `scoped_tree AS (
+				SELECT id, 0 AS depth
+				FROM files
+				WHERE account_id = ? AND id = ?
+				UNION ALL
+				SELECT f.id, s.depth + 1
+				FROM files f
+				INNER JOIN scoped_tree s ON f.parent_id = s.id
+				WHERE f.account_id = ? AND s.depth < 32
+			)`)
+			args = append(args, p.AccountID, p.ScopeRootID, p.AccountID)
+		}
+		ctePrefix = "WITH RECURSIVE " + strings.Join(cteParts, ", ")
 	}
 
 	secondaryOrder := ""
@@ -210,6 +238,10 @@ func (d *DB) ListFiles(ctx context.Context, p ListFilesParams) ([]model.FileReco
 	}
 	if excludeProtected {
 		where = append(where, "f.id NOT IN (SELECT id FROM hidden_protected)")
+	}
+	if hasScope {
+		where = append(where, "f.id IN (SELECT id FROM scoped_tree)", "f.id <> ?")
+		args = append(args, p.ScopeRootID)
 	}
 
 	query := fmt.Sprintf(`
@@ -682,6 +714,56 @@ func (d *DB) GetScopedBreadcrumbs(ctx context.Context, accountID int64, rootFold
 		result = append(result, b)
 	}
 	return result, rows.Err()
+}
+
+func (d *DB) ListSubtreeIDs(ctx context.Context, accountID int64, rootFolderID string) (map[string]struct{}, error) {
+	out := make(map[string]struct{})
+	if rootFolderID == "" {
+		return out, nil
+	}
+	rows, err := d.sql.QueryContext(ctx, `
+		WITH RECURSIVE sub AS (
+			SELECT id, 0 AS depth FROM files WHERE account_id = ? AND id = ?
+			UNION ALL
+			SELECT f.id, s.depth + 1 FROM files f
+			INNER JOIN sub s ON f.parent_id = s.id
+			WHERE f.account_id = ? AND s.depth < 32
+		)
+		SELECT DISTINCT id FROM sub
+	`, accountID, rootFolderID, accountID)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err == nil {
+			out[id] = struct{}{}
+		}
+	}
+	return out, rows.Err()
+}
+
+func (d *DB) GetScopedFolderCounts(ctx context.Context, accountID int64, scopeRootID string) (model.FolderCounts, error) {
+	var c model.FolderCounts
+	err := d.sql.QueryRowContext(ctx, `
+		WITH RECURSIVE sub AS (
+			SELECT id, 0 AS depth FROM files WHERE account_id = ? AND id = ?
+			UNION ALL
+			SELECT f.id, s.depth + 1 FROM files f
+			INNER JOIN sub s ON f.parent_id = s.id
+			WHERE f.account_id = ? AND s.depth < 32
+		)
+		SELECT
+			COALESCE(SUM(CASE WHEN f.trashed = 0 THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN f.trashed = 0 AND f.is_folder = 0 AND f.file_type IN ('image', 'video') THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN f.trashed = 0 AND f.is_folder = 0 THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN f.trashed = 0 AND f.starred = 1 THEN 1 ELSE 0 END), 0)
+		FROM files f
+		INNER JOIN sub s ON s.id = f.id
+		WHERE f.account_id = ? AND f.owned_by_me = 1 AND f.id <> ?
+	`, accountID, scopeRootID, accountID, accountID, scopeRootID).Scan(&c.All, &c.Photos, &c.Recent, &c.Starred)
+	return c, err
 }
 
 func (d *DB) GetFolderCounts(ctx context.Context, accountID int64) (model.FolderCounts, error) {

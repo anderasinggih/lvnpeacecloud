@@ -23,9 +23,11 @@ func (s *Server) handleUploadInit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "file name is required")
 		return
 	}
-	if !s.requireVaultForItem(w, r, accountID, req.ParentID) {
+	resolvedParent, ok := s.canWriteFolder(w, r, accountID, req.ParentID)
+	if !ok {
 		return
 	}
+	req.ParentID = resolvedParent
 	origin := strings.TrimSpace(r.Header.Get("Origin"))
 	if origin == "" {
 		origin = strings.TrimRight(s.cfg.FrontendURL, "/")
@@ -106,9 +108,11 @@ func (s *Server) handleEnsureFolder(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "folder name is required")
 		return
 	}
-	if !s.requireVaultForItem(w, r, accountID, body.ParentID) {
+	resolvedParent, ok := s.canWriteFolder(w, r, accountID, body.ParentID)
+	if !ok {
 		return
 	}
+	body.ParentID = resolvedParent
 
 	acc, err := s.db.GetAccount(r.Context(), accountID)
 	if err != nil {
@@ -156,9 +160,11 @@ func (s *Server) handleCheckUploadConflicts(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusBadRequest, "invalid payload")
 		return
 	}
-	if !s.requireVaultForItem(w, r, accountID, req.ParentID) {
+	resolvedParent, ok := s.canWriteFolder(w, r, accountID, req.ParentID)
+	if !ok {
 		return
 	}
+	req.ParentID = resolvedParent
 
 	acc, err := s.db.GetAccount(r.Context(), accountID)
 	if err != nil {

@@ -22,6 +22,7 @@ import { createPasskeyCredential, isWebAuthnSupported } from '../../lib/webauthn
 import type { Account, AuthStatus, PasskeyRecord, ThemeMode, ViewMode } from '../../lib/types';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
 import { RecoveryPhraseGrid } from '../auth/AuthScreens';
+import { FamilyAccessDeck } from './FamilyAccessDeck';
 
 type SettingsTab = 'preferences' | 'storage' | 'security';
 
@@ -824,6 +825,8 @@ export function SettingsPage({
           )}
         </div>
       </div>
+
+      <FamilyAccessDeck activeAccountId={activeAccountId} onToast={onToast} />
 
       <div className="space-y-2">
         <div className="px-1 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>

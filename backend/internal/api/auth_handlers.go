@@ -21,7 +21,7 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, authed := s.auth.Sessions().VerifyOwnerSession(r)
+	principal, authed := s.resolveSessionPrincipal(r)
 	passkeyCount := 0
 	if !setupRequired {
 		if list, err := s.db.ListPasskeys(r.Context()); err == nil {
@@ -29,19 +29,32 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	role := ""
+	if authed && !setupRequired {
+		if principal.IsOwner {
+			role = "owner"
+		} else {
+			role = "member"
+		}
+	}
+
 	resp := map[string]any{
 		"setupRequired":         setupRequired,
 		"authenticated":         authed && !setupRequired,
-		"vaultUnlocked":         authed && !setupRequired && s.auth.Sessions().VerifyVaultUnlock(r),
+		"role":                  role,
+		"vaultUnlocked":         authed && !setupRequired && principal.IsOwner && s.auth.Sessions().VerifyVaultUnlock(r),
 		"passkeyCount":          passkeyCount,
 		"googleOAuthConfigured": s.oauth.Configured(),
 		"syncMode":              s.cfg.SyncMode,
 	}
-	if owner != nil {
+	if owner != nil && (principal.IsOwner || !authed) {
 		resp["owner"] = map[string]any{
 			"email":       owner.OwnerEmail,
 			"displayName": owner.DisplayName,
 		}
+	}
+	if authed && !principal.IsOwner && principal.Member != nil {
+		resp["member"] = principal.Member
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -83,16 +96,36 @@ func (s *Server) handlePassphraseLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	owner, err := s.auth.VerifyPassphrase(r.Context(), body.Passphrase)
-	if err != nil {
+	raw := strings.TrimSpace(body.Passphrase)
+	if raw == "" {
 		writeError(w, http.StatusUnauthorized, "invalid passphrase")
 		return
 	}
-	if err := s.auth.Sessions().SetOwnerSession(w, owner.OwnerEmail); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to create session")
+
+	if owner, err := s.auth.VerifyPassphrase(r.Context(), raw); err == nil {
+		if err := s.auth.Sessions().SetOwnerSession(w, owner.OwnerEmail); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to create session")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "owner"})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+
+	if members, err := s.db.ListActiveMembers(r.Context()); err == nil {
+		for _, m := range members {
+			if crypto.VerifyArgon2id(raw, m.PassphraseHash) {
+				if err := s.auth.Sessions().SetMemberSession(w, m.ID); err != nil {
+					writeError(w, http.StatusInternalServerError, "failed to create session")
+					return
+				}
+				_ = s.db.TouchMemberLogin(r.Context(), m.ID)
+				writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "member"})
+				return
+			}
+		}
+	}
+
+	writeError(w, http.StatusUnauthorized, "invalid passphrase")
 }
 
 func (s *Server) handleRegenerateRecoveryPhrase(w http.ResponseWriter, r *http.Request) {

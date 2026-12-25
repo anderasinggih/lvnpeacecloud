@@ -8,6 +8,7 @@ import type {
   FaceBox,
   FileRecord,
   FolderCounts,
+  MemberProfile,
   OrganizeApplyResult,
   OrganizePlan,
   OrganizerConfig,
@@ -171,6 +172,39 @@ export const api = {
     request<{ recoveryPhrase: string }>('/api/auth/recovery-phrase/regenerate', {
       method: 'POST',
     }),
+  listMembers: () => request<{ members: MemberProfile[] }>('/api/members'),
+  createMember: (
+    accountId: number,
+    payload: {
+      displayName: string;
+      homeFolderId?: string;
+      newFolderName?: string;
+      accessMode: 'sandbox' | 'readonly';
+      canTrashOwn: boolean;
+      passphrase: string;
+    }
+  ) =>
+    request<MemberProfile>('/api/members', {
+      method: 'POST',
+      headers: withAccount(accountId),
+      body: JSON.stringify(payload),
+    }),
+  updateMember: (
+    id: number,
+    payload: {
+      displayName?: string;
+      homeFolderId?: string;
+      accessMode?: 'sandbox' | 'readonly';
+      canTrashOwn?: boolean;
+      active?: boolean;
+      passphrase?: string;
+    }
+  ) =>
+    request<MemberProfile>(`/api/members/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteMember: (id: number) => request<{ ok: boolean }>(`/api/members/${id}`, { method: 'DELETE' }),
   logout: () => request<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
 
   // Passkeys (Face ID / Touch ID)

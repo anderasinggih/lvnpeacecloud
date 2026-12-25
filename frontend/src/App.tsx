@@ -201,6 +201,27 @@ function AuthenticatedApp() {
 
   const authenticated = Boolean(authQuery.data?.authenticated);
   const vaultUnlocked = Boolean(authQuery.data?.vaultUnlocked);
+  const isMember = authQuery.data?.role === 'member';
+  const memberInfo = authQuery.data?.member || null;
+
+  useEffect(() => {
+    if (!authenticated || !isMember) return;
+    if (isSettingsRoute || section === 'dashboard' || section === 'shares' || section === 'trash') {
+      navigateRoute(
+        { isSettings: false, section: 'drive', folderId: 'root', activeTagId: null, fileType: 'all', search: '' },
+        { replace: true }
+      );
+    }
+  }, [authenticated, isMember, isSettingsRoute, section, navigateRoute]);
+
+  const handleLogout = useCallback(async () => {
+    await api.logout();
+    navigateRoute(
+      { isSettings: false, section: 'drive', folderId: 'root', activeTagId: null, fileType: 'all', search: '' },
+      { replace: true }
+    );
+    void qc.invalidateQueries({ queryKey: ['auth-status'] });
+  }, [navigateRoute, qc]);
 
   const accountsQuery = useQuery({
     queryKey: ['accounts'],
@@ -325,13 +346,13 @@ function AuthenticatedApp() {
   const sharesQuery = useQuery({
     queryKey: ['shares', accId],
     queryFn: () => api.listShares(accId),
-    enabled: authenticated && accId > 0 && section === 'shares',
+    enabled: authenticated && !isMember && accId > 0 && section === 'shares',
   });
 
   const analyticsQuery = useQuery({
     queryKey: ['analytics', accId, vaultUnlocked],
     queryFn: () => api.analytics(accId),
-    enabled: authenticated && accId > 0 && section === 'dashboard',
+    enabled: authenticated && !isMember && accId > 0 && section === 'dashboard',
   });
 
   const crumbsQuery = useQuery({
@@ -343,16 +364,35 @@ function AuthenticatedApp() {
   const organizerConfigQuery = useQuery({
     queryKey: ['organizer-config'],
     queryFn: api.getOrganizerConfig,
-    enabled: authenticated,
+    enabled: authenticated && !isMember,
     staleTime: 30_000,
   });
-  const organizerConfigured = Boolean(organizerConfigQuery.data?.configured);
+  const organizerConfigured = !isMember && Boolean(organizerConfigQuery.data?.configured);
 
   const files = filesQuery.data || [];
   const tags = tagsQuery.data?.tags || [];
+  const rootLabel = isMember && memberInfo?.accessMode === 'sandbox' ? memberInfo.homeFolderName || 'My Folder' : 'My Drive';
   const crumbs: Breadcrumb[] = crumbsQuery.data?.breadcrumbs || [
-    { id: 'root', name: 'My Drive', isFolder: true, fileType: 'folder' },
+    { id: 'root', name: rootLabel, isFolder: true, fileType: 'folder' },
   ];
+
+  const canWriteHere = useMemo(() => {
+    if (!isMember) return true;
+    if (!memberInfo) return false;
+    if (memberInfo.accessMode === 'sandbox') return true;
+    return (
+      section === 'drive' &&
+      !activeTagId &&
+      !trimmedSearch &&
+      (folderId === memberInfo.homeFolderId || crumbs.some((c) => c.id === memberInfo.homeFolderId))
+    );
+  }, [isMember, memberInfo, section, activeTagId, trimmedSearch, folderId, crumbs]);
+
+  const guardWrite = useCallback(() => {
+    if (canWriteHere) return true;
+    showToast('You can only add or edit inside your folder');
+    return false;
+  }, [canWriteHere, showToast]);
 
   const clearSelection = useCallback(() => {
     setSelectedIds(new Set());
@@ -495,6 +535,7 @@ function AuthenticatedApp() {
 
   const handleSelectSection = useCallback(
     (s: Section) => {
+      if (isMember && (s === 'trash' || s === 'shares' || s === 'dashboard')) return;
       const go = () => {
         navigateRoute({
           isSettings: false,
@@ -512,7 +553,7 @@ function AuthenticatedApp() {
       }
       go();
     },
-    [vaultUnlocked, requireVault, navigateRoute, clearSelection]
+    [isMember, vaultUnlocked, requireVault, navigateRoute, clearSelection]
   );
 
   const handleSwitchAccount = useCallback(
@@ -597,10 +638,14 @@ function AuthenticatedApp() {
   const handleToggleStar = useCallback(
     async (f: FileRecord) => {
       if (!accId) return;
+      if (isMember && !f.canRename) {
+        showToast('You can only edit files inside your folder');
+        return;
+      }
       await api.updateFile(accId, f.id, { starred: !f.starred });
       refreshData();
     },
-    [accId, refreshData]
+    [accId, isMember, refreshData, showToast]
   );
 
   const requestTrashFiles = useCallback((targets: FileRecord[]) => {
@@ -900,6 +945,7 @@ function AuthenticatedApp() {
     accountId: accId,
     section,
     folderId,
+    canWrite: canWriteHere,
     onRefresh: refreshData,
     onToast: showToast,
   });
@@ -942,6 +988,7 @@ function AuthenticatedApp() {
   const handlePasteInternal = useCallback(async () => {
     if (!accId || !clipboard || clipboard.files.length === 0) return;
     if (section === 'trash' || section === 'shares' || section === 'dashboard' || section === 'transfers') return;
+    if (!guardWrite()) return;
 
     const destId = section === 'drive' ? folderId : 'root';
     const resolvedDest = destId === 'root' ? activeAccount?.rootFolderId || 'root' : destId;
@@ -989,9 +1036,11 @@ function AuthenticatedApp() {
     containerRef: mainScrollRef,
     onRefresh: async () => {
       if (!accId) return;
-      await api.triggerSync(accId, false).catch(() => {});
+      if (!isMember) {
+        await api.triggerSync(accId, false).catch(() => {});
+      }
       refreshData();
-      showToast('Synced');
+      showToast(isMember ? 'Refreshed' : 'Synced');
     },
   });
 
@@ -1034,6 +1083,7 @@ function AuthenticatedApp() {
     onCut: handleCutFiles,
     onPasteInternal: () => void handlePasteInternal(),
     onPasteOSFiles: (items) => {
+      if (!guardWrite()) return;
       showToast(items.length === 1 ? `Pasting "${items[0].file.name}"...` : `Pasting ${items.length} files...`);
       void uploadItems(items);
     },
@@ -1084,7 +1134,7 @@ function AuthenticatedApp() {
     );
   }
 
-  if (isSettingsRoute && authQuery.data) {
+  if (isSettingsRoute && !isMember && authQuery.data) {
     return (
       <>
         <SettingsPage
@@ -1120,14 +1170,7 @@ function AuthenticatedApp() {
             showToast(full ? 'Full re-index started' : 'Syncing changes...');
             refreshData();
           }}
-          onLogout={async () => {
-            await api.logout();
-            navigateRoute(
-              { isSettings: false, section: 'drive', folderId: 'root', activeTagId: null, fileType: 'all', search: '' },
-              { replace: true }
-            );
-            void qc.invalidateQueries({ queryKey: ['auth-status'] });
-          }}
+          onLogout={handleLogout}
           onBack={closeSettings}
           onToast={showToast}
         />
@@ -1192,11 +1235,20 @@ function AuthenticatedApp() {
           transferCount={pendingBadgeCount}
           tags={tags}
           vaultUnlocked={vaultUnlocked}
-          onUploadClick={() => fileInputRef.current?.click()}
-          onNewFolderClick={() => setNewFolderOpen(true)}
+          isMember={isMember}
+          canWrite={canWriteHere}
+          onUploadClick={() => {
+            if (guardWrite()) fileInputRef.current?.click();
+          }}
+          onNewFolderClick={() => {
+            if (guardWrite()) setNewFolderOpen(true);
+          }}
           onNewTagClick={() => setNewTagOpen(true)}
           onOpenSettings={openSettings}
-          onDropToDriveRoot={(ids) => void handleMoveFilesToFolder(ids, 'root', 'My Drive')}
+          onLogout={() => void handleLogout()}
+          onDropToDriveRoot={(ids) => {
+            if (guardWrite()) void handleMoveFilesToFolder(ids, 'root', rootLabel);
+          }}
           onDropToTrash={(ids) => void handleDropToTrash(ids)}
         />
 
@@ -1214,8 +1266,10 @@ function AuthenticatedApp() {
           transferCount={pendingBadgeCount}
           tags={tags}
           vaultUnlocked={vaultUnlocked}
+          isMember={isMember}
           onNewTagClick={() => setNewTagOpen(true)}
           onOpenSettings={openSettings}
+          onLogout={() => void handleLogout()}
         />
 
         <div className="flex-1 flex min-h-0 min-w-0">
@@ -1252,11 +1306,17 @@ function AuthenticatedApp() {
               }}
               onBack={() => window.history.back()}
               onForward={() => window.history.forward()}
-              onUploadFiles={() => fileInputRef.current?.click()}
-              onUploadFolder={() => void openFolderPicker()}
-              onNewFolder={() => setNewFolderOpen(true)}
+              onUploadFiles={() => {
+                if (guardWrite()) fileInputRef.current?.click();
+              }}
+              onUploadFolder={() => {
+                if (guardWrite()) void openFolderPicker();
+              }}
+              onNewFolder={() => {
+                if (guardWrite()) setNewFolderOpen(true);
+              }}
               onSyncNow={async () => {
-                if (!accId) return;
+                if (!accId || isMember) return;
                 await api.triggerSync(accId, false);
                 showToast('Syncing changes...');
                 refreshData();
@@ -1268,6 +1328,8 @@ function AuthenticatedApp() {
                 }
               }}
               onOpenMobileSheet={() => setSidebarOpen(true)}
+              isMember={isMember}
+              canWrite={canWriteHere}
               statusMessage={toastMsg}
               onDismissStatus={() => setToastMsg('')}
               selectMode={selectMode}
@@ -1298,7 +1360,17 @@ function AuthenticatedApp() {
                   }}
                 />
                 <span>
-                  {pullRefreshing ? 'Syncing...' : readyToRelease ? 'Release to sync' : 'Pull to sync'}
+                  {pullRefreshing
+                    ? isMember
+                      ? 'Refreshing...'
+                      : 'Syncing...'
+                    : readyToRelease
+                      ? isMember
+                        ? 'Release to refresh'
+                        : 'Release to sync'
+                      : isMember
+                        ? 'Pull to refresh'
+                        : 'Pull to sync'}
                 </span>
               </div>
             )}
@@ -1335,18 +1407,24 @@ function AuthenticatedApp() {
                     <Cloud size={24} />
                   </div>
                   <div className="space-y-1">
-                    <div className="text-sm font-semibold">Connect Google Drive</div>
+                    <div className="text-sm font-semibold">
+                      {isMember ? 'Storage unavailable' : 'Connect Google Drive'}
+                    </div>
                     <div className="text-xs leading-relaxed" style={{ color: 'var(--ink-2)' }}>
-                      Link your Google Drive to get started.
+                      {isMember
+                        ? 'Your assigned drive is not connected right now. Ask the owner to reconnect it.'
+                        : 'Link your Google Drive to get started.'}
                     </div>
                   </div>
-                  <a
-                    href="/api/accounts/connect/google"
-                    style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-                    className="inline-block w-full py-2.5 px-4 rounded-xl text-xs font-medium hover:brightness-95"
-                  >
-                    Connect Google Drive
-                  </a>
+                  {!isMember && (
+                    <a
+                      href="/api/accounts/connect/google"
+                      style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
+                      className="inline-block w-full py-2.5 px-4 rounded-xl text-xs font-medium hover:brightness-95"
+                    >
+                      Connect Google Drive
+                    </a>
+                  )}
                 </div>
               ) : (
                 <>
@@ -1437,6 +1515,7 @@ function AuthenticatedApp() {
                       gridScale={gridScale}
                       selectMode={selectMode}
                       selectedIds={selectedIds}
+                      showPeople={!isMember}
                       onSelect={handleSelectFile}
                       onToggleSelect={handleToggleSelect}
                       onLongPressSelect={handleLongPressSelect}
@@ -1567,6 +1646,7 @@ function AuthenticatedApp() {
                   accountId={accId}
                   file={selectedFile}
                   selectedFiles={selectedFiles}
+                  isMember={isMember}
                   onOpenFolder={openFolder}
                   onPreview={(f) => setPreviewFile(f)}
                   onDownload={(f) => void startDownload(f)}
@@ -1598,8 +1678,12 @@ function AuthenticatedApp() {
       <FloatingDock
         section={section}
         activeTagId={activeTagId}
+        isMember={isMember}
+        canWrite={canWriteHere}
         onSelectSection={handleSelectSection}
-        onUploadClick={() => fileInputRef.current?.click()}
+        onUploadClick={() => {
+          if (guardWrite()) fileInputRef.current?.click();
+        }}
       />
 
       {mobileSheetOpen && selectedFile && activeAccount && (
@@ -1629,6 +1713,7 @@ function AuthenticatedApp() {
               accountId={accId}
               file={selectedFile}
               variant="sheet"
+              isMember={isMember}
               onOpenFolder={openFolder}
               onPreview={(f) => {
                 setMobileSheetOpen(false);
@@ -1692,6 +1777,8 @@ function AuthenticatedApp() {
             clipboardMode={clipboard?.mode || null}
             canPasteHere={section !== 'trash' && section !== 'shares' && section !== 'dashboard' && section !== 'transfers'}
             canOrganize={organizerConfigured && section === 'drive' && !activeTagId && !trimmedSearch}
+            isMember={isMember}
+            canWrite={canWriteHere}
             onClose={() => setContextMenu(null)}
             onOpenFolder={openFolder}
             onOrganizeFolder={(id, name) => setOrganizeTarget({ folderId: id, folderName: name })}
@@ -1757,10 +1844,17 @@ function AuthenticatedApp() {
                 : [f];
               setDeleteConfirmFiles(targets);
             }}
-            onNewFolder={() => setNewFolderOpen(true)}
-            onUpload={() => fileInputRef.current?.click()}
-            onUploadFolder={() => void openFolderPicker()}
+            onNewFolder={() => {
+              if (guardWrite()) setNewFolderOpen(true);
+            }}
+            onUpload={() => {
+              if (guardWrite()) fileInputRef.current?.click();
+            }}
+            onUploadFolder={() => {
+              if (guardWrite()) void openFolderPicker();
+            }}
             onSync={async () => {
+              if (isMember) return;
               await api.triggerSync(accId, false);
               showToast('Syncing changes...');
               refreshData();
@@ -1925,6 +2019,8 @@ function AuthenticatedApp() {
           selectedFiles={selectedFiles}
           selectMode={selectMode}
           bulkBusy={bulkBusy}
+          isMember={isMember}
+          canWrite={canWriteHere}
           onPaste={() => void handlePasteInternal()}
           onClearClipboard={() => setClipboard(null)}
           onRestoreSelected={(targets) => void handleBulkRestore(targets)}

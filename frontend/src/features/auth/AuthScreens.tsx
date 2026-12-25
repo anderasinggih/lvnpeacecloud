@@ -261,7 +261,7 @@ export function UnlockScreen({ status, onUnlocked }: UnlockScreenProps) {
       }
       onUnlocked();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Invalid recovery phrase');
+      setError(err instanceof Error ? err.message : 'Invalid passphrase');
     } finally {
       setBusy(false);
     }
@@ -310,7 +310,7 @@ export function UnlockScreen({ status, onUnlocked }: UnlockScreenProps) {
               autoFocus={status.passkeyCount === 0}
               value={phrase}
               onChange={(e) => setPhrase(e.target.value)}
-              placeholder="Paste your 12-word recovery phrase..."
+              placeholder="Enter recovery or family passphrase..."
               style={{ background: 'var(--bg)', color: 'var(--ink)' }}
               className="w-full p-3 rounded-xl b-all text-xs mono focus:outline-none focus:border-[var(--primary)] resize-none"
             />
@@ -323,7 +323,7 @@ export function UnlockScreen({ status, onUnlocked }: UnlockScreenProps) {
               }}
               className="w-full h-10 rounded-xl text-xs font-medium cursor-pointer hover:opacity-90"
             >
-              Unlock with Recovery Phrase
+              Sign in with Passphrase
             </button>
           </form>
         ) : (
@@ -334,7 +334,7 @@ export function UnlockScreen({ status, onUnlocked }: UnlockScreenProps) {
             className="w-full h-10 rounded-xl text-xs font-medium flex items-center justify-center gap-2 hover:opacity-85 cursor-pointer"
           >
             <KeyRound size={15} />
-            <span>Use 12-Word Recovery Phrase</span>
+            <span>Sign in with Passphrase</span>
           </button>
         )}
 

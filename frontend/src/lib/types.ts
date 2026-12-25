@@ -8,14 +8,29 @@ export interface OwnerProfile {
   displayName: string;
 }
 
+export interface MemberProfile {
+  id: number;
+  accountId: number;
+  displayName: string;
+  homeFolderId: string;
+  homeFolderName?: string;
+  accessMode: 'sandbox' | 'readonly';
+  canTrashOwn: boolean;
+  active: boolean;
+  createdAt: string;
+  lastLoginAt?: string | null;
+}
+
 export interface AuthStatus {
   setupRequired: boolean;
   authenticated: boolean;
+  role?: 'owner' | 'member' | '';
   vaultUnlocked: boolean;
   passkeyCount: number;
   googleOAuthConfigured: boolean;
   syncMode: 'poll' | 'webhook';
   owner?: OwnerProfile;
+  member?: MemberProfile;
 }
 
 export interface PasskeyRecord {

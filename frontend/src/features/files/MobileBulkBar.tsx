@@ -9,6 +9,8 @@ interface MobileBulkBarProps {
   selectedFiles: FileRecord[];
   selectMode: boolean;
   bulkBusy: boolean;
+  isMember?: boolean;
+  canWrite?: boolean;
   onPaste: () => void;
   onClearClipboard: () => void;
   onRestoreSelected: (targets: FileRecord[]) => void;
@@ -30,6 +32,8 @@ export function MobileBulkBar({
   selectedFiles,
   selectMode,
   bulkBusy,
+  isMember = false,
+  canWrite = true,
   onPaste,
   onClearClipboard,
   onRestoreSelected,
@@ -45,6 +49,7 @@ export function MobileBulkBar({
   onClearSelection,
 }: MobileBulkBarProps) {
   const showPasteBar =
+    canWrite &&
     Boolean(clipboard && clipboard.files.length > 0) &&
     selectedFiles.length <= 1 &&
     section !== 'trash' &&
@@ -53,6 +58,7 @@ export function MobileBulkBar({
     section !== 'transfers';
 
   const showSelectionBar = (selectMode && selectedFiles.length >= 1) || selectedFiles.length > 1;
+  const canMutateAny = !isMember || selectedFiles.some((f) => f.canRename);
 
   return (
     <>
@@ -140,18 +146,20 @@ export function MobileBulkBar({
                       <span>Details</span>
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      hapticTap();
-                      onToggleStarSelected(selectedFiles);
-                    }}
-                    className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer shrink-0"
-                  >
-                    <Star size={13} />
-                    <span>Star</span>
-                  </button>
-                  {onTagSelected && (
+                  {canMutateAny && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticTap();
+                        onToggleStarSelected(selectedFiles);
+                      }}
+                      className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer shrink-0"
+                    >
+                      <Star size={13} />
+                      <span>Star</span>
+                    </button>
+                  )}
+                  {canMutateAny && onTagSelected && (
                     <button
                       type="button"
                       onClick={() => {
@@ -188,17 +196,19 @@ export function MobileBulkBar({
                     <Copy size={13} />
                     <span>Copy</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      hapticTap();
-                      onCompressSelected(selectedFiles);
-                    }}
-                    className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer shrink-0"
-                  >
-                    <Archive size={13} />
-                    <span>Zip</span>
-                  </button>
+                  {canMutateAny && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticTap();
+                        onCompressSelected(selectedFiles);
+                      }}
+                      className="px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5 hover:bg-[var(--surface)] cursor-pointer shrink-0"
+                    >
+                      <Archive size={13} />
+                      <span>Zip</span>
+                    </button>
+                  )}
                   {selectedFiles.some((f) => f.canMove) && (
                     <button
                       type="button"

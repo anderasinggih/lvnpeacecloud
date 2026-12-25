@@ -8,6 +8,20 @@ import (
 )
 
 func (s *Server) handleListAccounts(w http.ResponseWriter, r *http.Request) {
+	p := principalFromRequest(r)
+	if !p.IsOwner && p.Member != nil {
+		acc, err := s.db.GetAccount(r.Context(), p.Member.AccountID)
+		if err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{"accounts": []any{}})
+			return
+		}
+		acc.DisplayName = p.Member.DisplayName
+		if p.Member.AccessMode == "sandbox" {
+			acc.RootFolderID = p.Member.HomeFolderID
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"accounts": []any{acc}})
+		return
+	}
 	accounts, err := s.db.ListAccounts(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())

@@ -2,12 +2,20 @@ package auth
 
 import (
 	"net/http"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/go-webauthn/webauthn/webauthn"
 	"lvnpeace/backend/internal/crypto"
 )
+
+type SessionPrincipal struct {
+	IsOwner    bool
+	OwnerEmail string
+	MemberID   int64
+}
 
 const (
 	SessionCookieName = "lvn_session"
@@ -44,6 +52,45 @@ func (m *SessionManager) SetOwnerSession(w http.ResponseWriter, email string) er
 		MaxAge:   int(SessionTTL.Seconds()),
 	})
 	return nil
+}
+
+func (m *SessionManager) SetMemberSession(w http.ResponseWriter, memberID int64) error {
+	tok, err := crypto.SignToken(m.secret, "member:"+strconv.FormatInt(memberID, 10), SessionTTL)
+	if err != nil {
+		return err
+	}
+	m.ClearVaultUnlock(w)
+	http.SetCookie(w, &http.Cookie{
+		Name:     SessionCookieName,
+		Value:    tok,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   m.secure,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   int(SessionTTL.Seconds()),
+	})
+	return nil
+}
+
+func (m *SessionManager) VerifySession(r *http.Request) (SessionPrincipal, bool) {
+	c, err := r.Cookie(SessionCookieName)
+	if err != nil || c.Value == "" {
+		return SessionPrincipal{}, false
+	}
+	sub, ok := crypto.VerifyToken(m.secret, c.Value)
+	if !ok {
+		return SessionPrincipal{}, false
+	}
+	if strings.HasPrefix(sub, "owner:") && len(sub) > 6 {
+		return SessionPrincipal{IsOwner: true, OwnerEmail: sub[6:]}, true
+	}
+	if strings.HasPrefix(sub, "member:") && len(sub) > 7 {
+		id, err := strconv.ParseInt(sub[7:], 10, 64)
+		if err == nil && id > 0 {
+			return SessionPrincipal{IsOwner: false, MemberID: id}, true
+		}
+	}
+	return SessionPrincipal{}, false
 }
 
 func (m *SessionManager) ClearOwnerSession(w http.ResponseWriter) {

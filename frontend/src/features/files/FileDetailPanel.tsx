@@ -28,6 +28,7 @@ interface FileDetailContentProps {
   file: FileRecord | null;
   selectedFiles?: FileRecord[];
   variant?: 'sidebar' | 'sheet';
+  isMember?: boolean;
   onOpenFolder: (id: string) => void;
   onPreview: (f: FileRecord) => void;
   onDownload: (f: FileRecord) => void;
@@ -118,6 +119,7 @@ export function FileDetailContent({
   file,
   selectedFiles = [],
   variant = 'sidebar',
+  isMember = false,
   onOpenFolder,
   onPreview,
   onDownload,
@@ -243,11 +245,11 @@ export function FileDetailContent({
                     icon={<Copy size={14} />}
                     label={`Copy ${count} Items`}
                     sheet={isSheet}
-                    divider={Boolean(onBulkCompress || (canMoveTargets.length > 0 && onBulkMove))}
+                    divider={Boolean((!isMember || canMoveTargets.length > 0) && onBulkCompress) || Boolean(canMoveTargets.length > 0 && onBulkMove)}
                     onClick={() => onBulkCopy(selectedFiles)}
                   />
                 )}
-                {onBulkCompress && (
+                {onBulkCompress && (!isMember || canMoveTargets.length > 0) && (
                   <ActionRow
                     icon={<Archive size={14} />}
                     label={`Compress (${count})`}
@@ -414,7 +416,7 @@ export function FileDetailContent({
           <div className="space-y-2">
             {file.isFolder ? (
               <>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className={`grid ${!isMember || file.canRename ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5`}>
                   <button
                     type="button"
                     onClick={() => {
@@ -427,49 +429,76 @@ export function FileDetailContent({
                     <FolderOpen size={14} />
                     <span>Open</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      hapticTap();
-                      onShare(file);
-                    }}
-                    style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
-                    className={`${primaryBtnClass} hover:opacity-85`}
-                  >
-                    <Link2 size={14} />
-                    <span>Share</span>
-                  </button>
+                  {(!isMember || file.canRename) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticTap();
+                        onShare(file);
+                      }}
+                      style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
+                      className={`${primaryBtnClass} hover:opacity-85`}
+                    >
+                      <Link2 size={14} />
+                      <span>Share</span>
+                    </button>
+                  )}
                 </div>
 
-                <div className={`grid ${onCopy ? 'grid-cols-4' : 'grid-cols-3'} gap-1.5`}>
-                  <ActionTile
-                    icon={<Download size={tileIconSz} />}
-                    label="Save"
-                    sheet={isSheet}
-                    onClick={() => onDownload(file)}
-                  />
-                  <ActionTile
-                    icon={<Archive size={tileIconSz} />}
-                    label="Zip"
-                    sheet={isSheet}
-                    onClick={() => onCompress(file)}
-                  />
-                  {onCopy && (
+                {(() => {
+                  const canMutate = !isMember || file.canRename;
+                  const tiles: React.ReactNode[] = [
                     <ActionTile
-                      icon={<Copy size={tileIconSz} />}
-                      label="Copy"
+                      key="save"
+                      icon={<Download size={tileIconSz} />}
+                      label="Save"
                       sheet={isSheet}
-                      onClick={() => onCopy(file)}
-                    />
-                  )}
-                  <ActionTile
-                    icon={file.protected ? <LockOpen size={tileIconSz} /> : <Lock size={tileIconSz} />}
-                    label={file.protected ? 'Unlock' : 'Lock'}
-                    accent={file.protected}
-                    sheet={isSheet}
-                    onClick={() => onToggleProtect(file)}
-                  />
-                </div>
+                      onClick={() => onDownload(file)}
+                    />,
+                  ];
+                  if (canMutate) {
+                    tiles.push(
+                      <ActionTile
+                        key="zip"
+                        icon={<Archive size={tileIconSz} />}
+                        label="Zip"
+                        sheet={isSheet}
+                        onClick={() => onCompress(file)}
+                      />
+                    );
+                  }
+                  if (onCopy) {
+                    tiles.push(
+                      <ActionTile
+                        key="copy"
+                        icon={<Copy size={tileIconSz} />}
+                        label="Copy"
+                        sheet={isSheet}
+                        onClick={() => onCopy(file)}
+                      />
+                    );
+                  }
+                  if (!isMember) {
+                    tiles.push(
+                      <ActionTile
+                        key="lock"
+                        icon={file.protected ? <LockOpen size={tileIconSz} /> : <Lock size={tileIconSz} />}
+                        label={file.protected ? 'Unlock' : 'Lock'}
+                        accent={file.protected}
+                        sheet={isSheet}
+                        onClick={() => onToggleProtect(file)}
+                      />
+                    );
+                  }
+                  return (
+                    <div
+                      className="grid gap-1.5"
+                      style={{ gridTemplateColumns: `repeat(${tiles.length}, minmax(0, 1fr))` }}
+                    >
+                      {tiles}
+                    </div>
+                  );
+                })()}
               </>
             ) : (
               <>
@@ -501,35 +530,61 @@ export function FileDetailContent({
                   </button>
                 </div>
 
-                <div className={`grid ${onCopy ? 'grid-cols-4' : 'grid-cols-3'} gap-1.5`}>
-                  <ActionTile
-                    icon={<Link2 size={tileIconSz} />}
-                    label="Link"
-                    sheet={isSheet}
-                    onClick={() => onShare(file)}
-                  />
-                  <ActionTile
-                    icon={<Download size={tileIconSz} />}
-                    label="Save"
-                    sheet={isSheet}
-                    onClick={() => onDownload(file)}
-                  />
-                  {onCopy && (
+                {(() => {
+                  const canMutate = !isMember || file.canRename;
+                  const tiles: React.ReactNode[] = [];
+                  if (canMutate) {
+                    tiles.push(
+                      <ActionTile
+                        key="link"
+                        icon={<Link2 size={tileIconSz} />}
+                        label="Link"
+                        sheet={isSheet}
+                        onClick={() => onShare(file)}
+                      />
+                    );
+                  }
+                  tiles.push(
                     <ActionTile
-                      icon={<Copy size={tileIconSz} />}
-                      label="Copy"
+                      key="save"
+                      icon={<Download size={tileIconSz} />}
+                      label="Save"
                       sheet={isSheet}
-                      onClick={() => onCopy(file)}
+                      onClick={() => onDownload(file)}
                     />
-                  )}
-                  <ActionTile
-                    icon={extractable ? <FolderUp size={tileIconSz} /> : <Archive size={tileIconSz} />}
-                    label={extractable ? 'Extract' : 'Zip'}
-                    accent={extractable}
-                    sheet={isSheet}
-                    onClick={() => (extractable ? onExtract(file) : onCompress(file))}
-                  />
-                </div>
+                  );
+                  if (onCopy) {
+                    tiles.push(
+                      <ActionTile
+                        key="copy"
+                        icon={<Copy size={tileIconSz} />}
+                        label="Copy"
+                        sheet={isSheet}
+                        onClick={() => onCopy(file)}
+                      />
+                    );
+                  }
+                  if (canMutate) {
+                    tiles.push(
+                      <ActionTile
+                        key="archive"
+                        icon={extractable ? <FolderUp size={tileIconSz} /> : <Archive size={tileIconSz} />}
+                        label={extractable ? 'Extract' : 'Zip'}
+                        accent={extractable}
+                        sheet={isSheet}
+                        onClick={() => (extractable ? onExtract(file) : onCompress(file))}
+                      />
+                    );
+                  }
+                  return (
+                    <div
+                      className="grid gap-1.5"
+                      style={{ gridTemplateColumns: `repeat(${tiles.length}, minmax(0, 1fr))` }}
+                    >
+                      {tiles}
+                    </div>
+                  );
+                })()}
               </>
             )}
 
@@ -597,17 +652,19 @@ export function FileDetailContent({
               ) : (
                 <span style={{ color: 'var(--ink-3)' }}>None</span>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  hapticTap();
-                  onEditTags(file);
-                }}
-                style={{ color: 'var(--primary)' }}
-                className="font-medium hover:underline cursor-pointer shrink-0 ml-0.5"
-              >
-                Edit
-              </button>
+              {(!isMember || file.canRename) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap();
+                    onEditTags(file);
+                  }}
+                  style={{ color: 'var(--primary)' }}
+                  className="font-medium hover:underline cursor-pointer shrink-0 ml-0.5"
+                >
+                  Edit
+                </button>
+              )}
             </div>
           </div>
 

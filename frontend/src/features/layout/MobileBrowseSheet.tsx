@@ -6,6 +6,7 @@ import {
   Cloud,
   Link2,
   Lock,
+  LogOut,
   Plus,
   Settings,
   Trash2,
@@ -29,8 +30,10 @@ interface MobileBrowseSheetProps {
   transferCount?: number;
   tags: Tag[];
   vaultUnlocked: boolean;
+  isMember?: boolean;
   onNewTagClick: () => void;
   onOpenSettings: () => void;
+  onLogout?: () => void;
 }
 
 export function MobileBrowseSheet({
@@ -47,8 +50,10 @@ export function MobileBrowseSheet({
   transferCount = 0,
   tags,
   vaultUnlocked,
+  isMember = false,
   onNewTagClick,
   onOpenSettings,
+  onLogout,
 }: MobileBrowseSheetProps) {
   useBodyScrollLock(open);
 
@@ -75,37 +80,47 @@ export function MobileBrowseSheet({
     count?: number;
     accent?: string;
     locked?: boolean;
-  }> = [
-    {
-      id: 'recent',
-      label: 'Recent',
-      icon: Clock,
-      count: counts?.recent,
-      accent: 'var(--primary)',
-    },
-    {
-      id: 'transfers',
-      label: 'Transfers',
-      icon: ArrowUpDown,
-      count: transferCount > 0 ? transferCount : undefined,
-      accent: 'var(--primary)',
-    },
-    {
-      id: 'shares',
-      label: 'Shared Links',
-      icon: Link2,
-      count: counts?.shares,
-      accent: 'var(--primary)',
-    },
-    {
-      id: 'trash',
-      label: 'Trash',
-      icon: Trash2,
-      count: counts?.trash,
-      accent: 'var(--error)',
-      locked: !vaultUnlocked,
-    },
-  ];
+  }> = isMember
+    ? [
+        {
+          id: 'transfers',
+          label: 'Transfers',
+          icon: ArrowUpDown,
+          count: transferCount > 0 ? transferCount : undefined,
+          accent: 'var(--primary)',
+        },
+      ]
+    : [
+        {
+          id: 'recent',
+          label: 'Recent',
+          icon: Clock,
+          count: counts?.recent,
+          accent: 'var(--primary)',
+        },
+        {
+          id: 'transfers',
+          label: 'Transfers',
+          icon: ArrowUpDown,
+          count: transferCount > 0 ? transferCount : undefined,
+          accent: 'var(--primary)',
+        },
+        {
+          id: 'shares',
+          label: 'Shared Links',
+          icon: Link2,
+          count: counts?.shares,
+          accent: 'var(--primary)',
+        },
+        {
+          id: 'trash',
+          label: 'Trash',
+          icon: Trash2,
+          count: counts?.trash,
+          accent: 'var(--error)',
+          locked: !vaultUnlocked,
+        },
+      ];
 
   return (
     <div
@@ -164,19 +179,35 @@ export function MobileBrowseSheet({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                hapticTap();
-                onClose();
-                onOpenSettings();
-              }}
-              style={{ background: 'var(--surface)', color: 'var(--ink)' }}
-              className="h-9 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 shrink-0 active:scale-95 transition-transform cursor-pointer"
-            >
-              <Settings size={14} />
-              <span>Settings</span>
-            </button>
+            {isMember ? (
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  onClose();
+                  onLogout?.();
+                }}
+                style={{ background: 'var(--surface)', color: 'var(--error)' }}
+                className="h-9 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 shrink-0 active:scale-95 transition-transform cursor-pointer"
+              >
+                <LogOut size={14} />
+                <span>Sign Out</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  onClose();
+                  onOpenSettings();
+                }}
+                style={{ background: 'var(--surface)', color: 'var(--ink)' }}
+                className="h-9 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 shrink-0 active:scale-95 transition-transform cursor-pointer"
+              >
+                <Settings size={14} />
+                <span>Settings</span>
+              </button>
+            )}
           </div>
 
           {activeAccount && (
@@ -242,19 +273,21 @@ export function MobileBrowseSheet({
             <span className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
               Tags
             </span>
-            <button
-              type="button"
-              disabled={!activeAccount}
-              onClick={() => {
-                onClose();
-                onNewTagClick();
-              }}
-              style={{ color: 'var(--primary)' }}
-              className="text-xs font-medium inline-flex items-center gap-0.5 disabled:opacity-40 cursor-pointer"
-            >
-              <Plus size={13} />
-              <span>New Tag</span>
-            </button>
+            {!isMember && (
+              <button
+                type="button"
+                disabled={!activeAccount}
+                onClick={() => {
+                  onClose();
+                  onNewTagClick();
+                }}
+                style={{ color: 'var(--primary)' }}
+                className="text-xs font-medium inline-flex items-center gap-0.5 disabled:opacity-40 cursor-pointer"
+              >
+                <Plus size={13} />
+                <span>New Tag</span>
+              </button>
+            )}
           </div>
           <div style={{ background: 'var(--card)' }} className="rounded-2xl b-all p-3">
             {tags.length > 0 ? (

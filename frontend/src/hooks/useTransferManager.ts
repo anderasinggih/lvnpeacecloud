@@ -41,6 +41,7 @@ interface UseTransferManagerArgs {
   accountId: number;
   section: Section;
   folderId: string;
+  canWrite?: boolean;
   onRefresh: () => void;
   onToast: (msg: string) => void;
 }
@@ -133,6 +134,7 @@ export function useTransferManager({
   accountId,
   section,
   folderId,
+  canWrite = true,
   onRefresh,
   onToast,
 }: UseTransferManagerArgs) {
@@ -1106,7 +1108,6 @@ export function useTransferManager({
     [accountId, onToast, patchTransfer]
   );
 
-  // Full-window external OS file/folder drag & drop (ignores internal Finder drag-to-move)
   useEffect(() => {
     if (!authenticated || !accountId) return;
     const isExternal = (dt: DataTransfer | null) =>
@@ -1115,6 +1116,7 @@ export function useTransferManager({
     const onEnter = (e: DragEvent) => {
       if (!isExternal(e.dataTransfer)) return;
       e.preventDefault();
+      if (!canWrite) return;
       dragCounter.current++;
       setDraggingExternal(true);
     };
@@ -1124,6 +1126,7 @@ export function useTransferManager({
     };
     const onLeave = (e: DragEvent) => {
       if (!isExternal(e.dataTransfer)) return;
+      if (!canWrite) return;
       dragCounter.current--;
       if (dragCounter.current <= 0) {
         dragCounter.current = 0;
@@ -1135,14 +1138,16 @@ export function useTransferManager({
       e.preventDefault();
       dragCounter.current = 0;
       setDraggingExternal(false);
+      if (!canWrite) {
+        onToast('You can only upload inside your folder');
+        return;
+      }
       if (e.dataTransfer) {
-        // Immediately show scanning feedback so user never thinks a 7,000-file drop didn't register
         setPreparing({ phase: 'scanning', count: 0 });
         playDrop();
         const scanPromise = extractDroppedEntries(e.dataTransfer, (count) => {
           setPreparing({ phase: 'scanning', count });
         });
-        // Serialize intake so back-to-back drops always deduplicate cleanly against the first drop
         intakeChainRef.current = intakeChainRef.current.then(async () => {
           try {
             const queued = await scanPromise;
@@ -1167,7 +1172,7 @@ export function useTransferManager({
       window.removeEventListener('dragleave', onLeave);
       window.removeEventListener('drop', onDrop);
     };
-  }, [authenticated, accountId, uploadItems]);
+  }, [authenticated, accountId, canWrite, onToast, uploadItems]);
 
   const resumePausedJob = useCallback(
     async (jobId: string) => {

@@ -116,6 +116,20 @@ type PeopleSummary struct {
 	ScannedFileIDs []string               `json:"scannedFileIds"`
 }
 
+type Member struct {
+	ID             int64      `json:"id"`
+	AccountID      int64      `json:"accountId"`
+	DisplayName    string     `json:"displayName"`
+	HomeFolderID   string     `json:"homeFolderId"`
+	HomeFolderName string     `json:"homeFolderName,omitempty"`
+	AccessMode     string     `json:"accessMode"`
+	CanTrashOwn    bool       `json:"canTrashOwn"`
+	PassphraseHash string     `json:"-"`
+	Active         bool       `json:"active"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	LastLoginAt    *time.Time `json:"lastLoginAt"`
+}
+
 type Tag struct {
 	ID        int64  `json:"id"`
 	AccountID int64  `json:"accountId"`

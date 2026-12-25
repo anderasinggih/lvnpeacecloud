@@ -39,4 +39,32 @@ func TestVaultSessionLifecycle(t *testing.T) {
 	if mgr.VerifyVaultUnlock(reqNoOwner) {
 		t.Fatal("expected vault check to fail without valid owner session")
 	}
+
+	wm := httptest.NewRecorder()
+	if err := mgr.SetMemberSession(wm, 42); err != nil {
+		t.Fatalf("SetMemberSession: %v", err)
+	}
+	var memberCookie *http.Cookie
+	for _, c := range wm.Result().Cookies() {
+		if c.Name == SessionCookieName {
+			memberCookie = c
+		}
+	}
+	if memberCookie == nil {
+		t.Fatal("expected member session cookie")
+	}
+
+	reqM := httptest.NewRequest(http.MethodGet, "/", nil)
+	reqM.AddCookie(memberCookie)
+	reqM.AddCookie(vaultCookie)
+	sp, ok := mgr.VerifySession(reqM)
+	if !ok || sp.IsOwner || sp.MemberID != 42 {
+		t.Fatalf("VerifySession member = (%+v, %v), want member 42", sp, ok)
+	}
+	if _, isOwner := mgr.VerifyOwnerSession(reqM); isOwner {
+		t.Fatal("expected member cookie not to satisfy VerifyOwnerSession")
+	}
+	if mgr.VerifyVaultUnlock(reqM) {
+		t.Fatal("expected member session to never unlock vault")
+	}
 }

@@ -42,6 +42,8 @@ interface ContextMenuProps {
   clipboardMode: 'copy' | 'cut' | null;
   canPasteHere: boolean;
   canOrganize?: boolean;
+  isMember?: boolean;
+  canWrite?: boolean;
   onClose: () => void;
   onOpenFolder: (id: string) => void;
   onOrganizeFolder?: (folderId: string, folderName: string) => void;
@@ -78,6 +80,8 @@ export function ContextMenu({
   clipboardMode,
   canPasteHere,
   canOrganize = false,
+  isMember = false,
+  canWrite = true,
   onClose,
   onOpenFolder,
   onOrganizeFolder,
@@ -157,7 +161,7 @@ export function ContextMenu({
     >
       {!f ? (
         <>
-          {canPasteHere && clipboardCount > 0 && (
+          {canPasteHere && canWrite && clipboardCount > 0 && (
             <>
               <button type="button" className={itemCls} onClick={() => run(onPaste)}>
                 <ClipboardPaste size={14} />
@@ -171,29 +175,35 @@ export function ContextMenu({
               <div className="my-1 b-t" />
             </>
           )}
-          <button type="button" className={itemCls} onClick={() => run(onNewFolder)}>
-            <FolderPlus size={14} />
-            <span>New Folder</span>
-          </button>
-          <button type="button" className={itemCls} onClick={() => run(onUpload)}>
-            <Upload size={14} />
-            <span>Upload Files</span>
-          </button>
-          <button type="button" className={itemCls} onClick={() => run(onUploadFolder)}>
-            <FolderOpen size={14} />
-            <span>Upload Folder…</span>
-          </button>
+          {canWrite && (
+            <>
+              <button type="button" className={itemCls} onClick={() => run(onNewFolder)}>
+                <FolderPlus size={14} />
+                <span>New Folder</span>
+              </button>
+              <button type="button" className={itemCls} onClick={() => run(onUpload)}>
+                <Upload size={14} />
+                <span>Upload Files</span>
+              </button>
+              <button type="button" className={itemCls} onClick={() => run(onUploadFolder)}>
+                <FolderOpen size={14} />
+                <span>Upload Folder…</span>
+              </button>
+            </>
+          )}
           {canOrganize && onOrganizeCurrent && (
             <button type="button" className={itemCls} onClick={() => run(onOrganizeCurrent)}>
               <FolderTree size={14} />
               <span>Organize Folder…</span>
             </button>
           )}
-          <button type="button" className={itemCls} onClick={() => run(onSync)}>
-            <RefreshCw size={14} />
-            <span>Sync Now</span>
-          </button>
-          <div className="my-1 b-t" />
+          {!isMember && (
+            <button type="button" className={itemCls} onClick={() => run(onSync)}>
+              <RefreshCw size={14} />
+              <span>Sync Now</span>
+            </button>
+          )}
+          {(canWrite || !isMember) && <div className="my-1 b-t" />}
           <button type="button" className={itemCls} onClick={() => run(onToggleView)}>
             {view === 'grid' ? <List size={14} /> : <LayoutGrid size={14} />}
             <span>Switch to {view === 'grid' ? 'List' : 'Grid'} View</span>
@@ -236,20 +246,24 @@ export function ContextMenu({
                 <Download size={14} />
                 <span>Download (.zip)</span>
               </button>
-              <button type="button" className={itemCls} onClick={() => run(() => onShare(f))}>
-                <Link2 size={14} />
-                <span>Share Link</span>
-              </button>
+              {(!isMember || f.canRename) && (
+                <button type="button" className={itemCls} onClick={() => run(() => onShare(f))}>
+                  <Link2 size={14} />
+                  <span>Share Link</span>
+                </button>
+              )}
               {canOrganize && onOrganizeFolder && !f.protected && (
                 <button type="button" className={itemCls} onClick={() => run(() => onOrganizeFolder(f.id, f.name))}>
                   <FolderTree size={14} />
                   <span>Organize…</span>
                 </button>
               )}
-              <button type="button" className={itemCls} onClick={() => run(() => onToggleProtect(f))}>
-                {f.protected ? <LockOpen size={14} /> : <Lock size={14} />}
-                <span>{f.protected ? 'Unprotect' : 'Protect'}</span>
-              </button>
+              {!isMember && (
+                <button type="button" className={itemCls} onClick={() => run(() => onToggleProtect(f))}>
+                  {f.protected ? <LockOpen size={14} /> : <Lock size={14} />}
+                  <span>{f.protected ? 'Unprotect' : 'Protect'}</span>
+                </button>
+              )}
             </>
           ) : (
             <>
@@ -265,10 +279,12 @@ export function ContextMenu({
                 <Download size={14} />
                 <span>Download</span>
               </button>
-              <button type="button" className={itemCls} onClick={() => run(() => onShare(f))}>
-                <Link2 size={14} />
-                <span>Share Link</span>
-              </button>
+              {(!isMember || f.canRename) && (
+                <button type="button" className={itemCls} onClick={() => run(() => onShare(f))}>
+                  <Link2 size={14} />
+                  <span>Share Link</span>
+                </button>
+              )}
             </>
           )}
 
@@ -285,25 +301,29 @@ export function ContextMenu({
             </button>
           )}
 
-          <div className="my-1 b-t" />
+          {(!isMember || f.canRename) && (
+            <>
+              <div className="my-1 b-t" />
 
-          <button type="button" className={itemCls} onClick={() => run(() => onToggleStar(f))}>
-            <Star size={14} fill={f.starred ? 'currentColor' : 'none'} />
-            <span>{f.starred ? 'Unstar' : 'Star'}</span>
-          </button>
-          <button type="button" className={itemCls} onClick={() => run(() => onEditTags(f))}>
-            <Tag size={14} />
-            <span>Tags</span>
-          </button>
-          <button type="button" className={itemCls} onClick={() => run(() => onCompress(f))}>
-            <Archive size={14} />
-            <span>{isBulk ? `Compress ${selectedCount} items` : 'Compress'}</span>
-          </button>
-          {!f.isFolder && isExtractableArchive(f.name) && (
-            <button type="button" className={itemCls} onClick={() => run(() => onExtract(f))}>
-              <PackageOpen size={14} />
-              <span>Extract</span>
-            </button>
+              <button type="button" className={itemCls} onClick={() => run(() => onToggleStar(f))}>
+                <Star size={14} fill={f.starred ? 'currentColor' : 'none'} />
+                <span>{f.starred ? 'Unstar' : 'Star'}</span>
+              </button>
+              <button type="button" className={itemCls} onClick={() => run(() => onEditTags(f))}>
+                <Tag size={14} />
+                <span>Tags</span>
+              </button>
+              <button type="button" className={itemCls} onClick={() => run(() => onCompress(f))}>
+                <Archive size={14} />
+                <span>{isBulk ? `Compress ${selectedCount} items` : 'Compress'}</span>
+              </button>
+              {!f.isFolder && isExtractableArchive(f.name) && (
+                <button type="button" className={itemCls} onClick={() => run(() => onExtract(f))}>
+                  <PackageOpen size={14} />
+                  <span>Extract</span>
+                </button>
+              )}
+            </>
           )}
 
           {(f.canRename || f.canMove || f.canTrash) && <div className="my-1 b-t" />}

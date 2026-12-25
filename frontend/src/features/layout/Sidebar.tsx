@@ -9,6 +9,7 @@ import {
   Images,
   Link2,
   Lock,
+  LogOut,
   Plus,
   Settings,
   Star,
@@ -31,10 +32,13 @@ interface SidebarProps {
   transferCount?: number;
   tags: Tag[];
   vaultUnlocked: boolean;
+  isMember?: boolean;
+  canWrite?: boolean;
   onUploadClick: () => void;
   onNewFolderClick: () => void;
   onNewTagClick: () => void;
   onOpenSettings: () => void;
+  onLogout?: () => void;
   onDropToDriveRoot?: (fileIds: string[]) => void;
   onDropToTrash?: (fileIds: string[]) => void;
 }
@@ -51,10 +55,13 @@ export function Sidebar({
   transferCount = 0,
   tags,
   vaultUnlocked,
+  isMember = false,
+  canWrite = true,
   onUploadClick,
   onNewFolderClick,
   onNewTagClick,
   onOpenSettings,
+  onLogout,
   onDropToDriveRoot,
   onDropToTrash,
 }: SidebarProps) {
@@ -64,16 +71,24 @@ export function Sidebar({
       ? Math.min(100, (activeAccount.storageUsed / activeAccount.storageLimit) * 100)
       : 0;
 
-  const navItems: Array<{ id: Section; label: string; icon: typeof Folder; count?: number }> = [
-    { id: 'drive', label: 'My Drive', icon: Folder, count: counts?.all },
-    { id: 'photos', label: 'Photos', icon: Images, count: counts?.photos },
-    { id: 'dashboard', label: 'Analytics', icon: BarChart3 },
-    { id: 'transfers', label: 'Transfers', icon: ArrowUpDown, count: transferCount > 0 ? transferCount : undefined },
-    { id: 'recent', label: 'Recent', icon: Clock, count: counts?.recent },
-    { id: 'starred', label: 'Starred', icon: Star, count: counts?.starred },
-    { id: 'shares', label: 'Shared Links', icon: Link2, count: counts?.shares },
-    { id: 'trash', label: 'Trash', icon: Trash2, count: counts?.trash },
-  ];
+  const navItems: Array<{ id: Section; label: string; icon: typeof Folder; count?: number }> = isMember
+    ? [
+        { id: 'drive', label: 'My Drive', icon: Folder, count: counts?.all },
+        { id: 'photos', label: 'Photos', icon: Images, count: counts?.photos },
+        { id: 'transfers', label: 'Transfers', icon: ArrowUpDown, count: transferCount > 0 ? transferCount : undefined },
+        { id: 'recent', label: 'Recent', icon: Clock, count: counts?.recent },
+        { id: 'starred', label: 'Starred', icon: Star, count: counts?.starred },
+      ]
+    : [
+        { id: 'drive', label: 'My Drive', icon: Folder, count: counts?.all },
+        { id: 'photos', label: 'Photos', icon: Images, count: counts?.photos },
+        { id: 'dashboard', label: 'Analytics', icon: BarChart3 },
+        { id: 'transfers', label: 'Transfers', icon: ArrowUpDown, count: transferCount > 0 ? transferCount : undefined },
+        { id: 'recent', label: 'Recent', icon: Clock, count: counts?.recent },
+        { id: 'starred', label: 'Starred', icon: Star, count: counts?.starred },
+        { id: 'shares', label: 'Shared Links', icon: Link2, count: counts?.shares },
+        { id: 'trash', label: 'Trash', icon: Trash2, count: counts?.trash },
+      ];
 
   return (
     <aside
@@ -117,20 +132,20 @@ export function Sidebar({
           <div className="grid grid-cols-2 gap-2 px-0.5">
             <button
               type="button"
-              disabled={!activeAccount}
+              disabled={!activeAccount || !canWrite}
               onClick={onUploadClick}
               style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-              className="h-9 px-2.5 rounded-lg text-xs font-medium whitespace-nowrap flex items-center justify-center gap-1.5 hover:brightness-95 active:scale-[0.98] disabled:opacity-50 transition-all cursor-pointer"
+              className="h-9 px-2.5 rounded-lg text-xs font-medium whitespace-nowrap flex items-center justify-center gap-1.5 hover:brightness-95 active:scale-[0.98] disabled:opacity-40 transition-all cursor-pointer"
             >
               <Upload size={14} className="shrink-0" />
               <span>Upload</span>
             </button>
             <button
               type="button"
-              disabled={!activeAccount}
+              disabled={!activeAccount || !canWrite}
               onClick={onNewFolderClick}
               style={{ background: 'var(--card)', color: 'var(--ink)' }}
-              className="h-9 px-2.5 rounded-lg b-all text-xs font-medium whitespace-nowrap flex items-center justify-center gap-1.5 hover:opacity-80 active:scale-[0.98] disabled:opacity-50 transition-all cursor-pointer"
+              className="h-9 px-2.5 rounded-lg b-all text-xs font-medium whitespace-nowrap flex items-center justify-center gap-1.5 hover:opacity-80 active:scale-[0.98] disabled:opacity-40 transition-all cursor-pointer"
             >
               <FolderPlus size={14} className="shrink-0" />
               <span>Folder</span>
@@ -194,16 +209,18 @@ export function Sidebar({
               <span className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--ink-3)' }}>
                 Tags
               </span>
-              <button
-                type="button"
-                disabled={!activeAccount}
-                onClick={onNewTagClick}
-                className="text-xs px-1.5 py-0.5 rounded inline-flex items-center gap-0.5 hover:opacity-75 disabled:opacity-40 cursor-pointer"
-                style={{ color: 'var(--ink-2)' }}
-              >
-                <Plus size={12} />
-                <span>New</span>
-              </button>
+              {!isMember && (
+                <button
+                  type="button"
+                  disabled={!activeAccount}
+                  onClick={onNewTagClick}
+                  className="text-xs px-1.5 py-0.5 rounded inline-flex items-center gap-0.5 hover:opacity-75 disabled:opacity-40 cursor-pointer"
+                  style={{ color: 'var(--ink-2)' }}
+                >
+                  <Plus size={12} />
+                  <span>New</span>
+                </button>
+              )}
             </div>
             <div className="space-y-0.5 text-[13px]">
               {tags.map((t) => {
@@ -252,28 +269,40 @@ export function Sidebar({
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            style={{ color: 'var(--ink-2)' }}
-            className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg hover:opacity-80 cursor-pointer"
-          >
-            <span className="flex items-center gap-2">
-              <Settings size={15} />
-              <span className="font-medium">Settings</span>
-            </span>
-            <span
-              className="w-2 h-2 rounded-full"
-              style={{
-                background:
-                  activeAccount?.syncStatus === 'syncing'
-                    ? 'var(--warning)'
-                    : activeAccount?.syncStatus === 'error'
-                      ? 'var(--error)'
-                      : 'var(--success)',
-              }}
-            />
-          </button>
+          {isMember ? (
+            <button
+              type="button"
+              onClick={onLogout}
+              style={{ color: 'var(--error)' }}
+              className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-red-500/10 cursor-pointer"
+            >
+              <LogOut size={15} />
+              <span className="font-medium">Sign Out</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              style={{ color: 'var(--ink-2)' }}
+              className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg hover:opacity-80 cursor-pointer"
+            >
+              <span className="flex items-center gap-2">
+                <Settings size={15} />
+                <span className="font-medium">Settings</span>
+              </span>
+              <span
+                className="w-2 h-2 rounded-full"
+                style={{
+                  background:
+                    activeAccount?.syncStatus === 'syncing'
+                      ? 'var(--warning)'
+                      : activeAccount?.syncStatus === 'error'
+                        ? 'var(--error)'
+                        : 'var(--success)',
+                }}
+              />
+            </button>
+          )}
         </div>
       </aside>
   );

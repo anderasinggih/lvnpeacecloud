@@ -17,16 +17,6 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
-func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := s.auth.Sessions().VerifyOwnerSession(r); !ok {
-			writeError(w, http.StatusUnauthorized, "authentication required")
-			return
-		}
-		next(w, r)
-	}
-}
-
 func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
@@ -45,6 +35,10 @@ func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 }
 
 func (s *Server) resolveAccountID(r *http.Request) (int64, error) {
+	p := principalFromRequest(r)
+	if !p.IsOwner && p.Member != nil {
+		return p.Member.AccountID, nil
+	}
 	raw := strings.TrimSpace(r.URL.Query().Get("accountId"))
 	if raw == "" {
 		raw = strings.TrimSpace(r.Header.Get("X-Account-ID"))

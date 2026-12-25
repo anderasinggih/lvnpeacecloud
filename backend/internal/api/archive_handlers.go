@@ -18,11 +18,13 @@ func (s *Server) handleCompress(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid compress payload")
 		return
 	}
-	if !s.requireVaultForItem(w, r, accountID, req.ParentID) {
+	resolvedParent, ok := s.canWriteFolder(w, r, accountID, req.ParentID)
+	if !ok {
 		return
 	}
+	req.ParentID = resolvedParent
 	for _, id := range req.FileIDs {
-		if !s.requireVaultForItem(w, r, accountID, id) {
+		if !s.canReadItem(w, r, accountID, id) {
 			return
 		}
 	}
@@ -45,9 +47,14 @@ func (s *Server) handleExtract(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "fileId is required")
 		return
 	}
-	if !s.requireVaultForItem(w, r, accountID, req.FileID) || !s.requireVaultForItem(w, r, accountID, req.DestinationParentID) {
+	if !s.canReadItem(w, r, accountID, req.FileID) {
 		return
 	}
+	resolvedDest, ok := s.canWriteFolder(w, r, accountID, req.DestinationParentID)
+	if !ok {
+		return
+	}
+	req.DestinationParentID = resolvedDest
 
 	if !req.CreateSubfolder {
 		req.CreateSubfolder = true
@@ -67,7 +74,7 @@ func (s *Server) handleInspectArchive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fileID := r.PathValue("id")
-	if !s.requireVaultForItem(w, r, accountID, fileID) {
+	if !s.canReadItem(w, r, accountID, fileID) {
 		return
 	}
 	res, err := s.archive.Inspect(r.Context(), accountID, fileID)

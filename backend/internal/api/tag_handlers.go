@@ -68,7 +68,7 @@ func (s *Server) handleSetFileTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fileID := r.PathValue("id")
-	if !s.requireVaultForItem(w, r, accountID, fileID) {
+	if !s.canMutateItem(w, r, accountID, fileID, false) {
 		return
 	}
 	var body struct {

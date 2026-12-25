@@ -1,15 +1,24 @@
-import { BarChart3, Folder, Images, Plus, Star } from 'lucide-react';
+import { BarChart3, Clock, Folder, Images, Plus, Star } from 'lucide-react';
 import { hapticTap } from '../../lib/haptics';
 import type { Section } from '../../lib/types';
 
 interface FloatingDockProps {
   section: Section;
   activeTagId: number | null;
+  isMember?: boolean;
+  canWrite?: boolean;
   onSelectSection: (s: Section) => void;
   onUploadClick: () => void;
 }
 
-export function FloatingDock({ section, activeTagId, onSelectSection, onUploadClick }: FloatingDockProps) {
+export function FloatingDock({
+  section,
+  activeTagId,
+  isMember = false,
+  canWrite = true,
+  onSelectSection,
+  onUploadClick,
+}: FloatingDockProps) {
   const tabStyle = (active: boolean) =>
     active
       ? { background: 'var(--primary-soft)', color: 'var(--primary)', fontWeight: 600 }
@@ -51,6 +60,7 @@ export function FloatingDock({ section, activeTagId, onSelectSection, onUploadCl
           <button
             type="button"
             aria-label="Upload files"
+            disabled={!canWrite}
             onClick={() => {
               hapticTap();
               onUploadClick();
@@ -60,7 +70,7 @@ export function FloatingDock({ section, activeTagId, onSelectSection, onUploadCl
               color: 'var(--primary-ink)',
               boxShadow: '0 4px 14px -2px rgba(10, 132, 255, 0.45)',
             }}
-            className="w-[46px] h-[46px] rounded-full flex items-center justify-center active:scale-90 transition-transform cursor-pointer"
+            className="w-[46px] h-[46px] rounded-full flex items-center justify-center active:scale-90 disabled:opacity-35 transition-transform cursor-pointer"
           >
             <Plus size={22} strokeWidth={2.4} />
           </button>
@@ -79,18 +89,33 @@ export function FloatingDock({ section, activeTagId, onSelectSection, onUploadCl
           <span className="text-[11px] leading-none">Starred</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            hapticTap();
-            onSelectSection('dashboard');
-          }}
-          style={tabStyle(!activeTagId && section === 'dashboard')}
-          className="flex flex-col items-center justify-center gap-1 h-[50px] rounded-full active:scale-95 transition-all cursor-pointer"
-        >
-          <BarChart3 size={20} />
-          <span className="text-[11px] leading-none">Analytics</span>
-        </button>
+        {isMember ? (
+          <button
+            type="button"
+            onClick={() => {
+              hapticTap();
+              onSelectSection('recent');
+            }}
+            style={tabStyle(!activeTagId && section === 'recent')}
+            className="flex flex-col items-center justify-center gap-1 h-[50px] rounded-full active:scale-95 transition-all cursor-pointer"
+          >
+            <Clock size={20} />
+            <span className="text-[11px] leading-none">Recent</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              hapticTap();
+              onSelectSection('dashboard');
+            }}
+            style={tabStyle(!activeTagId && section === 'dashboard')}
+            className="flex flex-col items-center justify-center gap-1 h-[50px] rounded-full active:scale-95 transition-all cursor-pointer"
+          >
+            <BarChart3 size={20} />
+            <span className="text-[11px] leading-none">Analytics</span>
+          </button>
+        )}
       </nav>
     </div>
   );

@@ -9,7 +9,7 @@ func (s *Server) handleDocumentPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fileID := r.PathValue("id")
-	if !s.requireVaultForItem(w, r, accountID, fileID) {
+	if !s.canReadItem(w, r, accountID, fileID) {
 		return
 	}
 	doc, err := s.preview.PreviewDocument(r.Context(), accountID, fileID)

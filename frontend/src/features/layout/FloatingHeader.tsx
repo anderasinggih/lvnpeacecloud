@@ -43,6 +43,8 @@ interface FloatingHeaderProps {
   onSyncNow: () => void;
   onSelectAll: () => void;
   onOpenMobileSheet: () => void;
+  isMember?: boolean;
+  canWrite?: boolean;
   statusMessage?: string;
   onDismissStatus?: () => void;
   selectMode?: boolean;
@@ -82,6 +84,8 @@ export function FloatingHeader({
   onSyncNow,
   onSelectAll,
   onOpenMobileSheet,
+  isMember = false,
+  canWrite = true,
   statusMessage = '',
   onDismissStatus,
   selectMode = false,
@@ -429,41 +433,45 @@ export function FloatingHeader({
               style={{ background: 'var(--card)' }}
               className="ios-pop-in absolute right-0 top-11 w-48 max-h-[70dvh] overflow-y-auto rounded-2xl b-all shadow-2xl p-1.5 text-xs z-40"
             >
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenu(null);
-                  onNewFolder();
-                }}
-                className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 hover:bg-[var(--hover)] cursor-pointer"
-              >
-                <FolderPlus size={14} style={{ color: 'var(--ink-2)' }} />
-                <span>New Folder</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenu(null);
-                  onUploadFiles();
-                }}
-                className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 hover:bg-[var(--hover)] cursor-pointer"
-              >
-                <Upload size={14} style={{ color: 'var(--ink-2)' }} />
-                <span>Upload Files</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenu(null);
-                  onUploadFolder();
-                }}
-                className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 hover:bg-[var(--hover)] cursor-pointer"
-              >
-                <FolderUp size={14} style={{ color: 'var(--ink-2)' }} />
-                <span>Upload Folder</span>
-              </button>
+              {canWrite && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      onNewFolder();
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 hover:bg-[var(--hover)] cursor-pointer"
+                  >
+                    <FolderPlus size={14} style={{ color: 'var(--ink-2)' }} />
+                    <span>New Folder</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      onUploadFiles();
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 hover:bg-[var(--hover)] cursor-pointer"
+                  >
+                    <Upload size={14} style={{ color: 'var(--ink-2)' }} />
+                    <span>Upload Files</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      onUploadFolder();
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 hover:bg-[var(--hover)] cursor-pointer"
+                  >
+                    <FolderUp size={14} style={{ color: 'var(--ink-2)' }} />
+                    <span>Upload Folder</span>
+                  </button>
 
-              <div className="my-1 b-t" />
+                  <div className="my-1 b-t" />
+                </>
+              )}
 
               <button
                 type="button"
@@ -476,17 +484,19 @@ export function FloatingHeader({
                 <CheckSquare size={14} style={{ color: 'var(--ink-2)' }} />
                 <span>Select All</span>
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenu(null);
-                  onSyncNow();
-                }}
-                className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 hover:bg-[var(--hover)] cursor-pointer"
-              >
-                <RefreshCw size={14} style={{ color: 'var(--ink-2)' }} />
-                <span>Sync Now</span>
-              </button>
+              {!isMember && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    onSyncNow();
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 hover:bg-[var(--hover)] cursor-pointer"
+                >
+                  <RefreshCw size={14} style={{ color: 'var(--ink-2)' }} />
+                  <span>Sync Now</span>
+                </button>
+              )}
             </div>
           )}
         </div>
