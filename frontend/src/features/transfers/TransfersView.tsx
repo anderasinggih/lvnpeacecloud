@@ -115,6 +115,7 @@ function TransferRow({
               className="mono text-[10.5px] leading-tight truncate md:text-right md:shrink-0 mt-0.5 md:mt-0"
               style={{ color: 'var(--ink-3)' }}
             >
+              {item.source === 'shortcut' ? `Shortcut${item.folderName ? ` · ${item.folderName}` : ''} · ` : ''}
               {item.status === 'waiting'
                 ? `Waiting${item.totalBytes > 0 ? ` · ${formatBytes(item.totalBytes)}` : ''}`
                 : item.status === 'done'
@@ -153,7 +154,7 @@ function TransferRow({
               <span>Resume</span>
             </button>
           )}
-          {item.status === 'error' && item.direction === 'upload' && onRetry && (
+          {item.status === 'error' && item.direction === 'upload' && item.source !== 'shortcut' && onRetry && (
             <button
               type="button"
               onClick={() => onRetry(item.id)}

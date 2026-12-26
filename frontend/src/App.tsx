@@ -9,7 +9,7 @@ import { shareNativeFiles } from './lib/nativeShare';
 import { playDrop, playTrash } from './lib/sounds';
 import { buildRouteUrl, parseRoute, type AppRoute } from './lib/route';
 import { getPasskeyAssertion, isWebAuthnSupported } from './lib/webauthn';
-import type { AccentColor, Breadcrumb, FileRecord, Section, SettingsTab, ThemeMode, ViewMode } from './lib/types';
+import type { AccentColor, Breadcrumb, FileRecord, Section, SettingsTab, ThemeMode, TransferItem, ViewMode } from './lib/types';
 import { useBodyScrollLock } from './hooks/useBodyScrollLock';
 import { useFinderKeyboard } from './hooks/useFinderKeyboard';
 import { useMobileEdgeSwipe } from './hooks/useMobileEdgeSwipe';
@@ -341,6 +341,7 @@ function AuthenticatedApp() {
         void qc.invalidateQueries({ queryKey: ['files'] });
         void qc.invalidateQueries({ queryKey: ['counts'] });
         void qc.invalidateQueries({ queryKey: ['accounts'] });
+        void qc.invalidateQueries({ queryKey: ['shortcut-transfers'] });
       }, 650);
     };
     return () => {
@@ -1076,6 +1077,71 @@ function AuthenticatedApp() {
     onToast: showToast,
   });
 
+  const shortcutTransfersQuery = useQuery({
+    queryKey: ['shortcut-transfers', accId],
+    queryFn: () => api.listShortcutTransfers(accId),
+    enabled: authenticated && !isMember && accId > 0,
+    refetchInterval: section === 'transfers' ? 5000 : false,
+  });
+
+  const mergedTransfers = useMemo<TransferItem[]>(() => {
+    const scRows = (shortcutTransfersQuery.data?.transfers || []).map<TransferItem>((row) => {
+      const pct =
+        row.status === 'done'
+          ? 100
+          : row.size > 0
+            ? Math.min(99, Math.round((row.transferredBytes / row.size) * 100))
+            : 0;
+      const createdAt = Date.parse(row.createdAt) || Date.now();
+      const finishedAt = row.finishedAt ? Date.parse(row.finishedAt) || undefined : undefined;
+      return {
+        id: `sc-${row.id}`,
+        direction: 'upload',
+        name: row.fileName,
+        progress: pct,
+        transferredBytes: row.transferredBytes,
+        totalBytes: row.size,
+        status: row.status,
+        error: row.error || undefined,
+        source: 'shortcut',
+        folderName: row.folderName || undefined,
+        createdAt,
+        finishedAt,
+      };
+    });
+    if (scRows.length === 0) return transfers;
+    return [...transfers, ...scRows].sort((a, b) => b.createdAt - a.createdAt);
+  }, [transfers, shortcutTransfersQuery.data?.transfers]);
+
+  const totalPendingBadgeCount =
+    pendingBadgeCount +
+    (shortcutTransfersQuery.data?.transfers || []).filter((t) => t.status === 'active').length;
+
+  const handleCancelAnyTransfer = useCallback(
+    async (id: string) => {
+      if (id.startsWith('sc-') && accId > 0) {
+        await api.deleteShortcutTransfer(accId, id).catch(() => {});
+        void qc.invalidateQueries({ queryKey: ['shortcut-transfers', accId] });
+        return;
+      }
+      await cancelTransfer(id);
+    },
+    [accId, cancelTransfer, qc]
+  );
+
+  const handleClearAnyLogs = useCallback(
+    (scope: 'all' | 'failed' | 'history') => {
+      clearLogs(scope);
+      if (accId > 0 && !isMember) {
+        void api
+          .clearShortcutTransfers(accId, scope)
+          .then(() => qc.invalidateQueries({ queryKey: ['shortcut-transfers', accId] }))
+          .catch(() => {});
+      }
+    },
+    [accId, clearLogs, isMember, qc]
+  );
+
   const handleCopyFiles = useCallback(
     (targets: FileRecord[]) => {
       if (targets.length === 0 || !accId) return;
@@ -1467,7 +1533,7 @@ function AuthenticatedApp() {
           onSelectSection={handleSelectSection}
           onSelectTag={handleSelectTag}
           counts={countsQuery.data}
-          transferCount={pendingBadgeCount}
+          transferCount={totalPendingBadgeCount}
           tags={tags}
           vaultUnlocked={vaultUnlocked}
           isMember={isMember}
@@ -1499,7 +1565,7 @@ function AuthenticatedApp() {
           onSelectSection={handleSelectSection}
           onSelectTag={handleSelectTag}
           counts={countsQuery.data}
-          transferCount={pendingBadgeCount}
+          transferCount={totalPendingBadgeCount}
           tags={tags}
           vaultUnlocked={vaultUnlocked}
           isMember={isMember}
@@ -1515,7 +1581,7 @@ function AuthenticatedApp() {
           <div className="flex-1 flex flex-col min-w-0 min-h-0 relative">
             <FloatingHeader
               activeAccount={activeAccount}
-              transferCount={pendingBadgeCount}
+              transferCount={totalPendingBadgeCount}
               search={search}
               onSearchChange={(val) => {
                 setSearch(val);
@@ -1716,15 +1782,15 @@ function AuthenticatedApp() {
 
                   {section === 'transfers' && !trimmedSearch ? (
                     <TransfersView
-                      transfers={transfers}
+                      transfers={mergedTransfers}
                       batchProgress={batchProgress}
-                      onCancel={(id) => void cancelTransfer(id)}
+                      onCancel={(id) => void handleCancelAnyTransfer(id)}
                       onCancelAllQueued={() => void cancelAllQueued()}
                       onResumePaused={(id) => void resumePausedJob(id)}
                       onResumeAllPaused={() => void resumeAllPaused()}
                       onRetry={(id) => void retryUpload(id)}
                       onRetryAllFailed={() => void retryAllFailed()}
-                      onClearLogs={clearLogs}
+                      onClearLogs={handleClearAnyLogs}
                     />
                   ) : section === 'dashboard' && !trimmedSearch ? (
                     <Suspense fallback={<div className="h-48 rounded-2xl skeleton-shimmer" />}>
@@ -2367,12 +2433,12 @@ function AuthenticatedApp() {
       )}
 
       <TransferMiniPill
-        transfers={transfers}
+        transfers={mergedTransfers}
         batchProgress={batchProgress}
         preparing={preparing}
         hidden={section === 'transfers'}
         onOpenTransfers={() => handleSelectSection('transfers')}
-        onCancel={(id) => void cancelTransfer(id)}
+        onCancel={(id) => void handleCancelAnyTransfer(id)}
         onResumePaused={(id) => void resumePausedJob(id)}
         onResumeAllPaused={() => void resumeAllPaused()}
       />

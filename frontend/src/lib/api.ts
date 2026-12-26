@@ -832,6 +832,31 @@ export const api = {
     }),
   disableShortcut: (accountId: number) =>
     request<{ ok: boolean }>('/api/shortcut', { method: 'DELETE', headers: withAccount(accountId) }),
+  listShortcutTransfers: (accountId: number) =>
+    request<{
+      transfers: Array<{
+        id: number;
+        accountId: number;
+        fileName: string;
+        folderName: string;
+        size: number;
+        transferredBytes: number;
+        status: 'active' | 'done' | 'skipped' | 'error';
+        error?: string;
+        createdAt: string;
+        finishedAt?: string | null;
+      }>;
+    }>('/api/shortcut/transfers', { headers: withAccount(accountId) }),
+  deleteShortcutTransfer: (accountId: number, id: string) =>
+    request<{ ok: boolean }>(`/api/shortcut/transfers/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: withAccount(accountId),
+    }),
+  clearShortcutTransfers: (accountId: number, scope: 'all' | 'failed' | 'history') =>
+    request<{ ok: boolean }>(`/api/shortcut/transfers?scope=${encodeURIComponent(scope)}`, {
+      method: 'DELETE',
+      headers: withAccount(accountId),
+    }),
 
   // Folder Organizer (move-only, user-configured model)
   getOrganizerConfig: () => request<OrganizerConfig>('/api/organizer/config'),

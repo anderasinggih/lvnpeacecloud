@@ -216,3 +216,135 @@ func (d *DB) FindShortcutDuplicate(ctx context.Context, accountID int64, parentI
 	}
 	return id, id != "", nil
 }
+
+type ShortcutTransferLog struct {
+	ID               int64      `json:"id"`
+	AccountID        int64      `json:"accountId"`
+	FileName         string     `json:"fileName"`
+	FolderName       string     `json:"folderName"`
+	Size             int64      `json:"size"`
+	TransferredBytes int64      `json:"transferredBytes"`
+	Status           string     `json:"status"`
+	ErrorMessage     string     `json:"error,omitempty"`
+	CreatedAt        time.Time  `json:"createdAt"`
+	FinishedAt       *time.Time `json:"finishedAt,omitempty"`
+}
+
+func (d *DB) CreateShortcutTransferLog(ctx context.Context, accountID int64, fileName, folderName string, size int64) (int64, error) {
+	if len(fileName) > 500 {
+		fileName = fileName[:500]
+	}
+	if len(folderName) > 250 {
+		folderName = folderName[:250]
+	}
+	res, err := d.sql.ExecContext(ctx, `
+		INSERT INTO shortcut_transfer_logs (account_id, file_name, folder_name, size, transferred_bytes, status)
+		VALUES (?, ?, ?, ?, 0, 'active')
+	`, accountID, fileName, folderName, size)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+func (d *DB) UpdateShortcutTransferProgress(ctx context.Context, logID int64, transferred int64) {
+	if logID <= 0 {
+		return
+	}
+	_, _ = d.sql.ExecContext(ctx, `
+		UPDATE shortcut_transfer_logs
+		SET transferred_bytes = ?
+		WHERE id = ? AND status = 'active'
+	`, transferred, logID)
+}
+
+func (d *DB) FinishShortcutTransferLog(ctx context.Context, logID int64, fileName string, size, transferred int64, status, errMsg string) {
+	if logID <= 0 {
+		return
+	}
+	if len(fileName) > 500 {
+		fileName = fileName[:500]
+	}
+	if len(errMsg) > 250 {
+		errMsg = errMsg[:250]
+	}
+	_, _ = d.sql.ExecContext(ctx, `
+		UPDATE shortcut_transfer_logs
+		SET file_name = COALESCE(NULLIF(?, ''), file_name),
+		    size = GREATEST(size, ?),
+		    transferred_bytes = ?,
+		    status = ?,
+		    error_message = ?,
+		    finished_at = UTC_TIMESTAMP()
+		WHERE id = ?
+	`, fileName, size, transferred, status, errMsg, logID)
+}
+
+func (d *DB) ListShortcutTransferLogs(ctx context.Context, accountID int64, limit int) ([]ShortcutTransferLog, error) {
+	if limit <= 0 || limit > 300 {
+		limit = 150
+	}
+	_, _ = d.sql.ExecContext(ctx, `
+		UPDATE shortcut_transfer_logs
+		SET status = 'error', error_message = 'Interrupted', finished_at = UTC_TIMESTAMP()
+		WHERE account_id = ? AND status = 'active' AND created_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 15 MINUTE)
+	`, accountID)
+
+	rows, err := d.sql.QueryContext(ctx, `
+		SELECT id, account_id, file_name, folder_name, size, transferred_bytes, status, error_message, created_at, finished_at
+		FROM shortcut_transfer_logs
+		WHERE account_id = ?
+		ORDER BY id DESC
+		LIMIT ?
+	`, accountID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]ShortcutTransferLog, 0)
+	for rows.Next() {
+		var item ShortcutTransferLog
+		var finished sql.NullTime
+		if err := rows.Scan(
+			&item.ID,
+			&item.AccountID,
+			&item.FileName,
+			&item.FolderName,
+			&item.Size,
+			&item.TransferredBytes,
+			&item.Status,
+			&item.ErrorMessage,
+			&item.CreatedAt,
+			&finished,
+		); err != nil {
+			return nil, err
+		}
+		item.CreatedAt = item.CreatedAt.UTC()
+		if finished.Valid {
+			t := finished.Time.UTC()
+			item.FinishedAt = &t
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+func (d *DB) DeleteShortcutTransferLog(ctx context.Context, accountID, logID int64) error {
+	_, err := d.sql.ExecContext(ctx, `DELETE FROM shortcut_transfer_logs WHERE account_id = ? AND id = ?`, accountID, logID)
+	return err
+}
+
+func (d *DB) ClearShortcutTransferLogs(ctx context.Context, accountID int64, scope string) error {
+	switch scope {
+	case "failed":
+		_, err := d.sql.ExecContext(ctx, `DELETE FROM shortcut_transfer_logs WHERE account_id = ? AND status = 'error'`, accountID)
+		return err
+	case "history":
+		_, err := d.sql.ExecContext(ctx, `DELETE FROM shortcut_transfer_logs WHERE account_id = ? AND status IN ('done', 'skipped')`, accountID)
+		return err
+	default:
+		_, err := d.sql.ExecContext(ctx, `DELETE FROM shortcut_transfer_logs WHERE account_id = ? AND status <> 'active'`, accountID)
+		return err
+	}
+}

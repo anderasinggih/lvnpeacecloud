@@ -14,12 +14,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"lvnpeace/backend/internal/crypto"
 	"lvnpeace/backend/internal/db"
 	"lvnpeace/backend/internal/gdrive"
+	"lvnpeace/backend/internal/realtime"
 	"lvnpeace/backend/internal/storage"
 )
 
@@ -183,6 +185,52 @@ func (s *Server) handleDeleteShortcut(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+func (s *Server) handleListShortcutTransfers(w http.ResponseWriter, r *http.Request) {
+	accountID, err := s.resolveAccountID(r)
+	if err != nil || accountID == 0 {
+		writeError(w, http.StatusBadRequest, "account required")
+		return
+	}
+	logs, err := s.db.ListShortcutTransferLogs(r.Context(), accountID, 150)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"transfers": logs})
+}
+
+func (s *Server) handleDeleteShortcutTransfer(w http.ResponseWriter, r *http.Request) {
+	accountID, err := s.resolveAccountID(r)
+	if err != nil || accountID == 0 {
+		writeError(w, http.StatusBadRequest, "account required")
+		return
+	}
+	id, err := strconv.ParseInt(strings.TrimPrefix(r.PathValue("id"), "sc-"), 10, 64)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusBadRequest, "invalid transfer id")
+		return
+	}
+	if err := s.db.DeleteShortcutTransferLog(r.Context(), accountID, id); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleClearShortcutTransfers(w http.ResponseWriter, r *http.Request) {
+	accountID, err := s.resolveAccountID(r)
+	if err != nil || accountID == 0 {
+		writeError(w, http.StatusBadRequest, "account required")
+		return
+	}
+	scope := strings.TrimSpace(r.URL.Query().Get("scope"))
+	if err := s.db.ClearShortcutTransferLogs(r.Context(), accountID, scope); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
 func extractBearerToken(r *http.Request) string {
 	authz := strings.TrimSpace(r.Header.Get("Authorization"))
 	if len(authz) > 7 && strings.EqualFold(authz[:7], "Bearer ") {
@@ -334,12 +382,23 @@ func (s *Server) ingestShortcutReader(
 	ctx context.Context,
 	accountID int64,
 	parentID string,
+	folderName string,
 	dupMode string,
 	dupScope string,
 	rawName string,
 	declaredMime string,
 	src io.Reader,
 ) (uploaded bool, skipped bool, finalName string, err error) {
+	publishTransfer := func(detail string) {
+		if s.broker != nil {
+			s.broker.Publish(realtime.Event{
+				Type:      "shortcut_transfer",
+				AccountID: accountID,
+				Detail:    detail,
+			})
+		}
+	}
+
 	tmp, err := os.CreateTemp("", "lvn-sc-*")
 	if err != nil {
 		return false, false, "", err
@@ -375,6 +434,9 @@ func (s *Server) ingestShortcutReader(
 	mimeType := sniffMimeType(declaredMime, rawName, headBuf)
 	finalName = cleanShortcutFilename(rawName, mimeType)
 
+	logID, _ := s.db.CreateShortcutTransferLog(ctx, accountID, finalName, folderName, size)
+	publishTransfer("started")
+
 	dupMode = db.NormalizeShortcutDuplicateMode(dupMode)
 	dupScope = db.NormalizeShortcutDuplicateScope(dupScope)
 
@@ -382,6 +444,8 @@ func (s *Server) ingestShortcutReader(
 	if dupMode != "keep_both" {
 		if existingID, found, err := s.db.FindShortcutDuplicate(ctx, accountID, parentID, dupScope, dupMode, md5Hex, finalName, size); err == nil && found {
 			if dupMode == "skip" {
+				s.db.FinishShortcutTransferLog(ctx, logID, finalName, size, 0, "skipped", "")
+				publishTransfer("skipped")
 				return false, true, finalName, nil
 			}
 			if dupMode == "replace" {
@@ -427,11 +491,15 @@ func (s *Server) ingestShortcutReader(
 	}
 	uploadID, err := s.provider.InitUpload(ctx, accountID, initReq)
 	if err != nil {
+		s.db.FinishShortcutTransferLog(ctx, logID, finalName, size, 0, "error", err.Error())
+		publishTransfer("error")
 		return false, false, finalName, err
 	}
 
 	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
 		s.provider.CancelUpload(uploadID)
+		s.db.FinishShortcutTransferLog(ctx, logID, finalName, size, 0, "error", err.Error())
+		publishTransfer("error")
 		return false, false, finalName, err
 	}
 
@@ -446,6 +514,8 @@ func (s *Server) ingestShortcutReader(
 		n, readErr := io.ReadFull(tmp, buf[:toRead])
 		if readErr != nil && !errors.Is(readErr, io.EOF) && !errors.Is(readErr, io.ErrUnexpectedEOF) {
 			s.provider.CancelUpload(uploadID)
+			s.db.FinishShortcutTransferLog(ctx, logID, finalName, size, offset, "error", readErr.Error())
+			publishTransfer("error")
 			return false, false, finalName, readErr
 		}
 		if n == 0 {
@@ -456,9 +526,15 @@ func (s *Server) ingestShortcutReader(
 		res, chunkErr := s.provider.UploadChunk(ctx, uploadID, contentRange, bytes.NewReader(buf[:n]), int64(n))
 		if chunkErr != nil {
 			s.provider.CancelUpload(uploadID)
+			s.db.FinishShortcutTransferLog(ctx, logID, finalName, size, offset, "error", chunkErr.Error())
+			publishTransfer("error")
 			return false, false, finalName, chunkErr
 		}
 		offset += int64(n)
+		if offset < size {
+			s.db.UpdateShortcutTransferProgress(ctx, logID, offset)
+			publishTransfer("progress")
+		}
 		if res != nil && res.Completed && res.File != nil {
 			uploadedFileID = res.File.ID
 		}
@@ -477,6 +553,8 @@ func (s *Server) ingestShortcutReader(
 		}
 	}
 
+	s.db.FinishShortcutTransferLog(ctx, logID, finalName, size, size, "done", "")
+	publishTransfer("done")
 	return true, false, finalName, nil
 }
 
@@ -544,6 +622,7 @@ func (s *Server) handleShortcutUpload(w http.ResponseWriter, r *http.Request) {
 				r.Context(),
 				tok.AccountID,
 				parentID,
+				folderName,
 				dupMode,
 				dupScope,
 				part.FileName(),
@@ -578,6 +657,7 @@ func (s *Server) handleShortcutUpload(w http.ResponseWriter, r *http.Request) {
 			r.Context(),
 			tok.AccountID,
 			parentID,
+			folderName,
 			dupMode,
 			dupScope,
 			rawName,

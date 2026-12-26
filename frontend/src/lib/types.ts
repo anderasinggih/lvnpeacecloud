@@ -312,6 +312,8 @@ export interface TransferItem {
   status: 'waiting' | 'active' | 'resuming' | 'paused' | 'done' | 'error' | 'skipped';
   uploadId?: string;
   error?: string;
+  source?: 'shortcut';
+  folderName?: string;
   createdAt: number;
   finishedAt?: number;
 }

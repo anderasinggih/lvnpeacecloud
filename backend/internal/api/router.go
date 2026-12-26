@@ -192,6 +192,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/shortcut/generate", s.requireOwner(s.handleGenerateShortcut))
 	mux.HandleFunc("PATCH /api/shortcut", s.requireOwner(s.handleUpdateShortcut))
 	mux.HandleFunc("DELETE /api/shortcut", s.requireOwner(s.handleDeleteShortcut))
+	mux.HandleFunc("GET /api/shortcut/transfers", s.requireOwner(s.handleListShortcutTransfers))
+	mux.HandleFunc("DELETE /api/shortcut/transfers/{id}", s.requireOwner(s.handleDeleteShortcutTransfer))
+	mux.HandleFunc("DELETE /api/shortcut/transfers", s.requireOwner(s.handleClearShortcutTransfers))
 	mux.HandleFunc("POST /api/shortcut/upload", s.handleShortcutUpload)
 
 	mux.Handle("/", s.spaHandler())
