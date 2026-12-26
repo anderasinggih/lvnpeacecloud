@@ -12,11 +12,10 @@ import { api } from '../../lib/api';
 import { formatBytes, formatDate } from '../../lib/format';
 import { hapticTap } from '../../lib/haptics';
 import { playTrash } from '../../lib/sounds';
-import type { AnalyticsReport, BurstGroup, FileRecord, FileTypeFilter } from '../../lib/types';
+import type { AnalyticsReport, FileRecord, FileTypeFilter } from '../../lib/types';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
 import { FileIcon, MacFolderIcon } from '../../ui/FileIcon';
 import { MediaThumb } from '../../ui/MediaThumb';
-import { BurstCullModal } from './BurstCullModal';
 
 interface DashboardViewProps {
   accountId: number;
@@ -26,6 +25,7 @@ interface DashboardViewProps {
   onFilterByType: (type: FileTypeFilter) => void;
   onOpenTrash: () => void;
   onOpenShares: () => void;
+  onOpenBurst: (burstKey: string) => void;
   onPreviewFile: (f: FileRecord) => void;
   onTrashFile: (f: FileRecord) => void;
   onRefresh?: () => void;
@@ -83,6 +83,7 @@ export function DashboardView({
   onFilterByType,
   onOpenTrash,
   onOpenShares,
+  onOpenBurst,
   onPreviewFile,
   onTrashFile,
   onRefresh,
@@ -96,7 +97,6 @@ export function DashboardView({
     fileIds?: string[];
   } | null>(null);
   const [confirmShots, setConfirmShots] = useState(false);
-  const [activeBurst, setActiveBurst] = useState<BurstGroup | null>(null);
   if (loading && !report) {
     return (
       <div className="w-full space-y-5">
@@ -615,10 +615,10 @@ export function DashboardView({
                         type="button"
                         onClick={() => {
                           hapticTap();
-                          setActiveBurst(grp);
+                          onOpenBurst(grp.key);
                         }}
                         style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
-                        className="h-7 px-3 rounded-full text-[11px] font-semibold hover:brightness-95 cursor-pointer shrink-0 whitespace-nowrap"
+                        className="h-7 px-3 rounded-full text-[11px] font-semibold whitespace-nowrap hover:brightness-95 cursor-pointer shrink-0"
                       >
                         Pick Best
                       </button>
@@ -630,7 +630,7 @@ export function DashboardView({
                           type="button"
                           onClick={() => {
                             hapticTap();
-                            setActiveBurst(grp);
+                            onOpenBurst(grp.key);
                           }}
                           className="w-12 h-12 rounded-xl overflow-hidden bg-zinc-900 shrink-0 cursor-pointer active:scale-95 transition-transform"
                         >
@@ -645,7 +645,7 @@ export function DashboardView({
                       {grp.files.length > 6 && (
                         <button
                           type="button"
-                          onClick={() => setActiveBurst(grp)}
+                          onClick={() => onOpenBurst(grp.key)}
                           style={{ background: 'var(--surface)', color: 'var(--ink-2)' }}
                           className="w-12 h-12 rounded-xl text-[11px] font-semibold shrink-0 flex items-center justify-center cursor-pointer"
                         >
@@ -757,18 +757,6 @@ export function DashboardView({
           )}
         </div>
       </div>
-
-      <BurstCullModal
-        accountId={accountId}
-        group={activeBurst}
-        onClose={() => setActiveBurst(null)}
-        onPreviewFile={onPreviewFile}
-        onCompleted={() => {
-          setActiveBurst(null);
-          onRefresh?.();
-        }}
-        onToast={onToast}
-      />
     </div>
   );
 }

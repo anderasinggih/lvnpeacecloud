@@ -284,6 +284,12 @@ export const api = {
       method: 'POST',
       headers: withAccount(accountId),
     }),
+  dismissBurst: (accountId: number, burstKey: string) =>
+    request<{ ok: boolean }>('/api/analytics/bursts/dismiss', {
+      method: 'POST',
+      headers: withAccount(accountId),
+      body: JSON.stringify({ burstKey }),
+    }),
   getSemanticStatus: (accountId: number) =>
     request<{
       configured: boolean;

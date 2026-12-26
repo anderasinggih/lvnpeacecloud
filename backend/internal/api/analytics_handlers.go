@@ -176,3 +176,28 @@ func (s *Server) handleTrashOldScreenshots(w http.ResponseWriter, r *http.Reques
 		"reclaimedBytes": reclaimed.Load(),
 	})
 }
+
+func (s *Server) handleDismissBurst(w http.ResponseWriter, r *http.Request) {
+	accountID, err := s.resolveAccountID(r)
+	if err != nil || accountID == 0 {
+		writeError(w, http.StatusBadRequest, "account required")
+		return
+	}
+	var body struct {
+		BurstKey string `json:"burstKey"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	key := strings.TrimSpace(body.BurstKey)
+	if key == "" {
+		writeError(w, http.StatusBadRequest, "burstKey required")
+		return
+	}
+	if err := s.db.DismissBurstGroup(r.Context(), accountID, key); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}

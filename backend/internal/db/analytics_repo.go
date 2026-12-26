@@ -537,7 +537,46 @@ func (d *DB) ListBurstGroups(ctx context.Context, accountID int64, includeProtec
 	if err != nil {
 		return nil, err
 	}
-	return detectBurstGroups(imgs), nil
+	groups := detectBurstGroups(imgs)
+	dismissed, err := d.ListDismissedBurstKeys(ctx, accountID)
+	if err != nil || len(dismissed) == 0 {
+		return groups, nil
+	}
+	filtered := make([]BurstGroup, 0, len(groups))
+	for _, g := range groups {
+		if !dismissed[g.Key] {
+			filtered = append(filtered, g)
+		}
+	}
+	return filtered, nil
+}
+
+func (d *DB) DismissBurstGroup(ctx context.Context, accountID int64, burstKey string) error {
+	burstKey = strings.TrimSpace(burstKey)
+	if burstKey == "" {
+		return nil
+	}
+	_, err := d.sql.ExecContext(ctx, `
+		INSERT IGNORE INTO dismissed_bursts (account_id, burst_key)
+		VALUES (?, ?)
+	`, accountID, burstKey)
+	return err
+}
+
+func (d *DB) ListDismissedBurstKeys(ctx context.Context, accountID int64) (map[string]bool, error) {
+	rows, err := d.sql.QueryContext(ctx, `SELECT burst_key FROM dismissed_bursts WHERE account_id = ?`, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]bool)
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err == nil && key != "" {
+			out[key] = true
+		}
+	}
+	return out, rows.Err()
 }
 
 func (d *DB) ListOldScreenshots(ctx context.Context, accountID int64, includeProtected bool, limit int) ([]model.FileRecord, error) {

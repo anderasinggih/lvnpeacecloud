@@ -112,6 +112,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/analytics", s.requireOwner(s.handleAnalytics))
 	mux.HandleFunc("POST /api/analytics/duplicates/trash", s.requireOwner(s.handleTrashDuplicates))
 	mux.HandleFunc("POST /api/analytics/screenshots/trash", s.requireOwner(s.handleTrashOldScreenshots))
+	mux.HandleFunc("POST /api/analytics/bursts/dismiss", s.requireOwner(s.handleDismissBurst))
 	mux.HandleFunc("GET /api/semantic/status", s.requireOwner(s.handleSemanticStatus))
 	mux.HandleFunc("POST /api/semantic/reindex", s.requireOwner(s.handleSemanticReindex))
 	mux.HandleFunc("DELETE /api/semantic/index", s.requireOwner(s.handleSemanticClear))

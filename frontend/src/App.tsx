@@ -51,6 +51,9 @@ import { ToastPill } from './ui/ToastPill';
 const DashboardView = lazy(() =>
   import('./features/dashboard/DashboardView').then((m) => ({ default: m.DashboardView }))
 );
+const BurstReviewPage = lazy(() =>
+  import('./features/dashboard/BurstReviewPage').then((m) => ({ default: m.BurstReviewPage }))
+);
 const PhotosView = lazy(() =>
   import('./features/photos/PhotosView').then((m) => ({ default: m.PhotosView }))
 );
@@ -108,7 +111,7 @@ function AuthenticatedApp() {
   const [search, setSearch] = useState(() => parseRoute(window.location.pathname, window.location.search).search);
   const lastNonSettingsUrl = useRef<string>('/');
 
-  const { isSettings: isSettingsRoute, settingsTab = 'general', section, folderId, activeTagId, fileType } = route;
+  const { isSettings: isSettingsRoute, settingsTab = 'general', burstKey, section, folderId, activeTagId, fileType } = route;
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
@@ -1155,7 +1158,7 @@ function AuthenticatedApp() {
   }, [accId, activeAccount?.rootFolderId, clipboard, crumbs, folderId, handleMoveFilesToFolder, refreshData, section, showToast]);
 
   const { pullPx, pulling: pullDragging, refreshing: pullRefreshing, readyToRelease } = usePullToRefresh({
-    enabled: authenticated && Boolean(activeAccount) && !isSettingsRoute && !selectMode,
+    enabled: authenticated && Boolean(activeAccount) && !isSettingsRoute && !burstKey && !selectMode,
     containerRef: mainScrollRef,
     onRefresh: async () => {
       if (!accId) return;
@@ -1273,6 +1276,66 @@ function AuthenticatedApp() {
         status={authQuery.data}
         onUnlocked={() => void qc.invalidateQueries({ queryKey: ['auth-status'] })}
       />
+    );
+  }
+
+  if (burstKey && !isMember && activeAccount) {
+    const burstGroup =
+      (analyticsQuery.data?.bursts || []).find((b) => b.key === burstKey) || null;
+    return (
+      <>
+        <Suspense
+          fallback={
+            <div className="min-h-[100svh] md:h-full flex items-center justify-center" style={{ background: 'var(--bg)' }}>
+              <div className="h-2.5 w-24 rounded-full skeleton-shimmer" />
+            </div>
+          }
+        >
+          <BurstReviewPage
+            accountId={accId}
+            burstKey={burstKey}
+            group={burstGroup}
+            loading={analyticsQuery.isLoading}
+            onBack={() =>
+              navigateRoute({
+                isSettings: false,
+                section: 'dashboard',
+                folderId: 'root',
+                activeTagId: null,
+                fileType: 'all',
+                search: '',
+              })
+            }
+            onPreviewFile={(f) => setPreviewFile(f)}
+            onCompleted={refreshData}
+            onToast={showToast}
+          />
+          {previewFile && (() => {
+            const list = burstGroup?.files || [];
+            const idx = list.findIndex((f) => f.id === previewFile.id);
+            const prevFile = idx >= 0 && list.length > 1 ? list[(idx - 1 + list.length) % list.length] : null;
+            const nextFile = idx >= 0 && list.length > 1 ? list[(idx + 1) % list.length] : null;
+            return (
+              <MediaPreviewModal
+                accountId={accId}
+                file={previewFile}
+                liveVideoFile={null}
+                prevFile={prevFile}
+                nextFile={nextFile}
+                onClose={() => setPreviewFile(null)}
+                onStep={(dir) => {
+                  if (idx < 0 || list.length <= 1) return;
+                  setPreviewFile(list[(idx + dir + list.length) % list.length]);
+                }}
+                onDownload={(f) => void startDownload(f)}
+                onNativeShare={(f) => void handleNativeShare([f])}
+                onToast={showToast}
+              />
+            );
+          })()}
+        </Suspense>
+        <ToastPill message={toastMsg} />
+      </>
     );
   }
 
@@ -1684,6 +1747,17 @@ function AuthenticatedApp() {
                         }}
                         onOpenTrash={() => handleSelectSection('trash')}
                         onOpenShares={() => handleSelectSection('shares')}
+                        onOpenBurst={(key) =>
+                          navigateRoute({
+                            isSettings: false,
+                            burstKey: key,
+                            section: 'dashboard',
+                            folderId: 'root',
+                            activeTagId: null,
+                            fileType: 'all',
+                            search: '',
+                          })
+                        }
                         onPreviewFile={(f) => setPreviewFile(f)}
                         onTrashFile={(f) => void handleTrashFile(f)}
                         onRefresh={refreshData}

@@ -3,6 +3,7 @@ import type { FileTypeFilter, Section, SettingsTab } from './types';
 export interface AppRoute {
   isSettings: boolean;
   settingsTab?: SettingsTab;
+  burstKey?: string;
   section: Section;
   folderId: string;
   activeTagId: number | null;
@@ -35,6 +36,20 @@ export function parseRoute(pathname: string, searchStr: string): AppRoute {
       isSettings: true,
       settingsTab: parseSettingsTab(seg),
       section: 'drive',
+      folderId: 'root',
+      activeTagId: null,
+      fileType: 'all',
+      search: '',
+    };
+  }
+
+  const burstMatch = cleanPath.match(/^\/burst\/([^/]+)$/);
+  if (burstMatch) {
+    return {
+      isSettings: false,
+      settingsTab: 'general',
+      burstKey: decodeURIComponent(burstMatch[1]),
+      section: 'dashboard',
       folderId: 'root',
       activeTagId: null,
       fileType: 'all',
@@ -101,6 +116,7 @@ export function parseRoute(pathname: string, searchStr: string): AppRoute {
 
 export function buildRouteUrl(route: AppRoute): string {
   if (route.isSettings) return `/settings/${route.settingsTab || 'general'}`;
+  if (route.burstKey) return `/burst/${encodeURIComponent(route.burstKey)}`;
 
   let path = '/';
   if (route.activeTagId) {

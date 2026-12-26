@@ -41,6 +41,7 @@ export function usePullToRefresh({ enabled, containerRef, onRefresh }: UsePullTo
 
     const onStart = (e: TouchEvent) => {
       if (window.innerWidth >= 768 || refreshingRef.current || e.touches.length !== 1) return;
+      if (document.body.style.overflow === 'hidden') return;
       if (getScrollTop() > 2) return;
       startY.current = e.touches[0].clientY;
       startX.current = e.touches[0].clientX;
