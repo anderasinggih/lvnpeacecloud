@@ -1333,36 +1333,53 @@ function AuthenticatedApp() {
     );
   }
 
+  const triggerFilePicker = () => {
+    if (!guardWrite()) return;
+    const input = fileInputRef.current;
+    if (!input) return;
+    input.value = '';
+    input.click();
+  };
+
   return (
     <div className="min-h-[100svh] md:h-full md:overflow-hidden flex flex-col" style={{ background: 'var(--bg)' }}>
       <input
         ref={fileInputRef}
         type="file"
         multiple
-        className="hidden"
+        tabIndex={-1}
+        aria-hidden="true"
+        className="sr-only"
         onChange={(e) => {
-          void uploadItems(extractInputFiles(e.target.files));
-          e.target.value = '';
+          const picked = extractInputFiles(e.target.files);
+          if (picked.length > 0) {
+            void uploadItems(picked);
+          }
         }}
       />
       <input
         ref={folderInputRef}
         type="file"
         multiple
+        tabIndex={-1}
+        aria-hidden="true"
         {...({ webkitdirectory: '' } as Record<string, string>)}
-        className="hidden"
+        className="sr-only"
         onChange={(e) => {
-          void uploadItems(extractInputFiles(e.target.files));
-          e.target.value = '';
+          const picked = extractInputFiles(e.target.files);
+          if (picked.length > 0) {
+            void uploadItems(picked);
+          }
         }}
       />
       <input
         ref={resumeInputRef}
         type="file"
-        className="hidden"
+        tabIndex={-1}
+        aria-hidden="true"
+        className="sr-only"
         onChange={(e) => {
           handleResumePickedFile(e.target.files?.[0]);
-          e.target.value = '';
         }}
       />
 
@@ -1394,9 +1411,7 @@ function AuthenticatedApp() {
           canWrite={canWriteHere}
           accent={accent}
           onAccentChange={(a) => void handleAccentChange(a)}
-          onUploadClick={() => {
-            if (guardWrite()) fileInputRef.current?.click();
-          }}
+          onUploadClick={triggerFilePicker}
           onNewFolderClick={() => {
             if (guardWrite()) setNewFolderOpen(true);
           }}
@@ -1467,9 +1482,7 @@ function AuthenticatedApp() {
               }}
               onBack={() => window.history.back()}
               onForward={() => window.history.forward()}
-              onUploadFiles={() => {
-                if (guardWrite()) fileInputRef.current?.click();
-              }}
+              onUploadFiles={triggerFilePicker}
               onUploadFolder={() => {
                 if (guardWrite()) void openFolderPicker();
               }}
@@ -1856,9 +1869,7 @@ function AuthenticatedApp() {
         isMember={isMember}
         canWrite={canWriteHere}
         onSelectSection={handleSelectSection}
-        onUploadClick={() => {
-          if (guardWrite()) fileInputRef.current?.click();
-        }}
+        onUploadClick={triggerFilePicker}
       />
 
       {mobileSheetOpen && selectedFile && activeAccount && (
@@ -2028,9 +2039,7 @@ function AuthenticatedApp() {
             onNewFolder={() => {
               if (guardWrite()) setNewFolderOpen(true);
             }}
-            onUpload={() => {
-              if (guardWrite()) fileInputRef.current?.click();
-            }}
+            onUpload={triggerFilePicker}
             onUploadFolder={() => {
               if (guardWrite()) void openFolderPicker();
             }}

@@ -395,6 +395,20 @@ export function DocumentScannerModal({
 
   const busy = saving || ocrRunning || pages.some((p) => p.rendering);
 
+  const openCamera = () => {
+    const el = cameraInputRef.current;
+    if (!el) return;
+    el.value = '';
+    el.click();
+  };
+
+  const openGallery = () => {
+    const el = galleryInputRef.current;
+    if (!el) return;
+    el.value = '';
+    el.click();
+  };
+
   const hiddenInputs = (
     <>
       <input
@@ -402,10 +416,11 @@ export function DocumentScannerModal({
         type="file"
         accept="image/*"
         capture="environment"
-        className="hidden"
+        tabIndex={-1}
+        aria-hidden="true"
+        className="sr-only"
         onChange={(e) => {
           void addImageFiles(e.target.files);
-          e.target.value = '';
         }}
       />
       <input
@@ -413,10 +428,11 @@ export function DocumentScannerModal({
         type="file"
         accept="image/*"
         multiple
-        className="hidden"
+        tabIndex={-1}
+        aria-hidden="true"
+        className="sr-only"
         onChange={(e) => {
           void addImageFiles(e.target.files);
-          e.target.value = '';
         }}
       />
     </>
@@ -460,10 +476,7 @@ export function DocumentScannerModal({
           <div className="divide-y divide-[var(--border)]">
             <button
               type="button"
-              onClick={() => {
-                hapticTap();
-                cameraInputRef.current?.click();
-              }}
+              onClick={openCamera}
               className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-[var(--hover)] active:bg-[var(--hover)] transition-colors cursor-pointer text-left"
             >
               <span className="flex items-center gap-3 min-w-0">
@@ -475,10 +488,7 @@ export function DocumentScannerModal({
 
             <button
               type="button"
-              onClick={() => {
-                hapticTap();
-                galleryInputRef.current?.click();
-              }}
+              onClick={openGallery}
               className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-[var(--hover)] active:bg-[var(--hover)] transition-colors cursor-pointer text-left"
             >
               <span className="flex items-center gap-3 min-w-0">
@@ -713,10 +723,7 @@ export function DocumentScannerModal({
             <button
               type="button"
               disabled={busy}
-              onClick={() => {
-                hapticTap();
-                cameraInputRef.current?.click();
-              }}
+              onClick={openCamera}
               style={{ color: 'var(--ink-2)' }}
               className="py-1.5 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium active:opacity-60 disabled:opacity-35 cursor-pointer"
             >
@@ -727,10 +734,7 @@ export function DocumentScannerModal({
             <button
               type="button"
               disabled={busy}
-              onClick={() => {
-                hapticTap();
-                galleryInputRef.current?.click();
-              }}
+              onClick={openGallery}
               style={{ color: 'var(--ink-2)' }}
               className="py-1.5 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium active:opacity-60 disabled:opacity-35 cursor-pointer"
             >

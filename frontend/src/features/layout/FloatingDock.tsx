@@ -75,6 +75,7 @@ export function FloatingDock({
 
   const holdTimerRef = useRef<number | undefined>(undefined);
   const bounceTimerRef = useRef<number | undefined>(undefined);
+  const suppressClickUntilRef = useRef(0);
 
   const engine = useRef({
     x: createSpring(520, 40, 0, 0.05),
@@ -203,6 +204,9 @@ export function FloatingDock({
     const st = pointerState.current;
     if (!st || st.scrubbing) return;
     st.scrubbing = true;
+    try {
+      navRef.current?.setPointerCapture(st.id);
+    } catch {}
     hapticMedium();
     const relX = clientX - st.rectLeft - TRACK_PAD;
     const idx = clamp(Math.floor(relX / st.slotW), 0, items.length - 1);
@@ -227,10 +231,6 @@ export function FloatingDock({
     const relX = e.clientX - rect.left - TRACK_PAD;
     const downIdx = clamp(Math.floor(relX / sw), 0, items.length - 1);
 
-    try {
-      el.setPointerCapture(e.pointerId);
-    } catch {}
-
     pointerState.current = {
       id: e.pointerId,
       startX: e.clientX,
@@ -247,7 +247,7 @@ export function FloatingDock({
     holdTimerRef.current = window.setTimeout(() => {
       const cur = pointerState.current;
       if (cur) enterScrub(cur.lastX);
-    }, 110);
+    }, 180);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -307,8 +307,23 @@ export function FloatingDock({
       return;
     }
 
-    if (!wasScrub) hapticTap();
+    if (wasScrub) {
+      suppressClickUntilRef.current = performance.now() + 320;
+    }
+
     const target = items[chosenIdx];
+    if (!wasScrub && target?.isUpload) {
+      if (activeIdx >= 0 && slotW > 0) {
+        engine.x.target = activeIdx * slotW;
+        engine.visible.target = 1;
+      } else {
+        engine.visible.target = 0;
+      }
+      loop.kick();
+      return;
+    }
+
+    if (!wasScrub) hapticTap();
     if (target && !target.isUpload && slotW > 0) {
       engine.x.target = chosenIdx * slotW;
       engine.visible.target = 1;
@@ -379,6 +394,11 @@ export function FloatingDock({
                 aria-label={item.isUpload ? 'Upload files' : item.label}
                 aria-current={!item.isUpload && activeIdx === idx ? 'page' : undefined}
                 disabled={disabled}
+                onClick={() => {
+                  if (!item.isUpload) return;
+                  if (performance.now() < suppressClickUntilRef.current) return;
+                  commitSlot(idx);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
