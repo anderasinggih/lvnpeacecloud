@@ -5,6 +5,7 @@ import { formatRelative } from '../../lib/format';
 import { hapticTap } from '../../lib/haptics';
 import type { FileRecord, MemberProfile } from '../../lib/types';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
+import { NativeSwitch } from '../../ui/NativeSwitch';
 
 const PASS_WORDS = [
   'amber', 'breeze', 'cedar', 'cloud', 'coral', 'dawn', 'ember', 'fern',
@@ -482,25 +483,11 @@ export function FamilyAccessDeck({ activeAccountId, onToast }: FamilyAccessDeckP
                 Only inside allowed folders · Permanent delete is always Owner-only
               </div>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={canTrashOwn}
-              onClick={() => {
-                hapticTap();
-                setCanTrashOwn((v) => !v);
-              }}
-              style={{
-                background: canTrashOwn ? 'var(--primary)' : 'var(--surface)',
-                borderColor: canTrashOwn ? 'var(--primary)' : 'var(--border)',
-              }}
-              className="w-11 h-6 rounded-full border p-0.5 transition-colors flex items-center cursor-pointer shrink-0"
-            >
-              <span
-                className="w-5 h-5 rounded-full bg-white shadow-sm transition-transform"
-                style={{ transform: canTrashOwn ? 'translateX(19px)' : 'translateX(0px)' }}
-              />
-            </button>
+            <NativeSwitch
+              checked={canTrashOwn}
+              ariaLabel="Allow Move to Trash"
+              onChange={setCanTrashOwn}
+            />
           </div>
 
           <div className="p-4 flex justify-end gap-2">

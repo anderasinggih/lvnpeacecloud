@@ -3,20 +3,14 @@ import type { RefObject } from 'react';
 import { LiquiGlass } from '@liqui-design/glass';
 import {
   ArrowUpDown,
-  CheckSquare,
   ChevronLeft,
   ChevronRight,
   Cloud,
   Ellipsis,
-  FolderPlus,
-  FolderUp,
   LayoutGrid,
   List,
   PanelRight,
-  RefreshCw,
-  ScanLine,
   Search,
-  Upload,
   X,
 } from 'lucide-react';
 import type { Account, ViewMode } from '../../lib/types';
@@ -101,10 +95,10 @@ export function FloatingHeader({
   resetScrollKey = '',
 }: FloatingHeaderProps) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const menuWrapRef = useRef<HTMLDivElement>(null);
-  const [openMenu, setOpenMenu] = useState<'more' | null>(null);
   const [searchFocused, setSearchFocused] = useState(false);
   const [scrollHidden, setScrollHidden] = useState(false);
+  const isIOS =
+    typeof navigator !== 'undefined' && /iPad|iPhone|iPod/i.test(navigator.userAgent);
 
   useEffect(() => {
     setScrollHidden(false);
@@ -172,7 +166,6 @@ export function FloatingHeader({
     !selectMode &&
     !searchFocused &&
     search.length === 0 &&
-    !openMenu &&
     !statusMessage;
 
   useEffect(() => {
@@ -180,24 +173,11 @@ export function FloatingHeader({
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         inputRef.current?.focus();
-      } else if (e.key === 'Escape' && openMenu) {
-        setOpenMenu(null);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [openMenu]);
-
-  useEffect(() => {
-    if (!openMenu) return;
-    const onDown = (e: MouseEvent) => {
-      if (menuWrapRef.current && !menuWrapRef.current.contains(e.target as Node)) {
-        setOpenMenu(null);
-      }
-    };
-    window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
-  }, [openMenu]);
+  }, []);
 
   const iconBtn =
     'h-8 w-8 rounded-full flex items-center justify-center hover:bg-[var(--hover)] cursor-pointer transition-colors shrink-0';
@@ -378,7 +358,7 @@ export function FloatingHeader({
           </div>
         </div>
 
-        <div ref={menuWrapRef} className="relative flex items-center gap-0.5 shrink-0">
+        <div className="relative flex items-center gap-0.5 shrink-0">
           {showFileControls && (
             <>
               <div className="h-4 w-px mx-1" style={{ background: 'var(--border)' }} />
@@ -446,115 +426,45 @@ export function FloatingHeader({
                 <PanelRight size={15} />
               </button>
 
-              <button
-                type="button"
+              <div
                 title="Actions"
-                aria-label="Actions"
-                onClick={() => {
-                  hapticTap();
-                  setOpenMenu((m) => (m === 'more' ? null : 'more'));
-                }}
-                style={{
-                  background: openMenu === 'more' ? 'var(--primary-soft)' : 'transparent',
-                  color: openMenu === 'more' ? 'var(--primary)' : 'var(--ink-2)',
-                }}
-                className={iconBtn}
+                style={{ color: 'var(--ink-2)' }}
+                className={`relative ${iconBtn}`}
               >
-                <Ellipsis size={15} />
-              </button>
-            </>
-          )}
-
-          {openMenu === 'more' && (
-            <div className="ios-pop-in absolute right-0 top-12 w-48 z-40">
-              <LiquiGlass
-                radius={16}
-                frost={0.44}
-                refraction={40}
-                bezel={12}
-                elevated
-                className="w-full"
-                contentClassName="max-h-[70dvh] overflow-y-auto p-1.5 text-xs"
-              >
-              {canWrite && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpenMenu(null);
-                      onNewFolder();
-                    }}
-                    className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 hover:bg-[var(--hover)] cursor-pointer"
-                  >
-                    <FolderPlus size={14} style={{ color: 'var(--ink-2)' }} />
-                    <span>New Folder</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpenMenu(null);
-                      onUploadFiles();
-                    }}
-                    className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 hover:bg-[var(--hover)] cursor-pointer"
-                  >
-                    <Upload size={14} style={{ color: 'var(--ink-2)' }} />
-                    <span>Upload Files</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpenMenu(null);
-                      onUploadFolder();
-                    }}
-                    className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 hover:bg-[var(--hover)] cursor-pointer"
-                  >
-                    <FolderUp size={14} style={{ color: 'var(--ink-2)' }} />
-                    <span>Upload Folder</span>
-                  </button>
-                  {onScanDocument && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOpenMenu(null);
-                        onScanDocument();
-                      }}
-                      className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 hover:bg-[var(--hover)] cursor-pointer"
-                    >
-                      <ScanLine size={14} style={{ color: 'var(--ink-2)' }} />
-                      <span>Scan Document</span>
-                    </button>
-                  )}
-
-                  <div className="my-1 b-t" />
-                </>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenu(null);
-                  onSelectAll();
-                }}
-                className="hidden md:flex w-full px-2.5 py-1.5 rounded-lg items-center gap-2.5 hover:bg-[var(--hover)] cursor-pointer"
-              >
-                <CheckSquare size={14} style={{ color: 'var(--ink-2)' }} />
-                <span>Select All</span>
-              </button>
-              {!isMember && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    onSyncNow();
+                <Ellipsis size={15} className="pointer-events-none" />
+                <select
+                  aria-label="Actions"
+                  value=""
+                  onChange={(e) => {
+                    const act = e.target.value;
+                    e.currentTarget.value = '';
+                    if (act === 'new_folder') onNewFolder();
+                    else if (act === 'scan') onScanDocument?.();
+                    else if (act === 'upload_files') onUploadFiles();
+                    else if (act === 'upload_folder') onUploadFolder();
+                    else if (act === 'select_all') onSelectAll();
+                    else if (act === 'sync') onSyncNow();
                   }}
-                  className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 hover:bg-[var(--hover)] cursor-pointer"
+                  className="absolute inset-0 w-full h-full opacity-0 text-[16px] cursor-pointer"
                 >
-                  <RefreshCw size={14} style={{ color: 'var(--ink-2)' }} />
-                  <span>Sync Now</span>
-                </button>
-              )}
-              </LiquiGlass>
-            </div>
+                  <option value="" disabled hidden>
+                    Actions
+                  </option>
+                  {canWrite && (
+                    <optgroup label="Create & Upload">
+                      <option value="new_folder">New Folder</option>
+                      {onScanDocument && <option value="scan">Scan Document</option>}
+                      <option value="upload_files">Upload Files</option>
+                      {!isIOS && <option value="upload_folder">Upload Folder</option>}
+                    </optgroup>
+                  )}
+                  <optgroup label="Workspace">
+                    {!isIOS && <option value="select_all">Select All</option>}
+                    {!isMember && <option value="sync">Sync Now</option>}
+                  </optgroup>
+                </select>
+              </div>
+            </>
           )}
         </div>
         </LiquiGlass>

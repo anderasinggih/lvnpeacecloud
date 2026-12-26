@@ -20,6 +20,7 @@ import {
   type ScanFilter,
 } from '../../lib/pdfBuilder';
 import { playDrop } from '../../lib/sounds';
+import { NativeSwitch } from '../../ui/NativeSwitch';
 
 interface DocumentScannerModalProps {
   open: boolean;
@@ -598,16 +599,15 @@ export function DocumentScannerModal({
                 {ocrRunning ? ocrStatus : ocrText ? `Extracted Text (${ocrText.length})` : 'Searchable Text (OCR)'}
               </span>
               <div className="flex items-center gap-3 shrink-0">
-                <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" style={{ color: 'var(--ink-2)' }}>
-                  <input
-                    type="checkbox"
+                <div className="inline-flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--ink-2)' }}>
+                  <span>Auto</span>
+                  <NativeSwitch
                     checked={autoOcr}
                     disabled={saving}
-                    onChange={(e) => setAutoOcr(e.target.checked)}
-                    className="accent-[var(--primary)]"
+                    ariaLabel="Auto OCR on save"
+                    onChange={setAutoOcr}
                   />
-                  <span>Auto</span>
-                </label>
+                </div>
                 <button
                   type="button"
                   disabled={busy}

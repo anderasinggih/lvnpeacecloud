@@ -36,6 +36,7 @@ import type {
 } from '../../lib/types';
 import { AccentPicker } from '../../ui/AccentPicker';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
+import { NativeSwitch } from '../../ui/NativeSwitch';
 import { AboutSettingsTab } from './AboutSettingsTab';
 import { FamilyAccessDeck } from './FamilyAccessDeck';
 import { SecuritySettingsTab } from './SecuritySettingsTab';
@@ -392,27 +393,15 @@ export function SettingsPage({
                 Audio feedback for actions
               </div>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={soundsOn}
-              onClick={() => {
-                const next = !soundsOn;
+            <NativeSwitch
+              checked={soundsOn}
+              ariaLabel="Sound Effects"
+              onChange={(next) => {
                 setSoundsOn(next);
                 setSoundsEnabled(next);
                 if (next) playDrop();
               }}
-              style={{
-                background: soundsOn ? 'var(--primary)' : 'var(--surface)',
-                borderColor: soundsOn ? 'var(--primary)' : 'var(--border)',
-              }}
-              className="w-11 h-6 rounded-full border p-0.5 transition-colors flex items-center cursor-pointer shrink-0"
-            >
-              <span
-                className="w-5 h-5 rounded-full bg-white shadow-sm transition-transform"
-                style={{ transform: soundsOn ? 'translateX(19px)' : 'translateX(0px)' }}
-              />
-            </button>
+            />
           </div>
         </div>
       </div>
@@ -659,15 +648,14 @@ export function SettingsPage({
               </div>
 
               {orgConfigured && (
-                <label className="flex items-center justify-between gap-3 pt-1 text-xs cursor-pointer">
+                <div className="flex items-center justify-between gap-3 pt-1 text-xs">
                   <span style={{ color: 'var(--ink-2)' }}>Include photo descriptions (uses small thumbnails)</span>
-                  <input
-                    type="checkbox"
+                  <NativeSwitch
                     checked={semVisual}
-                    onChange={(e) => setSemVisual(e.target.checked)}
-                    className="accent-blue-600 w-4 h-4 shrink-0"
+                    ariaLabel="Include photo descriptions"
+                    onChange={setSemVisual}
                   />
-                </label>
+                </div>
               )}
             </div>
           )}
@@ -1109,13 +1097,13 @@ export function SettingsPage({
                   Permanently remove trashed items older than 30 days
                 </div>
               </div>
-              <input
-                type="checkbox"
+              <NativeSwitch
                 checked={Boolean(
                   accounts.find((a) => a.id === activeAccountId)?.autoCleanTrashDays
                 )}
-                onChange={async (e) => {
-                  const days = e.target.checked ? 30 : 0;
+                ariaLabel="Auto-Clean Trash (30 Days)"
+                onChange={async (enabled) => {
+                  const days = enabled ? 30 : 0;
                   try {
                     await api.updateAutoCleanTrash(activeAccountId, days);
                     onAccountsChanged();
@@ -1124,7 +1112,6 @@ export function SettingsPage({
                     onToast(err instanceof Error ? err.message : 'Failed to update');
                   }
                 }}
-                className="accent-blue-600 w-4 h-4 shrink-0 cursor-pointer"
               />
             </div>
 
