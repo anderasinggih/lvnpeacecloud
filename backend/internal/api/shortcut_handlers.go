@@ -614,7 +614,10 @@ func (s *Server) handleShortcutUpload(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "failed reading upload part")
 				return
 			}
-			if part.FileName() == "" && part.FormName() != "file" && part.FormName() != "files" {
+			partCT := strings.ToLower(part.Header.Get("Content-Type"))
+			if part.FileName() == "" && part.FormName() != "file" && part.FormName() != "files" &&
+				!strings.HasPrefix(partCT, "image/") && !strings.HasPrefix(partCT, "video/") &&
+				!strings.HasPrefix(partCT, "audio/") && !strings.HasPrefix(partCT, "application/") {
 				_ = part.Close()
 				continue
 			}
