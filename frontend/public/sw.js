@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'lvn-cloud-shell-v8';
+const SHELL_CACHE = 'lvn-cloud-shell-v9';
 const THUMB_CACHE = 'lvn-cloud-thumbs-v1';
 const OFFLINE_CACHE = 'lvn-cloud-offline-v1';
 const API_CACHE = 'lvn-cloud-api-v1';
@@ -36,6 +36,37 @@ async function trimThumbCache(cache) {
   await Promise.all(keys.slice(0, excess).map((k) => cache.delete(k)));
 }
 
+async function buildOfflineRangeResponse(request, cachedResp) {
+  const rangeHeader = request.headers.get('range');
+  if (!rangeHeader) return cachedResp;
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+  if (!match) return cachedResp;
+
+  const blob = await cachedResp.blob();
+  const total = blob.size;
+  if (total === 0) return cachedResp;
+
+  let start = match[1] ? parseInt(match[1], 10) : 0;
+  let end = match[2] ? parseInt(match[2], 10) : total - 1;
+  if (!match[1] && match[2]) {
+    start = Math.max(0, total - end);
+    end = total - 1;
+  }
+  if (Number.isNaN(start) || Number.isNaN(end) || start >= total || start > end) {
+    return new Response(null, {
+      status: 416,
+      headers: { 'Content-Range': `bytes */${total}` },
+    });
+  }
+  end = Math.min(end, total - 1);
+  const sliced = blob.slice(start, end + 1);
+  const headers = new Headers(cachedResp.headers);
+  headers.set('Content-Range', `bytes ${start}-${end}/${total}`);
+  headers.set('Content-Length', String(sliced.size));
+  headers.set('Accept-Ranges', 'bytes');
+  return new Response(sliced, { status: 206, statusText: 'Partial Content', headers });
+}
+
 let writesSinceTrim = 0;
 
 self.addEventListener('fetch', (e) => {
@@ -54,7 +85,7 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(
       caches.open(OFFLINE_CACHE).then(async (cache) => {
         const hit = await cache.match(e.request.url);
-        if (hit) return hit;
+        if (hit) return buildOfflineRangeResponse(e.request, hit);
         return fetch(e.request);
       })
     );

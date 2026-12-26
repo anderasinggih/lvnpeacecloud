@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Check, MoreVertical, Play, Star } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, CheckCircle2, MoreVertical, Play, Star } from 'lucide-react';
 import { api } from '../../lib/api';
 import { getDraggedFileIds, isInternalDrag, LVN_DRAG_MIME } from '../../lib/folderUpload';
 import { formatBytes, formatDate, getExt } from '../../lib/format';
 import { hapticMedium, hapticTap } from '../../lib/haptics';
+import { listOfflineItems, subscribeOfflineVault } from '../../lib/offlineVault';
 import type { FileRecord, ViewMode } from '../../lib/types';
 import { FileIcon, MacFolderIcon } from '../../ui/FileIcon';
 import { MediaThumb } from '../../ui/MediaThumb';
@@ -106,6 +107,15 @@ export function FileBrowser({
 }: FileBrowserProps) {
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [renderLimit, setRenderLimit] = useState(INITIAL_FILE_RENDER);
+  const [offlineIds, setOfflineIds] = useState<Set<string>>(
+    () => new Set(listOfflineItems().map((x) => x.id))
+  );
+
+  useEffect(() => {
+    return subscribeOfflineVault(() =>
+      setOfflineIds(new Set(listOfflineItems().map((x) => x.id)))
+    );
+  }, []);
   const longPressTimer = useRef<number | undefined>(undefined);
   const longPressTriggered = useRef(false);
   const touchStartPos = useRef<{ x: number; y: number } | null>(null);
@@ -595,6 +605,11 @@ export function FileBrowser({
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 min-w-0">
                           <span className="truncate font-medium">{f.name}</span>
+                          {offlineIds.has(f.id) && (
+                            <span title="Available offline" className="shrink-0 inline-flex" style={{ color: 'var(--success)' }}>
+                              <CheckCircle2 size={12.5} />
+                            </span>
+                          )}
                           {f.tags && f.tags.length > 0 && (
                             <span className="inline-flex items-center gap-1 shrink-0">
                               {f.tags.map((t) => (
@@ -901,6 +916,15 @@ export function FileBrowser({
                   {f.starred && (
                     <span className="absolute top-2 right-2.5 text-xs" style={{ color: 'var(--warning)' }}>
                       ★
+                    </span>
+                  )}
+                  {offlineIds.has(f.id) && (
+                    <span
+                      title="Available offline"
+                      className="absolute bottom-1.5 right-1.5 w-5 h-5 rounded-full bg-black/55 backdrop-blur-xs flex items-center justify-center"
+                      style={{ color: 'var(--success)' }}
+                    >
+                      <CheckCircle2 size={11.5} />
                     </span>
                   )}
                 </div>

@@ -443,10 +443,15 @@ func (s *Server) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 	if !s.requireVaultForItem(w, r, accountID, fileID) {
 		return
 	}
+	targetName := fileID
+	if meta, err := s.db.GetFileMeta(r.Context(), accountID, fileID); err == nil && meta.Name != "" {
+		targetName = meta.Name
+	}
 	if err := s.provider.DeleteFile(r.Context(), accountID, fileID); err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	s.logSecurityEvent(r, "Owner", "delete_permanent", targetName)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -497,6 +502,9 @@ func (s *Server) handleBatchDeleteFiles(w http.ResponseWriter, r *http.Request) 
 	}
 	wg.Wait()
 
+	if deleted > 0 {
+		s.logSecurityEvent(r, "Owner", "delete_permanent", fmt.Sprintf("%d items deleted permanently", deleted))
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"deleted":   deleted,
 		"failed":    failed,

@@ -385,35 +385,16 @@ export function FloatingHeader({
 
               <button
                 type="button"
-                title="List view"
-                aria-label="List view"
+                title={view === 'grid' ? 'Switch to List view' : 'Switch to Grid view'}
+                aria-label={view === 'grid' ? 'Switch to List view' : 'Switch to Grid view'}
                 onClick={() => {
                   hapticTap();
-                  onViewChange('list');
+                  onViewChange(view === 'grid' ? 'list' : 'grid');
                 }}
-                style={{
-                  background: view === 'list' ? 'var(--primary-soft)' : 'transparent',
-                  color: view === 'list' ? 'var(--primary)' : 'var(--ink-3)',
-                }}
+                style={{ color: 'var(--ink-2)' }}
                 className={iconBtn}
               >
-                <List size={15} />
-              </button>
-              <button
-                type="button"
-                title="Grid view"
-                aria-label="Grid view"
-                onClick={() => {
-                  hapticTap();
-                  onViewChange('grid');
-                }}
-                style={{
-                  background: view === 'grid' ? 'var(--primary-soft)' : 'transparent',
-                  color: view === 'grid' ? 'var(--primary)' : 'var(--ink-3)',
-                }}
-                className={iconBtn}
-              >
-                <LayoutGrid size={15} />
+                {view === 'grid' ? <List size={15.5} /> : <LayoutGrid size={15.5} />}
               </button>
 
               <button
@@ -596,7 +577,7 @@ export function FloatingHeader({
                   setOpenMenu(null);
                   onSelectAll();
                 }}
-                className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 hover:bg-[var(--hover)] cursor-pointer"
+                className="hidden md:flex w-full px-2.5 py-1.5 rounded-lg items-center gap-2.5 hover:bg-[var(--hover)] cursor-pointer"
               >
                 <CheckSquare size={14} style={{ color: 'var(--ink-2)' }} />
                 <span>Select All</span>

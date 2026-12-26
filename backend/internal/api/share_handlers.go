@@ -89,6 +89,12 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "slug already exists or failed to create share link")
 		return
 	}
+	p := principalFromRequest(r)
+	actor := "Owner"
+	if !p.IsOwner && p.Member != nil && p.Member.DisplayName != "" {
+		actor = p.Member.DisplayName
+	}
+	s.logSecurityEvent(r, actor, "share_created", "/s/"+link.Slug)
 	writeJSON(w, http.StatusCreated, link)
 }
 
@@ -107,6 +113,7 @@ func (s *Server) handleDeleteShare(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.logSecurityEvent(r, "Owner", "share_revoked", "Link #"+strconv.FormatInt(id, 10))
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

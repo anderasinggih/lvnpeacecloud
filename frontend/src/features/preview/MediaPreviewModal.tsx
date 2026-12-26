@@ -393,7 +393,7 @@ export function MediaPreviewModal({
             type="button"
             title="Previous"
             onClick={() => onStep(-1)}
-            className="h-8 w-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+            className="hidden sm:flex h-8 w-8 rounded-full bg-white/10 hover:bg-white/20 items-center justify-center cursor-pointer"
           >
             <ChevronLeft size={16} />
           </button>
@@ -401,7 +401,7 @@ export function MediaPreviewModal({
             type="button"
             title="Next"
             onClick={() => onStep(1)}
-            className="h-8 w-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+            className="hidden sm:flex h-8 w-8 rounded-full bg-white/10 hover:bg-white/20 items-center justify-center cursor-pointer"
           >
             <ChevronRight size={16} />
           </button>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Cloud, Lock, RefreshCw, X } from 'lucide-react';
 import { ApiError, api } from './lib/api';
@@ -26,7 +26,6 @@ import { FileBrowser } from './features/files/FileBrowser';
 import { FinderPathBar } from './features/files/FinderPathBar';
 import { MobileBulkBar } from './features/files/MobileBulkBar';
 import { WorkspaceHeader } from './features/files/WorkspaceHeader';
-import { DashboardView } from './features/dashboard/DashboardView';
 import { ContextMenu, type ContextMenuState } from './features/files/ContextMenu';
 import { FileDetailContent } from './features/files/FileDetailPanel';
 import {
@@ -40,16 +39,26 @@ import {
   RenameModal,
 } from './features/files/FileModals';
 import { OrganizeModal } from './features/files/OrganizeModal';
-import { PhotosView } from './features/photos/PhotosView';
 import { extractLivePhotoPairs } from './features/photos/photoGrouping';
-import { MediaPreviewModal } from './features/preview/MediaPreviewModal';
 import { PublicSharePage, ShareCreateModal, SharesView } from './features/shares/SharesFeature';
-import { SettingsPage } from './features/settings/SettingsPage';
 import { TransfersView } from './features/transfers/TransfersView';
 import { TransferMiniPill } from './features/transfers/TransferMiniPill';
 import { UploadConflictModal } from './features/transfers/UploadConflictModal';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { ToastPill } from './ui/ToastPill';
+
+const DashboardView = lazy(() =>
+  import('./features/dashboard/DashboardView').then((m) => ({ default: m.DashboardView }))
+);
+const PhotosView = lazy(() =>
+  import('./features/photos/PhotosView').then((m) => ({ default: m.PhotosView }))
+);
+const MediaPreviewModal = lazy(() =>
+  import('./features/preview/MediaPreviewModal').then((m) => ({ default: m.MediaPreviewModal }))
+);
+const SettingsPage = lazy(() =>
+  import('./features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+);
 
 export default function App() {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
@@ -877,14 +886,26 @@ function AuthenticatedApp() {
     [accId, bulkBusy, clearSelection, refreshData, showToast]
   );
 
+  const livePhotoIndex = useMemo(() => extractLivePhotoPairs(files), [files]);
+
   const executeTrashFiles = useCallback(
     async (targets: FileRecord[]) => {
       if (!accId || targets.length === 0) return;
-      const ids = targets.map((f) => f.id);
+      const expanded = new Map<string, FileRecord>();
+      for (const f of targets) {
+        expanded.set(f.id, f);
+        if (section === 'photos') {
+          const companion = livePhotoIndex.liveVideoByPhotoId.get(f.id);
+          if (companion && companion.canTrash) {
+            expanded.set(companion.id, companion);
+          }
+        }
+      }
+      const ids = Array.from(expanded.keys());
       removeFilesOptimistically(ids);
       clearSelection();
       playTrash();
-      showToast(ids.length === 1 ? 'Moved to Trash' : `Moved ${ids.length} items to Trash`);
+      showToast(targets.length === 1 ? 'Moved to Trash' : `Moved ${targets.length} items to Trash`);
 
       void (async () => {
         try {
@@ -903,7 +924,7 @@ function AuthenticatedApp() {
         }
       })();
     },
-    [accId, clearSelection, refreshData, removeFilesOptimistically, showToast]
+    [accId, section, livePhotoIndex, clearSelection, refreshData, removeFilesOptimistically, showToast]
   );
 
   const openFolder = useCallback(
@@ -1165,8 +1186,6 @@ function AuthenticatedApp() {
     },
   });
 
-  const livePhotoIndex = useMemo(() => extractLivePhotoPairs(files), [files]);
-
   const previewables = useMemo(
     () =>
       files.filter(
@@ -1225,45 +1244,53 @@ function AuthenticatedApp() {
   if (isSettingsRoute && !isMember && authQuery.data) {
     return (
       <>
-        <SettingsPage
-          activeTab={settingsTab}
-          onTabChange={setSettingsTabRoute}
-          authStatus={authQuery.data}
-          theme={theme}
-          onThemeChange={setTheme}
-          view={view}
-          onViewChange={(v) => {
-            setView(v);
-            localStorage.setItem('lvn-view', v);
-          }}
-          sortBy={sortBy}
-          sortDir={sortDir}
-          onSortChange={handleSortChange}
-          autoLockMins={autoLockMins}
-          onAutoLockChange={(mins) => {
-            setAutoLockMins(mins);
-            localStorage.setItem('lvn-autoLockMins', String(mins));
-            showToast(mins === 0 ? 'Idle Auto-Lock disabled' : `Auto-Lock set to ${mins} minutes`);
-          }}
-          accounts={accounts}
-          activeAccountId={activeAccountId}
-          onSelectAccount={(id) => {
-            setActiveAccountId(id);
-            localStorage.setItem('lvn-accountId', String(id));
-            lastNonSettingsUrl.current = '/';
-            clearSelection();
-          }}
-          onAccountsChanged={refreshData}
-          onSyncNow={async (full) => {
-            if (!accId) return;
-            await api.triggerSync(accId, full);
-            showToast(full ? 'Full re-index started' : 'Syncing changes...');
-            refreshData();
-          }}
-          onLogout={handleLogout}
-          onBack={closeSettings}
-          onToast={showToast}
-        />
+        <Suspense
+          fallback={
+            <div className="min-h-[100svh] md:h-full flex items-center justify-center" style={{ background: 'var(--bg)' }}>
+              <div className="h-2.5 w-24 rounded-full skeleton-shimmer" />
+            </div>
+          }
+        >
+          <SettingsPage
+            activeTab={settingsTab}
+            onTabChange={setSettingsTabRoute}
+            authStatus={authQuery.data}
+            theme={theme}
+            onThemeChange={setTheme}
+            view={view}
+            onViewChange={(v) => {
+              setView(v);
+              localStorage.setItem('lvn-view', v);
+            }}
+            sortBy={sortBy}
+            sortDir={sortDir}
+            onSortChange={handleSortChange}
+            autoLockMins={autoLockMins}
+            onAutoLockChange={(mins) => {
+              setAutoLockMins(mins);
+              localStorage.setItem('lvn-autoLockMins', String(mins));
+              showToast(mins === 0 ? 'Idle Auto-Lock disabled' : `Auto-Lock set to ${mins} minutes`);
+            }}
+            accounts={accounts}
+            activeAccountId={activeAccountId}
+            onSelectAccount={(id) => {
+              setActiveAccountId(id);
+              localStorage.setItem('lvn-accountId', String(id));
+              lastNonSettingsUrl.current = '/';
+              clearSelection();
+            }}
+            onAccountsChanged={refreshData}
+            onSyncNow={async (full) => {
+              if (!accId) return;
+              await api.triggerSync(accId, full);
+              showToast(full ? 'Full re-index started' : 'Syncing changes...');
+              refreshData();
+            }}
+            onLogout={handleLogout}
+            onBack={closeSettings}
+            onToast={showToast}
+          />
+        </Suspense>
         <ToastPill message={toastMsg} />
       </>
     );
@@ -1579,55 +1606,59 @@ function AuthenticatedApp() {
                       onClearLogs={clearLogs}
                     />
                   ) : section === 'dashboard' && !trimmedSearch ? (
-                    <DashboardView
-                      accountId={accId}
-                      report={analyticsQuery.data}
-                      loading={analyticsQuery.isLoading}
-                      onOpenFolder={openFolder}
-                      onFilterByType={(type) => {
-                        navigateRoute({
-                          isSettings: false,
-                          section: 'drive',
-                          folderId: 'root',
-                          activeTagId: null,
-                          fileType: type,
-                          search: '',
-                        });
-                        if (type === 'image') setView('grid');
-                        clearSelection();
-                      }}
-                      onOpenTrash={() => handleSelectSection('trash')}
-                      onOpenShares={() => handleSelectSection('shares')}
-                      onPreviewFile={(f) => setPreviewFile(f)}
-                      onTrashFile={(f) => void handleTrashFile(f)}
-                      onRefresh={refreshData}
-                      onToast={showToast}
-                    />
+                    <Suspense fallback={<div className="h-48 rounded-2xl skeleton-shimmer" />}>
+                      <DashboardView
+                        accountId={accId}
+                        report={analyticsQuery.data}
+                        loading={analyticsQuery.isLoading}
+                        onOpenFolder={openFolder}
+                        onFilterByType={(type) => {
+                          navigateRoute({
+                            isSettings: false,
+                            section: 'drive',
+                            folderId: 'root',
+                            activeTagId: null,
+                            fileType: type,
+                            search: '',
+                          });
+                          if (type === 'image') setView('grid');
+                          clearSelection();
+                        }}
+                        onOpenTrash={() => handleSelectSection('trash')}
+                        onOpenShares={() => handleSelectSection('shares')}
+                        onPreviewFile={(f) => setPreviewFile(f)}
+                        onTrashFile={(f) => void handleTrashFile(f)}
+                        onRefresh={refreshData}
+                        onToast={showToast}
+                      />
+                    </Suspense>
                   ) : section === 'photos' && !trimmedSearch ? (
-                    <PhotosView
-                      accountId={accId}
-                      files={files}
-                      loading={filesQuery.isLoading}
-                      gridScale={gridScale}
-                      selectMode={selectMode}
-                      selectedIds={selectedIds}
-                      showPeople={!isMember}
-                      onSelect={handleSelectFile}
-                      onToggleSelect={handleToggleSelect}
-                      onLongPressSelect={handleLongPressSelect}
-                      onBatchSelectChange={setSelectedIds}
-                      onPreview={(f) => setPreviewFile(f)}
-                      onContextMenu={(e, f) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        if (!selectedIds.has(f.id)) {
-                          setSelectedIds(new Set([f.id]));
-                          setLastSelectedId(f.id);
-                        }
-                        setContextMenu({ x: e.clientX, y: e.clientY, file: f });
-                      }}
-                      onToast={showToast}
-                    />
+                    <Suspense fallback={<div className="h-64 rounded-2xl skeleton-shimmer" />}>
+                      <PhotosView
+                        accountId={accId}
+                        files={files}
+                        loading={filesQuery.isLoading}
+                        gridScale={gridScale}
+                        selectMode={selectMode}
+                        selectedIds={selectedIds}
+                        showPeople={!isMember}
+                        onSelect={handleSelectFile}
+                        onToggleSelect={handleToggleSelect}
+                        onLongPressSelect={handleLongPressSelect}
+                        onBatchSelectChange={setSelectedIds}
+                        onPreview={(f) => setPreviewFile(f)}
+                        onContextMenu={(e, f) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (!selectedIds.has(f.id)) {
+                            setSelectedIds(new Set([f.id]));
+                            setLastSelectedId(f.id);
+                          }
+                          setContextMenu({ x: e.clientX, y: e.clientY, file: f });
+                        }}
+                        onToast={showToast}
+                      />
+                    </Suspense>
                   ) : section === 'shares' && !trimmedSearch ? (
                     <SharesView
                       shares={sharesQuery.data?.shares || []}
@@ -1970,22 +2001,26 @@ function AuthenticatedApp() {
               localStorage.setItem('lvn-view', next);
             }}
           />
-          <MediaPreviewModal
-            accountId={accId}
-            file={previewFile}
-            liveVideoFile={previewFile ? livePhotoIndex.liveVideoByPhotoId.get(previewFile.id) || null : null}
-            prevFile={previewNeighbors.prev}
-            nextFile={previewNeighbors.next}
-            onClose={() => setPreviewFile(null)}
-            onStep={handleStepPreview}
-            onDownload={(f) => void startDownload(f)}
-            onNativeShare={(f) => void handleNativeShare([f])}
-            onExtract={(f) => {
-              setPreviewFile(null);
-              void handleExtractArchive(f);
-            }}
-            onToast={showToast}
-          />
+          {previewFile && (
+            <Suspense fallback={null}>
+              <MediaPreviewModal
+                accountId={accId}
+                file={previewFile}
+                liveVideoFile={livePhotoIndex.liveVideoByPhotoId.get(previewFile.id) || null}
+                prevFile={previewNeighbors.prev}
+                nextFile={previewNeighbors.next}
+                onClose={() => setPreviewFile(null)}
+                onStep={handleStepPreview}
+                onDownload={(f) => void startDownload(f)}
+                onNativeShare={(f) => void handleNativeShare([f])}
+                onExtract={(f) => {
+                  setPreviewFile(null);
+                  void handleExtractArchive(f);
+                }}
+                onToast={showToast}
+              />
+            </Suspense>
+          )}
           <NewFolderModal
             open={newFolderOpen}
             onClose={() => setNewFolderOpen(false)}
