@@ -21,10 +21,21 @@ function resolveShareFileName(f: FileRecord, contentType: string): string {
   return f.name;
 }
 
-/**
- * Fetches actual file bytes from LVN Drive and hands them directly to the OS Share Sheet
- * (AirDrop, WhatsApp, Telegram, Messages, Save to Photos) via Web Share API Level 2.
- */
+function inferMediaMime(name: string, declared: string): string {
+  const clean = (declared || '').split(';')[0].trim().toLowerCase();
+  if (clean && clean !== 'application/octet-stream') return clean;
+  const lower = name.toLowerCase();
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.heic')) return 'image/heic';
+  if (lower.endsWith('.heif')) return 'image/heif';
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  if (lower.endsWith('.mov')) return 'video/quicktime';
+  if (lower.endsWith('.mp4') || lower.endsWith('.m4v')) return 'video/mp4';
+  return clean || 'application/octet-stream';
+}
+
 export async function shareNativeFiles(
   accountId: number,
   records: FileRecord[],
@@ -49,8 +60,9 @@ export async function shareNativeFiles(
       return { ok: false, message: `Failed to fetch "${rec.name}" (${res.status})` };
     }
     const blob = await res.blob();
-    const ct = blob.type || rec.mimeType || 'application/octet-stream';
-    const name = resolveShareFileName(rec, ct);
+    const rawCt = blob.type || rec.mimeType || 'application/octet-stream';
+    const name = resolveShareFileName(rec, rawCt);
+    const ct = inferMediaMime(name, rawCt);
     files.push(new File([blob], name, { type: ct }));
   }
 

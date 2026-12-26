@@ -1142,6 +1142,26 @@ function AuthenticatedApp() {
     [accId, clearLogs, isMember, qc]
   );
 
+  const handleSaveFile = useCallback(
+    (f: FileRecord) => {
+      const isIOSDevice =
+        typeof navigator !== 'undefined' &&
+        (/iPad|iPhone|iPod/i.test(navigator.userAgent) ||
+          (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+      if (
+        isIOSDevice &&
+        !f.isFolder &&
+        (f.fileType === 'image' || f.fileType === 'video') &&
+        (f.size || 0) <= 100 * 1024 * 1024
+      ) {
+        void handleNativeShare([f]);
+        return;
+      }
+      void startDownload(f);
+    },
+    [handleNativeShare, startDownload]
+  );
+
   const handleCopyFiles = useCallback(
     (targets: FileRecord[]) => {
       if (targets.length === 0 || !accId) return;
@@ -1393,7 +1413,7 @@ function AuthenticatedApp() {
                   if (idx < 0 || list.length <= 1) return;
                   setPreviewFile(list[(idx + dir + list.length) % list.length]);
                 }}
-                onDownload={(f) => void startDownload(f)}
+                onDownload={(f) => handleSaveFile(f)}
                 onNativeShare={(f) => void handleNativeShare([f])}
                 onToast={showToast}
               />
@@ -1975,7 +1995,7 @@ function AuthenticatedApp() {
                   isMember={isMember}
                   onOpenFolder={openFolder}
                   onPreview={(f) => setPreviewFile(f)}
-                  onDownload={(f) => void startDownload(f)}
+                  onDownload={(f) => handleSaveFile(f)}
                   onNativeShare={(f) => void handleNativeShare([f])}
                   onShare={(f) => setShareFile(f)}
                   onCopy={(f) => handleCopyFiles([f])}
@@ -2048,7 +2068,7 @@ function AuthenticatedApp() {
               }}
               onDownload={(f) => {
                 setMobileSheetOpen(false);
-                void startDownload(f);
+                handleSaveFile(f);
               }}
               onNativeShare={(f) => {
                 setMobileSheetOpen(false);
@@ -2117,7 +2137,7 @@ function AuthenticatedApp() {
               })
             }
             onPreview={(f) => setPreviewFile(f)}
-            onDownload={(f) => void startDownload(f)}
+            onDownload={(f) => handleSaveFile(f)}
             onNativeShare={(f) => {
               const targets = selectedIds.has(f.id) && selectedFiles.length > 1 ? selectedFiles : [f];
               void handleNativeShare(targets);
@@ -2205,7 +2225,7 @@ function AuthenticatedApp() {
                 nextFile={previewNeighbors.next}
                 onClose={() => setPreviewFile(null)}
                 onStep={handleStepPreview}
-                onDownload={(f) => void startDownload(f)}
+                onDownload={(f) => handleSaveFile(f)}
                 onNativeShare={(f) => void handleNativeShare([f])}
                 onExtract={(f) => {
                   setPreviewFile(null);
