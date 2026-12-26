@@ -373,6 +373,9 @@ func buildMetadataDocument(c db.SemanticCandidate) string {
 	if c.PersonNames != "" {
 		parts = append(parts, "people: "+c.PersonNames)
 	}
+	if c.OCRSnippet != "" {
+		parts = append(parts, "text: "+c.OCRSnippet)
+	}
 	return strings.Join(parts, " | ")
 }
 

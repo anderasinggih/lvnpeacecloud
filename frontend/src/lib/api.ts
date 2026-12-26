@@ -414,6 +414,12 @@ export const api = {
       headers: withAccount(accountId),
       body: JSON.stringify(patch),
     }),
+  saveFileOCR: (accountId: number, fileId: string, text: string) =>
+    request<{ ok: boolean }>(`/api/files/${encodeURIComponent(fileId)}/ocr`, {
+      method: 'PUT',
+      headers: withAccount(accountId),
+      body: JSON.stringify({ text }),
+    }),
   copyFiles: (accountId: number, fileIds: string[], destinationParentId: string) =>
     request<{ copied: number; failed: number; lastError?: string }>('/api/files/copy', {
       method: 'POST',

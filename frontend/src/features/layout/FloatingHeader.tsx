@@ -17,6 +17,7 @@ import {
   List,
   PanelRight,
   RefreshCw,
+  ScanLine,
   Search,
   Upload,
   X,
@@ -42,6 +43,7 @@ interface FloatingHeaderProps {
   onUploadFiles: () => void;
   onUploadFolder: () => void;
   onNewFolder: () => void;
+  onScanDocument?: () => void;
   onSyncNow: () => void;
   onSelectAll: () => void;
   onOpenMobileSheet: () => void;
@@ -85,6 +87,7 @@ export function FloatingHeader({
   onUploadFiles,
   onUploadFolder,
   onNewFolder,
+  onScanDocument,
   onSyncNow,
   onSelectAll,
   onOpenMobileSheet,
@@ -566,6 +569,19 @@ export function FloatingHeader({
                     <FolderUp size={14} style={{ color: 'var(--ink-2)' }} />
                     <span>Upload Folder</span>
                   </button>
+                  {onScanDocument && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        onScanDocument();
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 hover:bg-[var(--hover)] cursor-pointer"
+                    >
+                      <ScanLine size={14} style={{ color: 'var(--ink-2)' }} />
+                      <span>Scan Document</span>
+                    </button>
+                  )}
 
                   <div className="my-1 b-t" />
                 </>

@@ -1251,6 +1251,18 @@ func (d *DB) UpdateFileThumbnailLink(ctx context.Context, accountID int64, fileI
 	return err
 }
 
+func (d *DB) UpdateFileOCRText(ctx context.Context, accountID int64, fileID, ocrText string) error {
+	clean := strings.TrimSpace(ocrText)
+	if len(clean) > 32768 {
+		clean = clean[:32768]
+	}
+	_, err := d.sql.ExecContext(ctx,
+		`UPDATE files SET ocr_text = ? WHERE account_id = ? AND id = ?`,
+		clean, accountID, fileID,
+	)
+	return err
+}
+
 func scanFile(s scanner) (model.FileRecord, error) {
 	var (
 		f         model.FileRecord

@@ -34,6 +34,7 @@ type SemanticCandidate struct {
 	File        model.FileRecord
 	TagNames    string
 	PersonNames string
+	OCRSnippet  string
 	SourceHash  string
 	VisualDone  bool
 }
@@ -101,6 +102,7 @@ func (d *DB) SmartSearchFiles(ctx context.Context, p SmartSearchParams) ([]model
 			f.name LIKE ?
 			OR COALESCE(p.name, '') LIKE ?
 			OR f.place_name LIKE ?
+			OR COALESCE(f.ocr_text, '') LIKE ?
 			OR COALESCE(si.summary_text, '') LIKE ?
 			OR EXISTS (
 				SELECT 1 FROM file_tags ft
@@ -113,7 +115,7 @@ func (d *DB) SmartSearchFiles(ctx context.Context, p SmartSearchParams) ([]model
 				WHERE ff.account_id = f.account_id AND ff.file_id = f.id AND fc.name <> '' AND fc.name LIKE ?
 			)
 		)`)
-		args = append(args, pat, pat, pat, pat, pat, pat)
+		args = append(args, pat, pat, pat, pat, pat, pat, pat)
 	}
 	if !p.IncludeProtected {
 		where = append(where, "f.id NOT IN (SELECT id FROM hidden_protected)")
@@ -291,6 +293,7 @@ func (d *DB) ListSemanticCandidates(ctx context.Context, accountID int64) ([]Sem
 		           FROM file_faces ff INNER JOIN face_clusters fc ON fc.id = ff.cluster_id AND fc.account_id = ff.account_id
 		           WHERE ff.account_id = f.account_id AND ff.file_id = f.id AND fc.name <> ''
 		       ), '') AS person_names,
+		       COALESCE(LEFT(f.ocr_text, 600), '') AS ocr_snippet,
 		       COALESCE(si.source_hash, '') AS source_hash,
 		       COALESCE(si.visual_done, 0) AS visual_done
 		FROM files f
@@ -313,14 +316,14 @@ func (d *DB) ListSemanticCandidates(ctx context.Context, accountID int64) ([]Sem
 			isProtected                                               int
 			mod, crt                                                  sql.NullTime
 			lat, lon                                                  sql.NullFloat64
-			tagNames, personNames, sourceHash                         string
+			tagNames, personNames, ocrSnippet, sourceHash             string
 			visualDone                                                int
 		)
 		if err := rows.Scan(
 			&f.ID, &f.AccountID, &f.Name, &f.MimeType, &f.FileType, &f.IsFolder, &f.ParentID, &f.ParentName,
 			&f.Size, &starred, &trashed, &shared, &owned, &rename, &move, &trash, &del, &isProtected,
 			&mod, &crt, &lat, &lon, &f.PlaceName, &f.WebViewLink, &f.ThumbnailLink, &f.MD5Checksum,
-			&tagNames, &personNames, &sourceHash, &visualDone,
+			&tagNames, &personNames, &ocrSnippet, &sourceHash, &visualDone,
 		); err != nil {
 			return nil, err
 		}
@@ -350,6 +353,7 @@ func (d *DB) ListSemanticCandidates(ctx context.Context, accountID int64) ([]Sem
 			File:        f,
 			TagNames:    tagNames,
 			PersonNames: personNames,
+			OCRSnippet:  ocrSnippet,
 			SourceHash:  sourceHash,
 			VisualDone:  visualDone == 1,
 		})

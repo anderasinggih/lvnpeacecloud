@@ -649,6 +649,30 @@ func (s *Server) handleBatchRenameFiles(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
+func (s *Server) handleUpdateFileOCR(w http.ResponseWriter, r *http.Request) {
+	accountID, err := s.resolveAccountID(r)
+	if err != nil || accountID == 0 {
+		writeError(w, http.StatusBadRequest, "account required")
+		return
+	}
+	fileID := r.PathValue("id")
+	if !s.canMutateItem(w, r, accountID, fileID, false) {
+		return
+	}
+	var body struct {
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid payload")
+		return
+	}
+	if err := s.db.UpdateFileOCRText(r.Context(), accountID, fileID, body.Text); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
 func (s *Server) handleEmptyTrash(w http.ResponseWriter, r *http.Request) {
 	accountID, err := s.resolveAccountID(r)
 	if err != nil || accountID == 0 {

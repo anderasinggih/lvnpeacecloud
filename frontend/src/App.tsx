@@ -59,6 +59,9 @@ const MediaPreviewModal = lazy(() =>
 const SettingsPage = lazy(() =>
   import('./features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
+const DocumentScannerModal = lazy(() =>
+  import('./features/scanner/DocumentScannerModal').then((m) => ({ default: m.DocumentScannerModal }))
+);
 
 export default function App() {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
@@ -112,6 +115,7 @@ function AuthenticatedApp() {
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [previewFile, setPreviewFile] = useState<FileRecord | null>(null);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [newTagOpen, setNewTagOpen] = useState(false);
   const [memberPasskeyOpen, setMemberPasskeyOpen] = useState(false);
   const [renameFile, setRenameFile] = useState<FileRecord | null>(null);
@@ -1434,6 +1438,9 @@ function AuthenticatedApp() {
               onNewFolder={() => {
                 if (guardWrite()) setNewFolderOpen(true);
               }}
+              onScanDocument={() => {
+                if (guardWrite()) setScannerOpen(true);
+              }}
               onSyncNow={async () => {
                 if (!accId || isMember) return;
                 await api.triggerSync(accId, false);
@@ -2149,6 +2156,26 @@ function AuthenticatedApp() {
             onResolve={resolveConflict}
             onCancel={cancelConflict}
           />
+          {scannerOpen && (
+            <Suspense fallback={null}>
+              <DocumentScannerModal
+                open={scannerOpen}
+                accountId={accId}
+                targetFolderId={section === 'drive' ? folderId : 'root'}
+                targetFolderName={
+                  section === 'drive' && crumbs.length > 0
+                    ? crumbs[crumbs.length - 1].name
+                    : 'My Drive'
+                }
+                onClose={() => setScannerOpen(false)}
+                onSaved={(name, hasOcr) => {
+                  refreshData();
+                  showToast(hasOcr ? `Saved ${name} (searchable)` : `Saved ${name}`);
+                }}
+                onToast={showToast}
+              />
+            </Suspense>
+          )}
         </>
       )}
 

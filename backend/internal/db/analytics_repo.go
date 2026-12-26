@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"lvnpeace/backend/internal/model"
 )
@@ -64,6 +65,15 @@ type DuplicateGroup struct {
 	Files       []model.FileRecord `json:"files"`
 }
 
+type BurstGroup struct {
+	Key         string             `json:"key"`
+	StartTime   string             `json:"startTime"`
+	Count       int                `json:"count"`
+	TotalBytes  int64              `json:"totalBytes"`
+	WastedBytes int64              `json:"wastedBytes"`
+	Files       []model.FileRecord `json:"files"`
+}
+
 type MonthlyBucket struct {
 	Month string `json:"month"` // YYYY-MM
 	Count int    `json:"count"`
@@ -85,6 +95,9 @@ type AnalyticsOverview struct {
 	DuplicateWastedBytes  int64 `json:"duplicateWastedBytes"`
 	DuplicateGroupsCount  int   `json:"duplicateGroupsCount"`
 	DuplicateExtraCount   int   `json:"duplicateExtraCount"`
+	BurstGroupsCount      int   `json:"burstGroupsCount"`
+	BurstExtraCount       int   `json:"burstExtraCount"`
+	BurstWastedBytes      int64 `json:"burstWastedBytes"`
 	OldScreenshotsCount   int   `json:"oldScreenshotsCount"`
 	OldScreenshotsBytes   int64 `json:"oldScreenshotsBytes"`
 	AutoCleanTrashDays    int   `json:"autoCleanTrashDays"`
@@ -96,6 +109,7 @@ type AnalyticsReport struct {
 	LargestFiles    []model.FileRecord `json:"largestFiles"`
 	TopFolders      []FolderUsage      `json:"topFolders"`
 	Duplicates      []DuplicateGroup   `json:"duplicates"`
+	Bursts          []BurstGroup       `json:"bursts"`
 	OldScreenshots  []model.FileRecord `json:"oldScreenshots"`
 	MonthlyActivity []MonthlyBucket    `json:"monthlyActivity"`
 	TopShares       []model.ShareLink  `json:"topShares"`
@@ -117,6 +131,7 @@ func (d *DB) GetAnalytics(ctx context.Context, accountID int64, includeProtected
 		LargestFiles:    []model.FileRecord{},
 		TopFolders:      []FolderUsage{},
 		Duplicates:      []DuplicateGroup{},
+		Bursts:          []BurstGroup{},
 		OldScreenshots:  []model.FileRecord{},
 		MonthlyActivity: []MonthlyBucket{},
 		TopShares:       []model.ShareLink{},
@@ -375,7 +390,154 @@ func (d *DB) GetAnalytics(ctx context.Context, accountID int64, includeProtected
 		}
 	}
 
+	if bursts, err := d.ListBurstGroups(ctx, accountID, includeProtected); err == nil && len(bursts) > 0 {
+		var totalExtra int
+		var totalWasted int64
+		for _, b := range bursts {
+			totalExtra += b.Count - 1
+			totalWasted += b.WastedBytes
+		}
+		report.Overview.BurstGroupsCount = len(bursts)
+		report.Overview.BurstExtraCount = totalExtra
+		report.Overview.BurstWastedBytes = totalWasted
+		if len(bursts) > 25 {
+			report.Bursts = bursts[:25]
+		} else {
+			report.Bursts = bursts
+		}
+	}
+
 	return report, nil
+}
+
+func detectBurstGroups(files []model.FileRecord) []BurstGroup {
+	if len(files) < 2 {
+		return nil
+	}
+	byParent := make(map[string][]model.FileRecord)
+	for _, f := range files {
+		if f.CreatedTime == nil || f.Size <= 0 || !f.CanTrash {
+			continue
+		}
+		byParent[f.ParentID] = append(byParent[f.ParentID], f)
+	}
+
+	groups := make([]BurstGroup, 0)
+	for parentID, list := range byParent {
+		if len(list) < 2 {
+			continue
+		}
+		sort.SliceStable(list, func(i, j int) bool {
+			ti, tj := *list[i].CreatedTime, *list[j].CreatedTime
+			if !ti.Equal(tj) {
+				return ti.Before(tj)
+			}
+			return list[i].Name < list[j].Name
+		})
+
+		flushCluster := func(cluster []model.FileRecord) {
+			if len(cluster) < 2 || len(cluster) > 15 {
+				return
+			}
+			seenMD5 := make(map[string]struct{}, len(cluster))
+			unique := make([]model.FileRecord, 0, len(cluster))
+			for _, f := range cluster {
+				if f.MD5Checksum != "" {
+					if _, dup := seenMD5[f.MD5Checksum]; dup {
+						continue
+					}
+					seenMD5[f.MD5Checksum] = struct{}{}
+				}
+				unique = append(unique, f)
+			}
+			if len(unique) < 2 {
+				return
+			}
+			startISO := unique[0].CreatedTime.UTC().Format(time.RFC3339)
+			sort.SliceStable(unique, func(i, j int) bool {
+				if unique[i].Size != unique[j].Size {
+					return unique[i].Size > unique[j].Size
+				}
+				return unique[i].CreatedTime.Before(*unique[j].CreatedTime)
+			})
+			var total int64
+			for _, f := range unique {
+				total += f.Size
+			}
+			wasted := total - unique[0].Size
+			if wasted <= 0 {
+				return
+			}
+			groups = append(groups, BurstGroup{
+				Key:         parentID + ":" + unique[0].ID,
+				StartTime:   startISO,
+				Count:       len(unique),
+				TotalBytes:  total,
+				WastedBytes: wasted,
+				Files:       unique,
+			})
+		}
+
+		cur := []model.FileRecord{list[0]}
+		for i := 1; i < len(list); i++ {
+			prev := cur[len(cur)-1]
+			diff := list[i].CreatedTime.Sub(*prev.CreatedTime)
+			if diff >= 0 && diff <= 8*time.Second {
+				cur = append(cur, list[i])
+			} else {
+				flushCluster(cur)
+				cur = []model.FileRecord{list[i]}
+			}
+		}
+		flushCluster(cur)
+	}
+
+	sort.Slice(groups, func(i, j int) bool {
+		if groups[i].WastedBytes != groups[j].WastedBytes {
+			return groups[i].WastedBytes > groups[j].WastedBytes
+		}
+		return groups[i].Count > groups[j].Count
+	})
+	return groups
+}
+
+func (d *DB) ListBurstGroups(ctx context.Context, accountID int64, includeProtected bool) ([]BurstGroup, error) {
+	ctePrefix := ""
+	excludeSQL := ""
+	var args []any
+	if !includeProtected {
+		ctePrefix = protectedSubtreeCTE
+		excludeSQL = " AND f.id NOT IN (SELECT id FROM hidden_protected)"
+		args = append(args, accountID, accountID)
+	}
+	args = append(args, accountID)
+
+	rows, err := d.sql.QueryContext(ctx, fmt.Sprintf(`
+		%s
+		SELECT %s
+		FROM files f
+		LEFT JOIN files p ON p.account_id = f.account_id AND p.id = f.parent_id
+		LEFT JOIN protected_folders pf ON pf.account_id = f.account_id AND pf.folder_id = f.id
+		WHERE f.account_id = ? AND f.owned_by_me = 1 AND f.trashed = 0 AND f.is_folder = 0
+		  AND f.file_type = 'image' AND f.can_trash = 1 AND f.created_time IS NOT NULL AND f.size > 0
+		  AND LOWER(f.name) NOT LIKE '%%screenshot%%'
+		  AND LOWER(f.name) NOT LIKE '%%screen shot%%'
+		  AND LOWER(f.name) NOT LIKE '%%tangkap%%'
+		  AND LOWER(f.name) NOT LIKE 'ss_%%'
+		  AND LOWER(f.name) NOT REGEXP '^img_[0-9]+\\.png$'%s
+		ORDER BY f.parent_id ASC, f.created_time ASC
+		LIMIT 4000
+	`, ctePrefix, fileSelectCols, excludeSQL), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	imgs, err := scanFiles(rows)
+	if err != nil {
+		return nil, err
+	}
+	return detectBurstGroups(imgs), nil
 }
 
 func (d *DB) ListOldScreenshots(ctx context.Context, accountID int64, includeProtected bool, limit int) ([]model.FileRecord, error) {

@@ -9,13 +9,14 @@ import {
   Trash2,
 } from 'lucide-react';
 import { api } from '../../lib/api';
-import { formatBytes } from '../../lib/format';
+import { formatBytes, formatDate } from '../../lib/format';
 import { hapticTap } from '../../lib/haptics';
 import { playTrash } from '../../lib/sounds';
-import type { AnalyticsReport, FileRecord, FileTypeFilter } from '../../lib/types';
+import type { AnalyticsReport, BurstGroup, FileRecord, FileTypeFilter } from '../../lib/types';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
 import { FileIcon, MacFolderIcon } from '../../ui/FileIcon';
 import { MediaThumb } from '../../ui/MediaThumb';
+import { BurstCullModal } from './BurstCullModal';
 
 interface DashboardViewProps {
   accountId: number;
@@ -95,6 +96,7 @@ export function DashboardView({
     fileIds?: string[];
   } | null>(null);
   const [confirmShots, setConfirmShots] = useState(false);
+  const [activeBurst, setActiveBurst] = useState<BurstGroup | null>(null);
   if (loading && !report) {
     return (
       <div className="w-full space-y-5">
@@ -147,7 +149,7 @@ export function DashboardView({
 
   if (!report) return null;
 
-  const { overview, byType, largestFiles, topFolders, duplicates, monthlyActivity, topShares } = report;
+  const { overview, byType, largestFiles, topFolders, duplicates, bursts = [], monthlyActivity, topShares } = report;
   const usedPct =
     overview.storageLimit > 0 ? Math.min(100, (overview.storageUsed / overview.storageLimit) * 100) : 0;
   const totalTypeBytes = byType.reduce((sum, t) => sum + t.bytes, 0) || 1;
@@ -584,6 +586,79 @@ export function DashboardView({
             }}
           />
 
+          {bursts.length > 0 && (
+            <section className="space-y-2">
+              <div className="flex items-center justify-between px-1 gap-2">
+                <span className="text-xs font-medium" style={{ color: 'var(--ink-3)' }}>
+                  Burst &amp; Rapid Shots
+                </span>
+                <span className="mono text-[11px]" style={{ color: 'var(--warning)' }}>
+                  {overview.burstGroupsCount || bursts.length} sets · {formatBytes(overview.burstWastedBytes || 0)}
+                </span>
+              </div>
+              <div
+                style={{ background: 'var(--card)' }}
+                className="rounded-2xl b-all divide-y divide-[var(--border)] overflow-hidden"
+              >
+                {bursts.slice(0, 6).map((grp) => (
+                  <div key={grp.key} className="px-3.5 py-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium truncate">
+                          {grp.count} photos · {grp.files[0]?.parentName || 'My Drive'}
+                        </div>
+                        <div className="text-[11px] mono truncate" style={{ color: 'var(--ink-3)' }}>
+                          {formatDate(grp.startTime)} · Save up to {formatBytes(grp.wastedBytes)}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          hapticTap();
+                          setActiveBurst(grp);
+                        }}
+                        style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
+                        className="h-7 px-3 rounded-full text-[11px] font-semibold hover:brightness-95 cursor-pointer shrink-0 whitespace-nowrap"
+                      >
+                        Pick Best
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                      {grp.files.slice(0, 6).map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => {
+                            hapticTap();
+                            setActiveBurst(grp);
+                          }}
+                          className="w-12 h-12 rounded-xl overflow-hidden bg-zinc-900 shrink-0 cursor-pointer active:scale-95 transition-transform"
+                        >
+                          <MediaThumb
+                            accountId={accountId}
+                            file={f}
+                            className="w-full h-full object-cover"
+                            iconSize={16}
+                          />
+                        </button>
+                      ))}
+                      {grp.files.length > 6 && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveBurst(grp)}
+                          style={{ background: 'var(--surface)', color: 'var(--ink-2)' }}
+                          className="w-12 h-12 rounded-xl text-[11px] font-semibold shrink-0 flex items-center justify-center cursor-pointer"
+                        >
+                          +{grp.files.length - 6}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           {(overview.oldScreenshotsCount || 0) > 0 && (
             <section className="space-y-2">
               <div className="flex items-center justify-between px-1 gap-2">
@@ -682,6 +757,18 @@ export function DashboardView({
           )}
         </div>
       </div>
+
+      <BurstCullModal
+        accountId={accountId}
+        group={activeBurst}
+        onClose={() => setActiveBurst(null)}
+        onPreviewFile={onPreviewFile}
+        onCompleted={() => {
+          setActiveBurst(null);
+          onRefresh?.();
+        }}
+        onToast={onToast}
+      />
     </div>
   );
 }

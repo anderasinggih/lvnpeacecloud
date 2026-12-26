@@ -135,6 +135,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/folders/ensure", s.requireAuth(s.handleEnsureFolder))
 	mux.HandleFunc("PUT /api/folders/{id}/protect", s.requireOwner(s.handleSetFolderProtected))
 	mux.HandleFunc("PATCH /api/files/{id}", s.requireAuth(s.handleUpdateFile))
+	mux.HandleFunc("PUT /api/files/{id}/ocr", s.requireAuth(s.handleUpdateFileOCR))
 	mux.HandleFunc("POST /api/files/copy", s.requireAuth(s.handleCopyFiles))
 	mux.HandleFunc("DELETE /api/files/{id}", s.requireOwner(s.handleDeleteFile))
 	mux.HandleFunc("POST /api/files/batch-delete", s.requireOwner(s.handleBatchDeleteFiles))

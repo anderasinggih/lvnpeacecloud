@@ -260,6 +260,15 @@ export interface DuplicateGroup {
   files: FileRecord[];
 }
 
+export interface BurstGroup {
+  key: string;
+  startTime: string;
+  count: number;
+  totalBytes: number;
+  wastedBytes: number;
+  files: FileRecord[];
+}
+
 export interface MonthlyBucket {
   month: string;
   count: number;
@@ -281,6 +290,9 @@ export interface AnalyticsOverview {
   duplicateWastedBytes: number;
   duplicateGroupsCount: number;
   duplicateExtraCount?: number;
+  burstGroupsCount?: number;
+  burstExtraCount?: number;
+  burstWastedBytes?: number;
   oldScreenshotsCount?: number;
   oldScreenshotsBytes?: number;
   autoCleanTrashDays?: number;
@@ -347,6 +359,7 @@ export interface AnalyticsReport {
   largestFiles: FileRecord[];
   topFolders: FolderUsage[];
   duplicates: DuplicateGroup[];
+  bursts?: BurstGroup[];
   oldScreenshots?: FileRecord[];
   monthlyActivity: MonthlyBucket[];
   topShares: ShareLink[];
