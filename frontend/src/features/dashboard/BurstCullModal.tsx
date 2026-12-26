@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Check, Eye, Trash2, X } from 'lucide-react';
+import { Check, Maximize2 } from 'lucide-react';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { api } from '../../lib/api';
 import { formatBytes, formatDateFull } from '../../lib/format';
 import { hapticTap } from '../../lib/haptics';
 import { playTrash } from '../../lib/sounds';
 import type { BurstGroup, FileRecord } from '../../lib/types';
 import { MediaThumb } from '../../ui/MediaThumb';
-import { Modal } from '../../ui/Modal';
 
 interface BurstCullModalProps {
   accountId: number;
@@ -25,6 +25,9 @@ export function BurstCullModal({
   onCompleted,
   onToast,
 }: BurstCullModalProps) {
+  const open = Boolean(group);
+  useBodyScrollLock(open);
+
   const [keepIds, setKeepIds] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
 
@@ -35,6 +38,15 @@ export function BurstCullModal({
     }
     setKeepIds(new Set([group.files[0].id]));
   }, [group]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, busy, onClose]);
 
   if (!group) return null;
 
@@ -79,122 +91,117 @@ export function BurstCullModal({
   };
 
   return (
-    <Modal open={Boolean(group)} onClose={onClose} maxWidth="sm:max-w-2xl">
-      <div className="p-4 sm:p-5 space-y-4 max-h-[88dvh] flex flex-col">
-        <div className="flex items-start justify-between gap-3 shrink-0">
-          <div className="min-w-0">
-            <div className="text-sm font-semibold">Pick Best Shot ({group.count} photos)</div>
-            <div className="text-xs mt-0.5" style={{ color: 'var(--ink-3)' }}>
-              {formatDateFull(group.startTime)} · Tap photos to keep, rest go to Trash
-            </div>
-          </div>
+    <div
+      className="fixed inset-0 z-50 sm:bg-black/60 sm:backdrop-blur-[2px] flex items-center justify-center sm:p-5 ios-backdrop-in"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      }}
+    >
+      <div
+        style={{ background: 'var(--bg)' }}
+        className="w-full h-[100dvh] sm:w-full sm:max-w-2xl sm:h-auto sm:max-h-[86dvh] sm:rounded-2xl sm:b-all sm:shadow-2xl flex flex-col overflow-hidden"
+      >
+        <header
+          style={{ background: 'var(--card)' }}
+          className="shrink-0 pt-safe-lightbox sm:pt-3 pb-2.5 px-4 b-b flex items-center justify-between gap-3"
+        >
           <button
             type="button"
-            aria-label="Close"
+            disabled={busy}
             onClick={onClose}
-            style={{ background: 'var(--surface)', color: 'var(--ink-2)' }}
-            className="w-7 h-7 rounded-full flex items-center justify-center shrink-0 cursor-pointer"
+            style={{ color: 'var(--ink-2)' }}
+            className="text-[13px] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40"
           >
-            <X size={14} />
+            Cancel
           </button>
-        </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 overflow-y-auto pr-0.5 flex-1 min-h-0">
-          {group.files.map((f, idx) => {
-            const kept = keepIds.has(f.id);
-            return (
-              <div
-                key={f.id}
-                onClick={() => toggleKeep(f.id)}
-                style={{
-                  borderColor: kept ? 'var(--primary)' : 'var(--border)',
-                  background: 'var(--bg)',
-                }}
-                className={`relative rounded-xl border-2 overflow-hidden cursor-pointer transition-all ${
-                  kept ? 'opacity-100' : 'opacity-65 hover:opacity-90'
-                }`}
-              >
-                <div className="aspect-square bg-zinc-900 relative overflow-hidden">
+          <div className="min-w-0 text-center flex-1">
+            <div className="text-[14px] font-semibold truncate">Select Best Shot</div>
+            <div className="text-[11px] truncate" style={{ color: 'var(--ink-3)' }}>
+              {formatDateFull(group.startTime)}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={busy || discardFiles.length === 0}
+            onClick={() => void handleApply()}
+            style={{ color: 'var(--error)' }}
+            className="text-[13.5px] font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-35"
+          >
+            {busy ? 'Moving...' : `Trash ${discardFiles.length}`}
+          </button>
+        </header>
+
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2 sm:p-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+            {group.files.map((f) => {
+              const kept = keepIds.has(f.id);
+              return (
+                <div
+                  key={f.id}
+                  onClick={() => toggleKeep(f.id)}
+                  className="relative aspect-square rounded-lg overflow-hidden bg-zinc-900 cursor-pointer select-none"
+                >
                   <MediaThumb
                     accountId={accountId}
                     file={f}
                     thumbSize="lg"
                     deferMs={0}
-                    className="w-full h-full object-cover"
+                    className={`w-full h-full object-cover transition-opacity duration-150 ${
+                      kept ? 'opacity-100' : 'opacity-50'
+                    }`}
                     iconSize={28}
                   />
-                  <span
-                    style={
-                      kept
-                        ? { background: 'var(--primary)', color: '#ffffff' }
-                        : { background: 'rgba(0,0,0,0.45)', color: '#ffffff' }
-                    }
-                    className="absolute top-2 left-2 h-6 px-2 rounded-full text-[10.5px] font-semibold inline-flex items-center gap-1 backdrop-blur-xs"
-                  >
-                    {kept ? <Check size={11} strokeWidth={3} /> : null}
-                    <span>{kept ? 'Keep' : 'Trash'}</span>
-                  </span>
 
                   <button
                     type="button"
-                    title="Zoom preview"
+                    aria-label="Preview photo"
                     onClick={(e) => {
                       e.stopPropagation();
                       hapticTap();
                       onPreviewFile(f);
                     }}
-                    className="absolute top-2 right-2 w-6.5 h-6.5 rounded-full bg-black/50 text-white flex items-center justify-center backdrop-blur-xs hover:bg-black/70 cursor-pointer"
+                    className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/45 text-white flex items-center justify-center active:scale-90 transition-transform cursor-pointer"
                   >
-                    <Eye size={12} />
+                    <Maximize2 size={12} />
                   </button>
 
-                  {idx === 0 && (
-                    <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-black/60 text-white text-[9.5px] font-medium backdrop-blur-xs">
-                      Sharpest
-                    </span>
-                  )}
-                </div>
-
-                <div className="px-2 py-1.5 flex items-center justify-between gap-1.5 text-[10.5px]">
-                  <span className="truncate font-medium">{f.name}</span>
-                  <span className="mono shrink-0" style={{ color: 'var(--ink-3)' }}>
+                  <span
+                    className="absolute bottom-2 left-2 text-[10.5px] font-medium text-white mono pointer-events-none"
+                    style={{ textShadow: '0 1px 3px rgba(0,0,0,0.85)' }}
+                  >
                     {formatBytes(f.size)}
                   </span>
+
+                  <span
+                    style={
+                      kept
+                        ? { background: 'var(--primary)', borderColor: 'var(--primary)', color: '#ffffff' }
+                        : { background: 'rgba(0, 0, 0, 0.28)', borderColor: 'rgba(255, 255, 255, 0.85)' }
+                    }
+                    className="absolute bottom-2 right-2 w-6 h-6 rounded-full border-[1.5px] flex items-center justify-center pointer-events-none transition-colors"
+                  >
+                    {kept && <Check size={13} strokeWidth={3} />}
+                  </span>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
 
-        <div className="flex items-center justify-between gap-3 pt-2 b-t shrink-0">
-          <div className="text-xs mono" style={{ color: 'var(--ink-3)' }}>
-            Keep {keepIds.size} · Save {formatBytes(savedBytes)}
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="h-9 px-3.5 rounded-xl b-all text-xs font-medium cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={busy || discardFiles.length === 0}
-              onClick={() => void handleApply()}
-              style={{ background: 'var(--error)', color: '#ffffff' }}
-              className="h-9 px-4 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 hover:brightness-95 disabled:opacity-45 cursor-pointer"
-            >
-              <Trash2 size={13} />
-              <span>
-                {busy
-                  ? 'Moving...'
-                  : `Trash ${discardFiles.length} ${discardFiles.length === 1 ? 'Photo' : 'Photos'}`}
-              </span>
-            </button>
-          </div>
-        </div>
+        <footer
+          style={{ background: 'var(--card)' }}
+          className="shrink-0 b-t px-4 py-2.5 pb-safe sm:pb-2.5 flex items-center justify-between gap-3 text-xs"
+        >
+          <span className="truncate" style={{ color: 'var(--ink-3)' }}>
+            Keep {keepIds.size} of {group.count}
+          </span>
+          <span className="mono whitespace-nowrap shrink-0" style={{ color: 'var(--ink-2)' }}>
+            {discardFiles.length > 0 ? `Save ${formatBytes(savedBytes)}` : 'Nothing to trash'}
+          </span>
+        </footer>
       </div>
-    </Modal>
+    </div>
   );
 }
