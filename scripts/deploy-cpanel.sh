@@ -50,4 +50,4 @@ fi
 
 touch tmp/restart.txt
 pkill -TERM -f "$ROOT_DIR/bin/lvn-drive-linux-amd64" 2>/dev/null || true
-echo "==> Done! Reloaded Go binary (check lvn-drive.log and https://lvnpeace.com/health)."
+echo "==> Done! Reloaded Go binary (check lvn-drive.log and https://lvnpeace.my.id/health)."

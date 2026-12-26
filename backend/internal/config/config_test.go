@@ -43,7 +43,7 @@ func TestParseWebhookRequiresHTTPSAndSecret(t *testing.T) {
 		t.Fatal("expected error for webhook mode with http BASE_URL")
 	}
 
-	env["BASE_URL"] = "https://drive.lvnpeace.com"
+	env["BASE_URL"] = "https://lvnpeace.my.id"
 	env["WEBHOOK_SECRET"] = "super-secret-webhook-token-123"
 	cfg, err := Parse(func(k string) string { return env[k] })
 	if err != nil {

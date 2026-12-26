@@ -34,15 +34,7 @@ func hashShortcutToken(raw string) string {
 }
 
 func (s *Server) shortcutUploadURL(r *http.Request) string {
-	base := strings.TrimRight(s.cfg.BaseURL, "/")
-	if base == "" {
-		scheme := "https"
-		if r.TLS == nil && !strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-			scheme = "http"
-		}
-		base = scheme + "://" + r.Host
-	}
-	return base + "/api/shortcut/upload"
+	return s.requestBaseURL(r) + "/api/shortcut/upload"
 }
 
 func (s *Server) handleGetShortcut(w http.ResponseWriter, r *http.Request) {

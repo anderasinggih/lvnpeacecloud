@@ -25,15 +25,7 @@ func generateWebDAVPassword() (string, error) {
 }
 
 func (s *Server) webdavMountURL(r *http.Request) string {
-	base := strings.TrimRight(s.cfg.BaseURL, "/")
-	if base == "" {
-		scheme := "http"
-		if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-			scheme = "https"
-		}
-		base = scheme + "://" + r.Host
-	}
-	return base + "/webdav"
+	return s.requestBaseURL(r) + "/webdav"
 }
 
 func (s *Server) handleGetWebDAV(w http.ResponseWriter, r *http.Request) {

@@ -374,7 +374,7 @@ func (s *Server) handleFinishPasskeyLogin(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "owner"})
 }
 
-func (s *Server) resolveOAuthOrigins(r *http.Request) (callbackURL, frontendURL string) {
+func (s *Server) requestBaseURL(r *http.Request) string {
 	host := strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
 	if host == "" {
 		host = strings.TrimSpace(r.Host)
@@ -383,7 +383,7 @@ func (s *Server) resolveOAuthOrigins(r *http.Request) (callbackURL, frontendURL 
 		host = strings.TrimSpace(host[:idx])
 	}
 	if host == "" || strings.HasPrefix(host, "localhost") || strings.HasPrefix(host, "127.0.0.1") {
-		return s.cfg.GoogleRedirectURL, strings.TrimRight(s.cfg.FrontendURL, "/")
+		return strings.TrimRight(s.cfg.BaseURL, "/")
 	}
 	scheme := "https"
 	if proto := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))); proto == "http" || proto == "https" {
@@ -391,8 +391,15 @@ func (s *Server) resolveOAuthOrigins(r *http.Request) (callbackURL, frontendURL 
 	} else if r.TLS == nil && !s.cfg.CookieSecure {
 		scheme = "http"
 	}
-	origin := scheme + "://" + host
-	return origin + "/auth/google/callback", origin
+	return scheme + "://" + host
+}
+
+func (s *Server) resolveOAuthOrigins(r *http.Request) (callbackURL, frontendURL string) {
+	base := s.requestBaseURL(r)
+	if base == "" || base == strings.TrimRight(s.cfg.BaseURL, "/") && (strings.HasPrefix(r.Host, "localhost") || strings.HasPrefix(r.Host, "127.0.0.1")) {
+		return s.cfg.GoogleRedirectURL, strings.TrimRight(s.cfg.FrontendURL, "/")
+	}
+	return base + "/auth/google/callback", base
 }
 
 func (s *Server) handleGoogleOwnerLogin(w http.ResponseWriter, r *http.Request) {
