@@ -2112,11 +2112,15 @@ function AuthenticatedApp() {
             rootFolderId={activeAccount.rootFolderId}
             filesToMove={moveFiles}
             onClose={() => setMoveFiles([])}
-            onMove={async (ids, parentId) => {
+            onMove={async (ids, parentId, destName) => {
               await Promise.all(ids.map((id) => api.updateFile(accId, id, { parentId })));
               clearSelection();
+              const nextFolderId = parentId === activeAccount.rootFolderId ? 'root' : parentId;
+              openFolder(nextFolderId);
               refreshData();
-              showToast(ids.length === 1 ? 'Moved successfully' : `Moved ${ids.length} items`);
+              showToast(
+                ids.length === 1 ? `Moved to ${destName}` : `Moved ${ids.length} items to ${destName}`
+              );
             }}
           />
           <CompressModal

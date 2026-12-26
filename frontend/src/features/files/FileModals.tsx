@@ -1,7 +1,10 @@
-import { useEffect, useState } from 'react';
-import { AlertTriangle, Folder } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, ChevronLeft, ChevronRight } from 'lucide-react';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { api } from '../../lib/api';
+import { hapticTap } from '../../lib/haptics';
 import type { FileRecord, Tag } from '../../lib/types';
+import { MacFolderIcon } from '../../ui/FileIcon';
 import { Modal } from '../../ui/Modal';
 
 export function NewFolderModal({
@@ -278,70 +281,268 @@ export function MoveModal({
   rootFolderId: string;
   filesToMove: FileRecord[];
   onClose: () => void;
-  onMove: (fileIds: string[], parentId: string) => Promise<void>;
+  onMove: (fileIds: string[], parentId: string, destName: string) => Promise<void>;
 }) {
-  const [folders, setFolders] = useState<FileRecord[]>([]);
   const open = filesToMove.length > 0;
+  useBodyScrollLock(open);
+
+  const [allFolders, setAllFolders] = useState<FileRecord[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [currentId, setCurrentId] = useState<string>('root');
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!open) return;
-    const movingIds = new Set(filesToMove.map((f) => f.id));
+    setCurrentId('root');
+    setBusy(false);
+    setLoading(true);
     api
       .listFolders(accountId)
-      .then((res) => setFolders(res.folders.filter((fl) => !movingIds.has(fl.id))))
-      .catch(() => {});
-  }, [accountId, open, filesToMove]);
+      .then((res) => setAllFolders(res.folders))
+      .catch(() => setAllFolders([]))
+      .finally(() => setLoading(false));
+  }, [accountId, open]);
 
-  const title =
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, busy, onClose]);
+
+  const { folderById, childrenMap } = useMemo(() => {
+    const movingIds = new Set(filesToMove.map((f) => f.id));
+    const rawById = new Map<string, FileRecord>();
+    for (const fl of allFolders) rawById.set(fl.id, fl);
+
+    const isExcluded = (id: string): boolean => {
+      let cur: string | undefined = id;
+      const seen = new Set<string>();
+      while (cur && !seen.has(cur)) {
+        if (movingIds.has(cur)) return true;
+        seen.add(cur);
+        cur = rawById.get(cur)?.parentId;
+      }
+      return false;
+    };
+
+    const valid = allFolders.filter((fl) => !isExcluded(fl.id));
+    const map = new Map<string, FileRecord>();
+    for (const fl of valid) map.set(fl.id, fl);
+
+    const kids = new Map<string, FileRecord[]>();
+    const add = (pid: string, fl: FileRecord) => {
+      const list = kids.get(pid);
+      if (list) list.push(fl);
+      else kids.set(pid, [fl]);
+    };
+
+    for (const fl of valid) {
+      const pid = fl.parentId;
+      if (!pid || pid === rootFolderId || pid === 'root' || !map.has(pid)) {
+        add('root', fl);
+      } else {
+        add(pid, fl);
+      }
+    }
+
+    for (const list of kids.values()) {
+      list.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    }
+
+    return { folderById: map, childrenMap: kids };
+  }, [allFolders, filesToMove, rootFolderId]);
+
+  const trail = useMemo(() => {
+    const crumbs: Array<{ id: string; name: string }> = [];
+    if (currentId !== 'root') {
+      let cur: string | undefined = currentId;
+      const seen = new Set<string>();
+      while (cur && cur !== 'root' && cur !== rootFolderId && !seen.has(cur)) {
+        seen.add(cur);
+        const node = folderById.get(cur);
+        if (!node) break;
+        crumbs.unshift({ id: node.id, name: node.name });
+        cur = node.parentId;
+      }
+    }
+    crumbs.unshift({ id: 'root', name: 'My Drive' });
+    return crumbs;
+  }, [currentId, folderById, rootFolderId]);
+
+  if (!open) return null;
+
+  const currentFolder = currentId === 'root' ? null : folderById.get(currentId) || null;
+  const currentName = currentFolder?.name || 'My Drive';
+  const currentChildren = childrenMap.get(currentId) || [];
+  const parentCrumb = trail.length > 1 ? trail[trail.length - 2] : null;
+
+  const targetParentId = currentId === 'root' ? rootFolderId || 'root' : currentId;
+  const alreadyHere =
+    filesToMove.length > 0 &&
+    filesToMove.every(
+      (f) => f.parentId === targetParentId || (currentId === 'root' && (!f.parentId || f.parentId === 'root'))
+    );
+
+  const subtitle =
     filesToMove.length === 1 ? `Move "${filesToMove[0].name}"` : `Move ${filesToMove.length} items`;
-  const singleParent = filesToMove.length === 1 ? filesToMove[0].parentId : '';
+
+  const handleConfirmMove = async () => {
+    if (busy || alreadyHere) return;
+    hapticTap();
+    setBusy(true);
+    try {
+      await onMove(
+        filesToMove.map((f) => f.id),
+        targetParentId,
+        currentName
+      );
+      onClose();
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <Modal open={open} onClose={onClose}>
-      <div className="p-5 space-y-4">
-        <div className="text-sm font-semibold truncate">{title}</div>
-        <div className="space-y-1.5 max-h-60 overflow-y-auto">
+    <div
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4 ios-backdrop-in"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      }}
+    >
+      <div
+        style={{ background: 'var(--card)' }}
+        className="w-full sm:max-w-md h-[76dvh] sm:h-[min(72dvh,540px)] rounded-t-[22px] sm:rounded-2xl b-t sm:b-all shadow-2xl flex flex-col overflow-hidden pb-safe-sheet sm:pb-0 ios-sheet-up sm:ios-pop-in"
+      >
+        <div className="sm:hidden flex justify-center pt-2 pb-0.5 shrink-0">
+          <div className="w-9 h-1 rounded-full" style={{ background: 'var(--border)' }} />
+        </div>
+
+        <header className="shrink-0 px-3.5 py-2.5 b-b flex items-center justify-between gap-2">
+          {parentCrumb ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                hapticTap();
+                setCurrentId(parentCrumb.id);
+              }}
+              style={{ color: 'var(--primary)' }}
+              className="inline-flex items-center gap-0.5 text-[13px] font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40"
+            >
+              <ChevronLeft size={16} className="-ml-1" />
+              <span>Back</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onClose}
+              style={{ color: 'var(--ink-2)' }}
+              className="text-[13px] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40"
+            >
+              Cancel
+            </button>
+          )}
+
+          <div className="min-w-0 flex-1 text-center">
+            <div className="text-[14px] font-semibold truncate">{currentName}</div>
+            <div className="text-[11px] truncate" style={{ color: 'var(--ink-3)' }}>
+              {subtitle}
+            </div>
+          </div>
+
           <button
             type="button"
-            onClick={async () => {
-              await onMove(
-                filesToMove.map((f) => f.id),
-                rootFolderId || 'root'
-              );
-              onClose();
-            }}
-            style={{ background: singleParent === rootFolderId ? 'var(--selected)' : 'var(--bg)' }}
-            className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl b-all text-left text-xs hover:opacity-80 cursor-pointer"
+            disabled={busy || alreadyHere}
+            onClick={() => void handleConfirmMove()}
+            style={{ color: 'var(--primary)' }}
+            className="text-[13.5px] font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-35"
           >
-            <Folder size={15} style={{ color: 'var(--primary)' }} />
-            <span>My Drive (Root)</span>
+            {busy ? 'Moving...' : 'Move'}
           </button>
-          {folders.map((fl) => (
-            <button
-              key={fl.id}
-              type="button"
-              onClick={async () => {
-                await onMove(
-                  filesToMove.map((f) => f.id),
-                  fl.id
-                );
-                onClose();
-              }}
-              style={{ background: singleParent === fl.id ? 'var(--selected)' : 'var(--bg)' }}
-              className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl b-all text-left text-xs hover:opacity-80 cursor-pointer"
-            >
-              <Folder size={15} style={{ color: 'var(--primary)' }} />
-              <span className="truncate">{fl.name}</span>
-            </button>
-          ))}
-        </div>
-        <div className="flex justify-end">
-          <button type="button" onClick={onClose} className="px-3.5 py-1.5 rounded-lg b-all text-xs cursor-pointer">
-            Close
-          </button>
+        </header>
+
+        {trail.length > 1 && (
+          <div className="shrink-0 px-4 py-2 b-b flex items-center gap-1 overflow-x-auto no-scrollbar text-[11.5px]">
+            {trail.map((c, idx) => {
+              const isLast = idx === trail.length - 1;
+              return (
+                <span key={c.id} className="inline-flex items-center gap-1 shrink-0">
+                  {idx > 0 && <ChevronRight size={12} style={{ color: 'var(--ink-3)' }} />}
+                  <button
+                    type="button"
+                    disabled={isLast}
+                    onClick={() => {
+                      hapticTap();
+                      setCurrentId(c.id);
+                    }}
+                    style={{ color: isLast ? 'var(--ink)' : 'var(--ink-3)' }}
+                    className={`max-w-[130px] truncate ${isLast ? 'font-medium' : 'hover:underline cursor-pointer'}`}
+                  >
+                    {c.name}
+                  </button>
+                </span>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-[var(--border)]">
+          {loading ? (
+            <div className="p-4 space-y-3">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <div key={i} className="flex items-center gap-3">
+                  <div className="w-6 h-5 rounded skeleton-shimmer shrink-0" />
+                  <div className="h-3.5 w-36 rounded skeleton-shimmer" />
+                </div>
+              ))}
+            </div>
+          ) : currentChildren.length === 0 ? (
+            <div className="py-16 px-6 text-center space-y-1">
+              <div className="text-[13px] font-medium" style={{ color: 'var(--ink-2)' }}>
+                No subfolders
+              </div>
+              <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
+                {alreadyHere ? 'Items are already in this folder.' : 'Tap Move to place here.'}
+              </div>
+            </div>
+          ) : (
+            currentChildren.map((fl) => {
+              const subCount = (childrenMap.get(fl.id) || []).length;
+              return (
+                <button
+                  key={fl.id}
+                  type="button"
+                  onClick={() => {
+                    hapticTap();
+                    setCurrentId(fl.id);
+                  }}
+                  className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[var(--hover)] active:bg-[var(--hover)] transition-colors text-left cursor-pointer"
+                >
+                  <span className="flex items-center gap-3 min-w-0 flex-1">
+                    <MacFolderIcon size={20} locked={fl.protected} color={fl.tags?.[0]?.color} />
+                    <span className="text-[13.5px] font-medium truncate">{fl.name}</span>
+                  </span>
+                  <span className="flex items-center gap-1 shrink-0" style={{ color: 'var(--ink-3)' }}>
+                    {subCount > 0 ? (
+                      <>
+                        <span className="mono text-[11px]">{subCount}</span>
+                        <ChevronRight size={15} />
+                      </>
+                    ) : (
+                      <ChevronRight size={15} className="opacity-30" />
+                    )}
+                  </span>
+                </button>
+              );
+            })
+          )}
         </div>
       </div>
-    </Modal>
+    </div>
   );
 }
 
