@@ -933,6 +933,11 @@ func (s *Server) handleShortcutDirectComplete(w http.ResponseWriter, r *http.Req
 	uploadID := strings.TrimSpace(body.UploadID)
 	logID := parseFlexibleInt64(body.LogID)
 	if uploadID == "" {
+		if latest, err := s.db.GetLatestUploadSessionForAccount(r.Context(), tok.AccountID); err == nil && latest != nil {
+			uploadID = latest.ID
+		}
+	}
+	if uploadID == "" {
 		writeError(w, http.StatusBadRequest, "uploadId is required")
 		return
 	}
