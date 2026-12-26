@@ -675,24 +675,38 @@ func (p *Provider) FinalizeUpload(ctx context.Context, uploadID, driveFileID str
 	if df == nil {
 		if strings.TrimSpace(driveFileID) == "" {
 			st, err := p.QueryUploadStatus(ctx, uploadID)
+			if err == nil && st.Completed && st.File != nil {
+				return st.File, nil
+			}
+			srv, srvErr := p.oauth.DriveService(ctx, sess.AccountID)
+			if srvErr == nil && sess.FileName != "" {
+				escapedName := strings.ReplaceAll(sess.FileName, `\`, `\\`)
+				escapedName = strings.ReplaceAll(escapedName, `'`, `\'`)
+				q := fmt.Sprintf("name = '%s' and trashed = false", escapedName)
+				if sess.ParentID != "" && sess.ParentID != "root" {
+					q = fmt.Sprintf("'%s' in parents and %s", sess.ParentID, q)
+				}
+				if list, lErr := srv.Files.List().Q(q).OrderBy("createdTime desc").PageSize(1).Fields("files(" + fileFields + ")").Context(ctx).Do(); lErr == nil && len(list.Files) > 0 {
+					df = list.Files[0]
+				}
+			}
+			if df == nil {
+				if err != nil {
+					return nil, err
+				}
+				return nil, errors.New("upload not completed on Google Drive")
+			}
+		} else {
+			srv, err := p.oauth.DriveService(ctx, sess.AccountID)
 			if err != nil {
 				return nil, err
 			}
-			if st.Completed && st.File != nil {
-				return st.File, nil
+			fetched, err := srv.Files.Get(strings.TrimSpace(driveFileID)).Fields(fileFields).Context(ctx).Do()
+			if err != nil {
+				return nil, fmt.Errorf("fetch uploaded file metadata: %w", err)
 			}
-			return nil, errors.New("upload not completed on Google Drive")
+			df = fetched
 		}
-
-		srv, err := p.oauth.DriveService(ctx, sess.AccountID)
-		if err != nil {
-			return nil, err
-		}
-		fetched, err := srv.Files.Get(strings.TrimSpace(driveFileID)).Fields(fileFields).Context(ctx).Do()
-		if err != nil {
-			return nil, fmt.Errorf("fetch uploaded file metadata: %w", err)
-		}
-		df = fetched
 	}
 
 	_ = p.db.DeleteUploadSession(ctx, uploadID)

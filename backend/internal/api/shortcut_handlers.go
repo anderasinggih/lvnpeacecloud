@@ -295,8 +295,13 @@ func extFromMime(mimeType string) string {
 		return ".m4a"
 	case "audio/mpeg":
 		return ".mp3"
+	case "", "application/octet-stream":
+		return ""
 	}
 	if exts, err := mime.ExtensionsByType(m); err == nil && len(exts) > 0 {
+		if exts[0] == ".bin" {
+			return ""
+		}
 		return exts[0]
 	}
 	return ""
@@ -713,11 +718,33 @@ func parseFlexibleInt64(raw json.RawMessage) int64 {
 		return 0
 	}
 	s = strings.Trim(s, `"`)
+	s = strings.ReplaceAll(s, ",", "")
+	s = strings.TrimSpace(s)
 	if v, err := strconv.ParseInt(s, 10, 64); err == nil && v >= 0 {
 		return v
 	}
 	if f, err := strconv.ParseFloat(s, 64); err == nil && f >= 0 {
 		return int64(f)
+	}
+	upper := strings.ToUpper(s)
+	mult := float64(1)
+	switch {
+	case strings.HasSuffix(upper, "GB"):
+		mult = 1024 * 1024 * 1024
+		upper = strings.TrimSpace(strings.TrimSuffix(upper, "GB"))
+	case strings.HasSuffix(upper, "MB"):
+		mult = 1024 * 1024
+		upper = strings.TrimSpace(strings.TrimSuffix(upper, "MB"))
+	case strings.HasSuffix(upper, "KB"):
+		mult = 1024
+		upper = strings.TrimSpace(strings.TrimSuffix(upper, "KB"))
+	case strings.HasSuffix(upper, "BYTES"):
+		upper = strings.TrimSpace(strings.TrimSuffix(upper, "BYTES"))
+	case strings.HasSuffix(upper, "B"):
+		upper = strings.TrimSpace(strings.TrimSuffix(upper, "B"))
+	}
+	if f, err := strconv.ParseFloat(upper, 64); err == nil && f >= 0 {
+		return int64(f * mult)
 	}
 	return 0
 }
@@ -783,8 +810,12 @@ func (s *Server) handleShortcutDirectInit(w http.ResponseWriter, r *http.Request
 	size := parseFlexibleInt64(body.Size)
 	rawName := strings.TrimSpace(body.Name)
 	ext := strings.TrimPrefix(strings.TrimSpace(body.Ext), ".")
-	if rawName != "" && ext != "" && filepath.Ext(rawName) == "" {
-		rawName = rawName + "." + ext
+	if ext != "" {
+		if rawName != "" && filepath.Ext(rawName) == "" {
+			rawName = rawName + "." + ext
+		} else if rawName == "" {
+			rawName = "IMG_" + time.Now().UTC().Format("20060102_150405") + "." + strings.ToLower(ext)
+		}
 	}
 	mimeType := sniffMimeType(body.MimeType, rawName, nil)
 	finalName := cleanShortcutFilename(rawName, mimeType)
@@ -920,6 +951,13 @@ func (s *Server) handleShortcutDirectComplete(w http.ResponseWriter, r *http.Req
 	if err == nil && sess.AccountID != tok.AccountID {
 		writeError(w, http.StatusForbidden, "upload session does not belong to this account")
 		return
+	}
+	if logID <= 0 {
+		hintName := ""
+		if err == nil && sess != nil {
+			hintName = sess.FileName
+		}
+		logID = s.db.FindLatestActiveShortcutLog(r.Context(), tok.AccountID, hintName)
 	}
 
 	if errMsg := strings.TrimSpace(body.Error); errMsg != "" {

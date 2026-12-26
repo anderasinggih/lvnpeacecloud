@@ -330,6 +330,25 @@ func (d *DB) ListShortcutTransferLogs(ctx context.Context, accountID int64, limi
 	return out, rows.Err()
 }
 
+func (d *DB) FindLatestActiveShortcutLog(ctx context.Context, accountID int64, fileName string) int64 {
+	var id int64
+	if strings.TrimSpace(fileName) != "" {
+		if err := d.sql.QueryRowContext(ctx, `
+			SELECT id FROM shortcut_transfer_logs
+			WHERE account_id = ? AND status = 'active' AND file_name = ?
+			ORDER BY id DESC LIMIT 1
+		`, accountID, fileName).Scan(&id); err == nil && id > 0 {
+			return id
+		}
+	}
+	_ = d.sql.QueryRowContext(ctx, `
+		SELECT id FROM shortcut_transfer_logs
+		WHERE account_id = ? AND status = 'active'
+		ORDER BY id DESC LIMIT 1
+	`, accountID).Scan(&id)
+	return id
+}
+
 func (d *DB) DeleteShortcutTransferLog(ctx context.Context, accountID, logID int64) error {
 	_, err := d.sql.ExecContext(ctx, `DELETE FROM shortcut_transfer_logs WHERE account_id = ? AND id = ?`, accountID, logID)
 	return err
