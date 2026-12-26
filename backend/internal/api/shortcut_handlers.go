@@ -877,8 +877,8 @@ func (s *Server) handleShortcutDirectInit(w http.ResponseWriter, r *http.Request
 
 	initReq := storage.UploadInitRequest{
 		Name:         finalName,
-		MimeType:     mimeType,
-		Size:         size,
+		MimeType:     "",
+		Size:         0,
 		ParentID:     parentID,
 		ModifiedTime: parseFlexibleDate(body.ModifiedTime),
 	}
