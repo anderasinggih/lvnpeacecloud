@@ -3,7 +3,6 @@ import {
   Camera,
   ChevronLeft,
   ChevronRight,
-  FileText,
   ImagePlus,
   Loader2,
   RotateCw,
@@ -11,6 +10,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { api } from '../../lib/api';
 import { formatBytes } from '../../lib/format';
 import { hapticMedium, hapticTap } from '../../lib/haptics';
@@ -20,7 +20,6 @@ import {
   type ScanFilter,
 } from '../../lib/pdfBuilder';
 import { playDrop } from '../../lib/sounds';
-import { Modal } from '../../ui/Modal';
 
 interface DocumentScannerModalProps {
   open: boolean;
@@ -72,9 +71,12 @@ export function DocumentScannerModal({
   onSaved,
   onToast,
 }: DocumentScannerModalProps) {
+  useBodyScrollLock(open);
+
   const [pages, setPages] = useState<ScanPage[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
   const [fileName, setFileName] = useState(defaultScanName);
+  const [ocrDrawerOpen, setOcrDrawerOpen] = useState(false);
   const [autoOcr, setAutoOcr] = useState(true);
   const [ocrText, setOcrText] = useState('');
   const [ocrDoneSignature, setOcrDoneSignature] = useState('');
@@ -86,6 +88,7 @@ export function DocumentScannerModal({
 
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
+  const swipeStartX = useRef<number | null>(null);
   const pagesRef = useRef<ScanPage[]>([]);
   pagesRef.current = pages;
 
@@ -102,6 +105,7 @@ export function DocumentScannerModal({
       setPages([]);
       setActiveIdx(0);
       setFileName(defaultScanName());
+      setOcrDrawerOpen(false);
       setOcrText('');
       setOcrDoneSignature('');
       setOcrRunning(false);
@@ -117,6 +121,15 @@ export function DocumentScannerModal({
       revokePageUrls(pagesRef.current);
     };
   }, [revokePageUrls]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, saving, onClose]);
 
   const pagesSignature = useMemo(
     () => pages.map((p) => `${p.id}:${p.filter}:${p.rotation}`).join('|'),
@@ -243,66 +256,70 @@ export function DocumentScannerModal({
     [activeIdx, ocrRunning, saving]
   );
 
-  const runOcrOnPages = useCallback(async (targetPages: ScanPage[]): Promise<string> => {
-    if (targetPages.length === 0) return '';
-    setOcrRunning(true);
-    setOcrProgress(0);
-    setOcrStatus('Loading OCR engine...');
+  const runOcrOnPages = useCallback(
+    async (targetPages: ScanPage[]): Promise<string> => {
+      if (targetPages.length === 0) return '';
+      setOcrRunning(true);
+      setOcrProgress(0);
+      setOcrStatus('Preparing OCR...');
 
-    let worker: Awaited<ReturnType<(typeof import('tesseract.js'))['createWorker']>> | null = null;
-    try {
-      const { createWorker } = await import('tesseract.js');
-      let currentPage = 0;
-      const logger = (m: { status?: string; progress?: number }) => {
-        if (m.status === 'recognizing text' && typeof m.progress === 'number') {
-          const overall = ((currentPage + m.progress) / targetPages.length) * 100;
-          setOcrProgress(Math.round(overall));
-          setOcrStatus(`Reading page ${currentPage + 1}/${targetPages.length} (${Math.round(m.progress * 100)}%)`);
-        } else if (m.status) {
-          setOcrStatus(m.status === 'loading language traineddata' ? 'Downloading language data...' : 'Preparing OCR...');
-        }
-      };
-
+      let worker: Awaited<ReturnType<(typeof import('tesseract.js'))['createWorker']>> | null =
+        null;
       try {
-        worker = await createWorker(['ind', 'eng'], 1, { logger });
-      } catch {
-        worker = await createWorker('eng', 1, { logger });
-      }
+        const { createWorker } = await import('tesseract.js');
+        let currentPage = 0;
+        const logger = (m: { status?: string; progress?: number }) => {
+          if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+            const overall = ((currentPage + m.progress) / targetPages.length) * 100;
+            setOcrProgress(Math.round(overall));
+            setOcrStatus(
+              `Reading page ${currentPage + 1}/${targetPages.length} · ${Math.round(m.progress * 100)}%`
+            );
+          } else if (m.status === 'loading language traineddata') {
+            setOcrStatus('Loading language data...');
+          }
+        };
 
-      const chunks: string[] = [];
-      for (let i = 0; i < targetPages.length; i++) {
-        currentPage = i;
-        setOcrStatus(`Reading page ${i + 1}/${targetPages.length}...`);
-        const p = targetPages[i];
-        const input = p.previewUrl || p.sourceUrl;
-        const result = await worker.recognize(input);
-        const cleaned = (result.data?.text || '')
-          .replace(/[ \t]+\n/g, '\n')
-          .replace(/\n{3,}/g, '\n\n')
-          .trim();
-        if (cleaned) chunks.push(cleaned);
-      }
-
-      const combined = chunks.join('\n\n').trim();
-      setOcrText(combined);
-      setOcrDoneSignature(targetPages.map((p) => `${p.id}:${p.filter}:${p.rotation}`).join('|'));
-      setOcrProgress(100);
-      setOcrStatus(combined ? `${combined.length} characters extracted` : 'No readable text detected');
-      return combined;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'OCR failed';
-      setOcrStatus(msg);
-      onToast('OCR skipped — PDF can still be saved');
-      return '';
-    } finally {
-      if (worker) {
         try {
-          await worker.terminate();
-        } catch {}
+          worker = await createWorker(['ind', 'eng'], 1, { logger });
+        } catch {
+          worker = await createWorker('eng', 1, { logger });
+        }
+
+        const chunks: string[] = [];
+        for (let i = 0; i < targetPages.length; i++) {
+          currentPage = i;
+          setOcrStatus(`Reading page ${i + 1}/${targetPages.length}...`);
+          const p = targetPages[i];
+          const result = await worker.recognize(p.previewUrl || p.sourceUrl);
+          const cleaned = (result.data?.text || '')
+            .replace(/[ \t]+\n/g, '\n')
+            .replace(/\n{3,}/g, '\n\n')
+            .trim();
+          if (cleaned) chunks.push(cleaned);
+        }
+
+        const combined = chunks.join('\n\n').trim();
+        setOcrText(combined);
+        setOcrDoneSignature(targetPages.map((p) => `${p.id}:${p.filter}:${p.rotation}`).join('|'));
+        setOcrProgress(100);
+        setOcrStatus(combined ? `${combined.length} chars` : 'No text detected');
+        return combined;
+      } catch {
+        setOcrStatus('OCR skipped');
+        onToast('OCR skipped — PDF can still be saved');
+        return '';
+      } finally {
+        if (worker) {
+          try {
+            await worker.terminate();
+          } catch {}
+        }
+        setOcrRunning(false);
       }
-      setOcrRunning(false);
-    }
-  }, [onToast]);
+    },
+    [onToast]
+  );
 
   const handleSavePdf = useCallback(async () => {
     const readyPages = pagesRef.current;
@@ -313,7 +330,7 @@ export function DocumentScannerModal({
     try {
       let finalOcr = ocrText.trim();
       if (autoOcr && ocrDoneSignature !== pagesSignature && !finalOcr) {
-        setSaveStage('Extracting text...');
+        setSaveStage('Reading text...');
         finalOcr = await runOcrOnPages(readyPages);
       }
 
@@ -328,7 +345,7 @@ export function DocumentScannerModal({
       const finalName = normalizePdfName(fileName);
       const pdfFile = new File([pdfBlob], finalName, { type: 'application/pdf' });
 
-      setSaveStage('Uploading 0%...');
+      setSaveStage('Uploading 0%');
       const uploaded = await api.uploadFileResumable({
         accountId,
         parentId: targetFolderId || 'root',
@@ -336,18 +353,18 @@ export function DocumentScannerModal({
         fileName: finalName,
         mimeType: 'application/pdf',
         onProgress: (pct) => {
-          setSaveStage(`Uploading ${pct}%...`);
+          setSaveStage(`Uploading ${pct}%`);
         },
       });
 
       let indexedOcr = false;
       if (uploaded?.id && finalOcr) {
-        setSaveStage('Indexing text...');
+        setSaveStage('Indexing...');
         try {
           await api.saveFileOCR(accountId, uploaded.id, finalOcr);
           indexedOcr = true;
         } catch {
-          onToast('PDF saved, but OCR index could not be stored');
+          onToast('PDF saved, but text index failed');
         }
       }
 
@@ -355,7 +372,7 @@ export function DocumentScannerModal({
       onSaved(finalName, indexedOcr);
       onClose();
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Failed to save scanned PDF');
+      onToast(err instanceof Error ? err.message : 'Failed to save PDF');
     } finally {
       setSaving(false);
       setSaveStage('');
@@ -374,10 +391,12 @@ export function DocumentScannerModal({
     targetFolderId,
   ]);
 
+  if (!open) return null;
+
   const busy = saving || ocrRunning || pages.some((p) => p.rendering);
 
-  return (
-    <Modal open={open} onClose={() => { if (!saving) onClose(); }} maxWidth="sm:max-w-xl">
+  const hiddenInputs = (
+    <>
       <input
         ref={cameraInputRef}
         type="file"
@@ -400,171 +419,223 @@ export function DocumentScannerModal({
           e.target.value = '';
         }}
       />
+    </>
+  );
 
-      <div className="p-4 sm:p-5 space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h3 className="text-[15px] font-semibold">Scan Document</h3>
-            <p className="text-[11px] truncate" style={{ color: 'var(--ink-3)' }}>
-              Saves PDF to {targetFolderName || 'My Drive'}
-            </p>
+  if (pages.length === 0) {
+    return (
+      <div
+        className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4 ios-backdrop-in"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+      >
+        {hiddenInputs}
+        <div
+          style={{ background: 'var(--card)' }}
+          className="w-full sm:max-w-[340px] rounded-t-[22px] sm:rounded-2xl b-t sm:b-all shadow-2xl overflow-hidden pb-safe-sheet sm:pb-2 ios-sheet-up sm:ios-pop-in"
+        >
+          <div className="sm:hidden flex justify-center pt-2 pb-1">
+            <div className="w-9 h-1 rounded-full" style={{ background: 'var(--border)' }} />
           </div>
+
+          <div className="px-4 pt-2 pb-3 flex items-center justify-between gap-2 b-b">
+            <div className="min-w-0">
+              <div className="text-[14px] font-semibold">Scan Document</div>
+              <div className="text-[11px] truncate" style={{ color: 'var(--ink-3)' }}>
+                {targetFolderName || 'My Drive'}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              style={{ background: 'var(--surface)', color: 'var(--ink-2)' }}
+              className="w-7 h-7 rounded-full flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <X size={14} />
+            </button>
+          </div>
+
+          <div className="divide-y divide-[var(--border)]">
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                cameraInputRef.current?.click();
+              }}
+              className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-[var(--hover)] active:bg-[var(--hover)] transition-colors cursor-pointer text-left"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <Camera size={18} style={{ color: 'var(--primary)' }} className="shrink-0" />
+                <span className="text-[13.5px] font-medium">Take Photo</span>
+              </span>
+              <ChevronRight size={15} style={{ color: 'var(--ink-3)' }} className="shrink-0" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                galleryInputRef.current?.click();
+              }}
+              className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-[var(--hover)] active:bg-[var(--hover)] transition-colors cursor-pointer text-left"
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <ImagePlus size={18} style={{ color: 'var(--primary)' }} className="shrink-0" />
+                <span className="text-[13.5px] font-medium">Choose from Photos</span>
+              </span>
+              <ChevronRight size={15} style={{ color: 'var(--ink-3)' }} className="shrink-0" />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 sm:bg-black/60 sm:backdrop-blur-[2px] flex items-center justify-center sm:p-5 ios-backdrop-in"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !saving) onClose();
+      }}
+    >
+      {hiddenInputs}
+      <div
+        style={{ background: 'var(--bg)' }}
+        className="w-full h-[100dvh] sm:w-full sm:max-w-[520px] sm:h-[min(86dvh,740px)] sm:rounded-2xl sm:b-all sm:shadow-2xl flex flex-col overflow-hidden"
+      >
+        <header
+          style={{ background: 'var(--card)' }}
+          className="shrink-0 pt-safe-lightbox sm:pt-3 pb-2.5 px-3.5 b-b flex items-center justify-between gap-2"
+        >
           <button
             type="button"
             disabled={saving}
             onClick={onClose}
-            aria-label="Close"
-            style={{ background: 'var(--surface)', color: 'var(--ink-2)' }}
-            className="w-7 h-7 rounded-full flex items-center justify-center cursor-pointer disabled:opacity-40"
+            style={{ color: 'var(--ink-2)' }}
+            className="text-[13px] px-1 py-1 cursor-pointer disabled:opacity-40 shrink-0"
           >
-            <X size={14} />
+            Cancel
           </button>
+
+          <div className="flex-1 min-w-0 text-center">
+            <input
+              type="text"
+              value={fileName}
+              disabled={saving}
+              onChange={(e) => setFileName(e.target.value)}
+              aria-label="Document name"
+              style={{ color: 'var(--ink)' }}
+              className="w-full text-center text-[13.5px] font-semibold bg-transparent border-0 focus:outline-none truncate"
+            />
+            <div className="text-[10.5px] mono truncate" style={{ color: 'var(--ink-3)' }}>
+              {saving
+                ? saveStage || 'Saving...'
+                : `${pages.length === 1 ? '1 page' : `Page ${activeIdx + 1} of ${pages.length}`}${estimatedBytes > 0 ? ` · ${formatBytes(estimatedBytes)}` : ''}`}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleSavePdf()}
+            style={{ color: 'var(--primary)' }}
+            className="text-[13.5px] font-semibold px-1 py-1 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 shrink-0"
+          >
+            {saving && <Loader2 size={13} className="animate-spin" />}
+            <span>Save</span>
+          </button>
+        </header>
+
+        <div
+          className="flex-1 min-h-0 relative flex items-center justify-center overflow-hidden px-4 py-3 select-none"
+          onTouchStart={(e) => {
+            if (e.touches.length === 1) swipeStartX.current = e.touches[0].clientX;
+          }}
+          onTouchEnd={(e) => {
+            if (swipeStartX.current === null || pages.length < 2) return;
+            const dx = e.changedTouches[0].clientX - swipeStartX.current;
+            swipeStartX.current = null;
+            if (Math.abs(dx) < 42) return;
+            if (dx < 0 && activeIdx < pages.length - 1) {
+              hapticTap();
+              setActiveIdx(activeIdx + 1);
+            } else if (dx > 0 && activeIdx > 0) {
+              hapticTap();
+              setActiveIdx(activeIdx - 1);
+            }
+          }}
+        >
+          {activePage && (
+            <img
+              src={activePage.previewUrl}
+              alt={`Page ${activeIdx + 1}`}
+              className="max-w-full max-h-full object-contain rounded-md shadow-md"
+            />
+          )}
+          {activePage?.rendering && (
+            <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
+              <Loader2 size={20} className="animate-spin text-white" />
+            </div>
+          )}
         </div>
 
-        {pages.length === 0 ? (
-          <div className="py-5 space-y-4">
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  hapticTap();
-                  cameraInputRef.current?.click();
-                }}
-                style={{ background: 'var(--surface)' }}
-                className="rounded-2xl b-all py-7 px-3 flex flex-col items-center justify-center gap-2.5 hover:bg-[var(--hover)] active:scale-[0.98] transition cursor-pointer"
-              >
-                <span
-                  className="w-11 h-11 rounded-2xl flex items-center justify-center"
-                  style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
+        {(ocrDrawerOpen || ocrRunning) && (
+          <div style={{ background: 'var(--card)' }} className="shrink-0 b-t px-4 py-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-medium" style={{ color: 'var(--ink)' }}>
+                {ocrRunning ? ocrStatus : ocrText ? `Extracted Text (${ocrText.length})` : 'Searchable Text (OCR)'}
+              </span>
+              <div className="flex items-center gap-3 shrink-0">
+                <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" style={{ color: 'var(--ink-2)' }}>
+                  <input
+                    type="checkbox"
+                    checked={autoOcr}
+                    disabled={saving}
+                    onChange={(e) => setAutoOcr(e.target.checked)}
+                    className="accent-[var(--primary)]"
+                  />
+                  <span>Auto</span>
+                </label>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void runOcrOnPages(pages)}
+                  style={{ color: 'var(--primary)' }}
+                  className="text-[11.5px] font-medium cursor-pointer disabled:opacity-40"
                 >
-                  <Camera size={21} />
-                </span>
-                <div className="text-center">
-                  <div className="text-[13px] font-semibold">Take Photo</div>
-                  <div className="text-[11px] mt-0.5" style={{ color: 'var(--ink-3)' }}>
-                    Rear camera
-                  </div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  hapticTap();
-                  galleryInputRef.current?.click();
-                }}
-                style={{ background: 'var(--surface)' }}
-                className="rounded-2xl b-all py-7 px-3 flex flex-col items-center justify-center gap-2.5 hover:bg-[var(--hover)] active:scale-[0.98] transition cursor-pointer"
-              >
-                <span
-                  className="w-11 h-11 rounded-2xl flex items-center justify-center"
-                  style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
-                >
-                  <ImagePlus size={21} />
-                </span>
-                <div className="text-center">
-                  <div className="text-[13px] font-semibold">From Photos</div>
-                  <div className="text-[11px] mt-0.5" style={{ color: 'var(--ink-3)' }}>
-                    Multi-page supported
-                  </div>
-                </div>
-              </button>
+                  {ocrRunning ? `${ocrProgress}%` : ocrText ? 'Re-scan' : 'Scan Now'}
+                </button>
+              </div>
             </div>
 
-            <p className="text-center text-xs leading-relaxed px-2" style={{ color: 'var(--ink-3)' }}>
-              Enhances receipts, IDs, and documents into a clean PDF with searchable on-device OCR text.
-            </p>
-          </div>
-        ) : (
-          <div className="space-y-3.5">
-            <div
-              style={{ background: 'var(--bg)' }}
-              className="relative rounded-2xl b-all overflow-hidden flex items-center justify-center min-h-[220px] max-h-[38dvh]"
-            >
-              {activePage && (
-                <img
-                  src={activePage.previewUrl}
-                  alt={`Page ${activeIdx + 1}`}
-                  className="max-h-[38dvh] w-auto object-contain select-none"
+            {ocrRunning && (
+              <div className="w-full h-1 rounded-full overflow-hidden" style={{ background: 'var(--surface)' }}>
+                <div
+                  className="h-full rounded-full transition-all"
+                  style={{ width: `${Math.max(8, ocrProgress)}%`, background: 'var(--primary)' }}
                 />
-              )}
-              {activePage?.rendering && (
-                <div className="absolute inset-0 bg-black/45 flex items-center justify-center gap-2 text-xs text-white font-medium">
-                  <Loader2 size={15} className="animate-spin" />
-                  <span>Enhancing...</span>
-                </div>
-              )}
-              <div className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full bg-black/65 text-white text-[11px] mono">
-                Page {activeIdx + 1} / {pages.length}
               </div>
-              <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
-                {pages.length > 1 && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={activeIdx === 0 || busy}
-                      onClick={() => moveActivePage(-1)}
-                      title="Move page left"
-                      className="w-7 h-7 rounded-full bg-black/65 text-white flex items-center justify-center disabled:opacity-35 cursor-pointer"
-                    >
-                      <ChevronLeft size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={activeIdx >= pages.length - 1 || busy}
-                      onClick={() => moveActivePage(1)}
-                      title="Move page right"
-                      className="w-7 h-7 rounded-full bg-black/65 text-white flex items-center justify-center disabled:opacity-35 cursor-pointer"
-                    >
-                      <ChevronRight size={14} />
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() =>
-                    activePage && updateActivePage({ rotation: (activePage.rotation + 90) % 360 })
-                  }
-                  title="Rotate 90°"
-                  className="w-7 h-7 rounded-full bg-black/65 text-white flex items-center justify-center disabled:opacity-40 cursor-pointer"
-                >
-                  <RotateCw size={13} />
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={removeActivePage}
-                  title="Remove page"
-                  className="w-7 h-7 rounded-full bg-black/65 text-red-400 flex items-center justify-center disabled:opacity-40 cursor-pointer"
-                >
-                  <Trash2 size={13} />
-                </button>
-              </div>
-            </div>
+            )}
 
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              {FILTERS.map((f) => {
-                const selected = activePage?.filter === f.key;
-                return (
-                  <button
-                    key={f.key}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => updateActivePage({ filter: f.key })}
-                    style={{
-                      background: selected ? 'var(--primary)' : 'var(--surface)',
-                      color: selected ? 'var(--primary-ink)' : 'var(--ink-2)',
-                    }}
-                    className="h-7 px-3 rounded-full text-xs font-medium shrink-0 cursor-pointer transition-colors disabled:opacity-50"
-                  >
-                    {f.label}
-                  </button>
-                );
-              })}
-            </div>
+            {!ocrRunning && (ocrText || ocrStatus) && (
+              <textarea
+                value={ocrText}
+                disabled={saving}
+                onChange={(e) => setOcrText(e.target.value)}
+                rows={3}
+                style={{ background: 'var(--bg)', color: 'var(--ink)' }}
+                className="w-full rounded-xl px-3 py-2 text-xs leading-relaxed resize-none focus:outline-none"
+                placeholder={ocrStatus || 'No text detected'}
+              />
+            )}
+          </div>
+        )}
 
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
+        <footer style={{ background: 'var(--card)' }} className="shrink-0 b-t pb-safe sm:pb-2.5">
+          {pages.length > 1 && (
+            <div className="px-3.5 pt-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
               {pages.map((p, idx) => (
                 <button
                   key={p.id}
@@ -574,152 +645,139 @@ export function DocumentScannerModal({
                     setActiveIdx(idx);
                   }}
                   style={{
-                    borderColor: idx === activeIdx ? 'var(--primary)' : 'var(--border)',
+                    borderColor: idx === activeIdx ? 'var(--primary)' : 'transparent',
                   }}
-                  className="relative w-12 h-14 rounded-xl overflow-hidden border-2 shrink-0 bg-zinc-900 cursor-pointer"
+                  className="relative w-9 h-12 rounded-md overflow-hidden border-2 shrink-0 bg-zinc-900 cursor-pointer"
                 >
                   <img src={p.previewUrl} alt="" className="w-full h-full object-cover" />
-                  <span className="absolute bottom-0.5 right-0.5 px-1 rounded bg-black/70 text-[9px] text-white mono">
+                  <span className="absolute bottom-0.5 right-0.5 px-1 rounded bg-black/70 text-[8.5px] text-white mono leading-tight">
                     {idx + 1}
                   </span>
                 </button>
               ))}
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => cameraInputRef.current?.click()}
-                title="Add page from camera"
-                style={{ background: 'var(--surface)', color: 'var(--ink-2)' }}
-                className="w-12 h-14 rounded-xl b-all shrink-0 flex flex-col items-center justify-center gap-0.5 text-[10px] hover:bg-[var(--hover)] cursor-pointer disabled:opacity-40"
-              >
-                <Camera size={14} />
-                <span>Cam</span>
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => galleryInputRef.current?.click()}
-                title="Add page from photos"
-                style={{ background: 'var(--surface)', color: 'var(--ink-2)' }}
-                className="w-12 h-14 rounded-xl b-all shrink-0 flex flex-col items-center justify-center gap-0.5 text-[10px] hover:bg-[var(--hover)] cursor-pointer disabled:opacity-40"
-              >
-                <ImagePlus size={14} />
-                <span>Add</span>
-              </button>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-medium block" style={{ color: 'var(--ink-3)' }}>
-                PDF Name
-              </label>
-              <div
-                style={{ background: 'var(--surface)' }}
-                className="flex items-center gap-2 rounded-xl b-all px-3 h-9"
-              >
-                <FileText size={14} style={{ color: 'var(--ink-3)' }} className="shrink-0" />
-                <input
-                  type="text"
-                  value={fileName}
-                  disabled={saving}
-                  onChange={(e) => setFileName(e.target.value)}
-                  className="w-full bg-transparent border-0 text-xs focus:outline-none"
-                  style={{ color: 'var(--ink)' }}
-                />
+              <div className="ml-auto flex items-center gap-1 shrink-0 pl-1">
+                <button
+                  type="button"
+                  disabled={activeIdx === 0 || busy}
+                  onClick={() => moveActivePage(-1)}
+                  aria-label="Move page left"
+                  style={{ color: 'var(--ink-2)' }}
+                  className="p-1.5 rounded-full hover:bg-[var(--hover)] disabled:opacity-30 cursor-pointer"
+                >
+                  <ChevronLeft size={15} />
+                </button>
+                <button
+                  type="button"
+                  disabled={activeIdx >= pages.length - 1 || busy}
+                  onClick={() => moveActivePage(1)}
+                  aria-label="Move page right"
+                  style={{ color: 'var(--ink-2)' }}
+                  className="p-1.5 rounded-full hover:bg-[var(--hover)] disabled:opacity-30 cursor-pointer"
+                >
+                  <ChevronRight size={15} />
+                </button>
               </div>
             </div>
+          )}
 
-            <div style={{ background: 'var(--surface)' }} className="rounded-xl b-all p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <ScanText size={14} style={{ color: 'var(--primary)' }} className="shrink-0" />
-                  <span className="text-xs font-medium truncate">Searchable Text (OCR)</span>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer" style={{ color: 'var(--ink-2)' }}>
-                    <input
-                      type="checkbox"
-                      checked={autoOcr}
-                      disabled={saving}
-                      onChange={(e) => setAutoOcr(e.target.checked)}
-                      className="accent-[var(--primary)]"
-                    />
-                    <span>Auto</span>
-                  </label>
+          <div className="px-3.5 pt-2.5 pb-1.5">
+            <div
+              style={{ background: 'var(--surface)' }}
+              className="grid grid-cols-4 p-0.5 rounded-[10px]"
+            >
+              {FILTERS.map((f) => {
+                const selected = activePage?.filter === f.key;
+                return (
                   <button
+                    key={f.key}
                     type="button"
                     disabled={busy}
-                    onClick={() => void runOcrOnPages(pages)}
-                    style={{ background: 'var(--card)', color: 'var(--ink)' }}
-                    className="h-6.5 px-2.5 rounded-full b-all text-[11px] font-medium hover:bg-[var(--hover)] disabled:opacity-40 cursor-pointer"
+                    onClick={() => updateActivePage({ filter: f.key })}
+                    style={
+                      selected
+                        ? { background: 'var(--card)', color: 'var(--ink)' }
+                        : { color: 'var(--ink-2)' }
+                    }
+                    className={`h-7 rounded-[8px] text-[11.5px] font-medium cursor-pointer transition-all disabled:opacity-50 ${
+                      selected ? 'shadow-xs' : ''
+                    }`}
                   >
-                    {ocrRunning ? 'Reading...' : ocrText ? 'Re-scan' : 'Preview Text'}
+                    {f.label}
                   </button>
-                </div>
-              </div>
-
-              {ocrRunning && (
-                <div className="space-y-1">
-                  <div className="text-[11px]" style={{ color: 'var(--ink-2)' }}>
-                    {ocrStatus}
-                  </div>
-                  <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--border)' }}>
-                    <div
-                      className="h-full rounded-full transition-all"
-                      style={{ width: `${Math.max(8, ocrProgress)}%`, background: 'var(--primary)' }}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {!ocrRunning && ocrStatus && !ocrText && (
-                <div className="text-[11px]" style={{ color: 'var(--ink-3)' }}>
-                  {ocrStatus}
-                </div>
-              )}
-
-              {ocrText && (
-                <textarea
-                  value={ocrText}
-                  disabled={saving}
-                  onChange={(e) => setOcrText(e.target.value)}
-                  rows={3}
-                  style={{ background: 'var(--card)', color: 'var(--ink)' }}
-                  className="w-full rounded-lg b-all p-2 text-[11px] leading-relaxed resize-y focus:outline-none"
-                  placeholder="Extracted text..."
-                />
-              )}
-            </div>
-
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <span className="text-xs mono" style={{ color: 'var(--ink-3)' }}>
-                {pages.length} {pages.length === 1 ? 'page' : 'pages'}
-                {estimatedBytes > 0 ? ` · ~${formatBytes(estimatedBytes)}` : ''}
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={onClose}
-                  style={{ background: 'var(--surface)', color: 'var(--ink)' }}
-                  className="h-9 px-3.5 rounded-xl text-xs font-medium cursor-pointer disabled:opacity-40"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleSavePdf()}
-                  style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-                  className="h-9 px-4 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 hover:brightness-95 disabled:opacity-50 cursor-pointer"
-                >
-                  {saving && <Loader2 size={13} className="animate-spin" />}
-                  <span>{saving ? saveStage || 'Saving...' : 'Save PDF'}</span>
-                </button>
-              </div>
+                );
+              })}
             </div>
           </div>
-        )}
+
+          <div className="grid grid-cols-5 px-1 pt-0.5">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                hapticTap();
+                cameraInputRef.current?.click();
+              }}
+              style={{ color: 'var(--ink-2)' }}
+              className="py-1.5 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium active:opacity-60 disabled:opacity-35 cursor-pointer"
+            >
+              <Camera size={17} />
+              <span>Camera</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                hapticTap();
+                galleryInputRef.current?.click();
+              }}
+              style={{ color: 'var(--ink-2)' }}
+              className="py-1.5 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium active:opacity-60 disabled:opacity-35 cursor-pointer"
+            >
+              <ImagePlus size={17} />
+              <span>Photos</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                activePage && updateActivePage({ rotation: (activePage.rotation + 90) % 360 })
+              }
+              style={{ color: 'var(--ink-2)' }}
+              className="py-1.5 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium active:opacity-60 disabled:opacity-35 cursor-pointer"
+            >
+              <RotateCw size={17} />
+              <span>Rotate</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => {
+                hapticTap();
+                setOcrDrawerOpen((v) => !v);
+              }}
+              style={{ color: ocrDrawerOpen || ocrText ? 'var(--primary)' : 'var(--ink-2)' }}
+              className="py-1.5 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium active:opacity-60 disabled:opacity-35 cursor-pointer"
+            >
+              <ScanText size={17} />
+              <span>Text</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={busy}
+              onClick={removeActivePage}
+              style={{ color: 'var(--error)' }}
+              className="py-1.5 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium active:opacity-60 disabled:opacity-35 cursor-pointer"
+            >
+              <Trash2 size={17} />
+              <span>Delete</span>
+            </button>
+          </div>
+        </footer>
       </div>
-    </Modal>
+    </div>
   );
 }
