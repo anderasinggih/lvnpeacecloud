@@ -103,6 +103,8 @@ export function SettingsPage({
     endpointUrl: string;
     folderId: string;
     folderName: string;
+    duplicateMode: 'skip' | 'replace' | 'keep_both';
+    duplicateScope: 'folder' | 'drive';
     lastUsedAt?: string | null;
     uploadCount: number;
   } | null>(null);
@@ -212,6 +214,8 @@ export function SettingsPage({
         endpointUrl: res.endpointUrl,
         folderId: res.folderId,
         folderName: res.folderName,
+        duplicateMode: res.duplicateMode || shortcut?.duplicateMode || 'skip',
+        duplicateScope: res.duplicateScope || shortcut?.duplicateScope || 'folder',
         lastUsedAt: shortcut?.lastUsedAt || null,
         uploadCount: shortcut?.uploadCount || 0,
       });
@@ -239,13 +243,38 @@ export function SettingsPage({
       }
     }
     try {
-      const res = await api.updateShortcutFolder(activeAccountId, nextId, nextName);
+      const res = await api.updateShortcutSettings(activeAccountId, {
+        folderId: nextId,
+        folderName: nextName,
+      });
       setShortcut((prev) =>
         prev ? { ...prev, folderId: res.folderId, folderName: res.folderName } : prev
       );
       onToast(`Uploads will save to ${res.folderName}`);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to update folder');
+    }
+  }
+
+  async function handleChangeShortcutPolicy(patch: {
+    duplicateMode?: 'skip' | 'replace' | 'keep_both';
+    duplicateScope?: 'folder' | 'drive';
+  }) {
+    if (!activeAccountId || !shortcut) return;
+    try {
+      const res = await api.updateShortcutSettings(activeAccountId, patch);
+      setShortcut((prev) =>
+        prev
+          ? {
+              ...prev,
+              duplicateMode: res.duplicateMode,
+              duplicateScope: res.duplicateScope,
+            }
+          : prev
+      );
+      onToast('Duplicate setting updated');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to update setting');
     }
   }
 
@@ -980,6 +1009,43 @@ export function SettingsPage({
                   </select>
                 </div>
 
+                <div className="flex items-center justify-between gap-3">
+                  <span style={{ color: 'var(--ink-3)' }}>Duplicate Files</span>
+                  <select
+                    value={shortcut.duplicateMode || 'skip'}
+                    onChange={(e) =>
+                      void handleChangeShortcutPolicy({
+                        duplicateMode: e.target.value as 'skip' | 'replace' | 'keep_both',
+                      })
+                    }
+                    style={{ background: 'var(--card)', color: 'var(--ink)' }}
+                    className="h-8 px-2.5 rounded-lg b-all text-xs max-w-[200px] focus:outline-none focus:border-[var(--primary)]"
+                  >
+                    <option value="skip">Skip (Recommended)</option>
+                    <option value="replace">Replace Existing</option>
+                    <option value="keep_both">Keep Both</option>
+                  </select>
+                </div>
+
+                {shortcut.duplicateMode !== 'keep_both' && (
+                  <div className="flex items-center justify-between gap-3">
+                    <span style={{ color: 'var(--ink-3)' }}>Check Duplicates In</span>
+                    <select
+                      value={shortcut.duplicateScope || 'folder'}
+                      onChange={(e) =>
+                        void handleChangeShortcutPolicy({
+                          duplicateScope: e.target.value as 'folder' | 'drive',
+                        })
+                      }
+                      style={{ background: 'var(--card)', color: 'var(--ink)' }}
+                      className="h-8 px-2.5 rounded-lg b-all text-xs max-w-[200px] focus:outline-none focus:border-[var(--primary)]"
+                    >
+                      <option value="folder">Destination Folder</option>
+                      <option value="drive">Entire Drive</option>
+                    </select>
+                  </div>
+                )}
+
                 <div className="flex items-center justify-between gap-2">
                   <span style={{ color: 'var(--ink-3)' }}>Upload URL</span>
                   <button
@@ -998,17 +1064,17 @@ export function SettingsPage({
 
                 {shortcutToken && (
                   <div className="pt-2 b-t flex items-center justify-between gap-2">
-                    <span style={{ color: 'var(--ink-3)' }}>Authorization (shown once)</span>
+                    <span style={{ color: 'var(--ink-3)' }}>X-Shortcut-Token (shown once)</span>
                     <button
                       type="button"
                       onClick={() => {
-                        navigator.clipboard?.writeText(`Bearer ${shortcutToken}`).catch(() => {});
-                        onToast('Bearer token copied');
+                        navigator.clipboard?.writeText(shortcutToken).catch(() => {});
+                        onToast('Token copied');
                       }}
                       className="mono font-semibold inline-flex items-center gap-1.5 hover:opacity-80 cursor-pointer truncate"
                       style={{ color: 'var(--success)' }}
                     >
-                      <span className="truncate">Bearer {shortcutToken.slice(0, 14)}...</span>
+                      <span className="truncate">{shortcutToken.slice(0, 18)}...</span>
                       <Copy size={12} className="shrink-0" />
                     </button>
                   </div>
@@ -1020,7 +1086,7 @@ export function SettingsPage({
                   </div>
                   <div>1. Open Apple Shortcuts → tap + → name it Save to LVN Cloud → tap (i) → turn on Show in Share Sheet.</div>
                   <div>2. Add Repeat with Each (Shortcut Input), then add Get Contents of URL inside it.</div>
-                  <div>3. Set URL above, Method POST, Header Authorization = Bearer token, Header X-Filename = Repeat Item (Name), Request Body = File (Repeat Item).</div>
+                  <div>3. Set URL above, Method POST, Header X-Shortcut-Token = your token, Request Body = Form → File field &ldquo;file&rdquo; = Repeat Item.</div>
                 </div>
               </div>
             )}

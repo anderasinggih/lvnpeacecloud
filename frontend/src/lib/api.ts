@@ -791,6 +791,8 @@ export const api = {
       endpointUrl: string;
       folderId: string;
       folderName: string;
+      duplicateMode: 'skip' | 'replace' | 'keep_both';
+      duplicateScope: 'folder' | 'drive';
       lastUsedAt?: string | null;
       uploadCount: number;
     }>('/api/shortcut', { headers: withAccount(accountId) }),
@@ -801,16 +803,32 @@ export const api = {
       token: string;
       folderId: string;
       folderName: string;
+      duplicateMode: 'skip' | 'replace' | 'keep_both';
+      duplicateScope: 'folder' | 'drive';
     }>('/api/shortcut/generate', {
       method: 'POST',
       headers: withAccount(accountId),
       body: JSON.stringify({ folderId: folderId || '', folderName: folderName || '' }),
     }),
-  updateShortcutFolder: (accountId: number, folderId: string, folderName: string) =>
-    request<{ ok: boolean; folderId: string; folderName: string }>('/api/shortcut', {
+  updateShortcutSettings: (
+    accountId: number,
+    patch: {
+      folderId?: string;
+      folderName?: string;
+      duplicateMode?: 'skip' | 'replace' | 'keep_both';
+      duplicateScope?: 'folder' | 'drive';
+    }
+  ) =>
+    request<{
+      ok: boolean;
+      folderId: string;
+      folderName: string;
+      duplicateMode: 'skip' | 'replace' | 'keep_both';
+      duplicateScope: 'folder' | 'drive';
+    }>('/api/shortcut', {
       method: 'PATCH',
       headers: withAccount(accountId),
-      body: JSON.stringify({ folderId, folderName }),
+      body: JSON.stringify(patch),
     }),
   disableShortcut: (accountId: number) =>
     request<{ ok: boolean }>('/api/shortcut', { method: 'DELETE', headers: withAccount(accountId) }),

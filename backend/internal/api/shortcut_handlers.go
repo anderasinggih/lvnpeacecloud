@@ -46,11 +46,13 @@ func (s *Server) handleGetShortcut(w http.ResponseWriter, r *http.Request) {
 	rec, err := s.db.GetShortcutTokenByAccount(r.Context(), accountID)
 	if errors.Is(err, db.ErrNotFound) {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"enabled":     false,
-			"endpointUrl": s.shortcutUploadURL(r),
-			"folderId":    "",
-			"folderName":  "Camera Roll",
-			"uploadCount": 0,
+			"enabled":        false,
+			"endpointUrl":    s.shortcutUploadURL(r),
+			"folderId":       "",
+			"folderName":     "Camera Roll",
+			"duplicateMode":  "skip",
+			"duplicateScope": "folder",
+			"uploadCount":    0,
 		})
 		return
 	}
@@ -59,12 +61,14 @@ func (s *Server) handleGetShortcut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"enabled":     true,
-		"endpointUrl": s.shortcutUploadURL(r),
-		"folderId":    rec.FolderID,
-		"folderName":  rec.FolderName,
-		"lastUsedAt":  rec.LastUsedAt,
-		"uploadCount": rec.UploadCount,
+		"enabled":        true,
+		"endpointUrl":    s.shortcutUploadURL(r),
+		"folderId":       rec.FolderID,
+		"folderName":     rec.FolderName,
+		"duplicateMode":  rec.DuplicateMode,
+		"duplicateScope": rec.DuplicateScope,
+		"lastUsedAt":     rec.LastUsedAt,
+		"uploadCount":    rec.UploadCount,
 	})
 }
 
@@ -98,12 +102,21 @@ func (s *Server) handleGenerateShortcut(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	rec, _ := s.db.GetShortcutTokenByAccount(r.Context(), accountID)
+	dupMode := "skip"
+	dupScope := "folder"
+	if rec != nil {
+		dupMode = rec.DuplicateMode
+		dupScope = rec.DuplicateScope
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"enabled":     true,
-		"endpointUrl": s.shortcutUploadURL(r),
-		"token":       plainToken,
-		"folderId":    strings.TrimSpace(body.FolderID),
-		"folderName":  strings.TrimSpace(body.FolderName),
+		"enabled":        true,
+		"endpointUrl":    s.shortcutUploadURL(r),
+		"token":          plainToken,
+		"folderId":       strings.TrimSpace(body.FolderID),
+		"folderName":     strings.TrimSpace(body.FolderName),
+		"duplicateMode":  dupMode,
+		"duplicateScope": dupScope,
 	})
 }
 
@@ -113,22 +126,47 @@ func (s *Server) handleUpdateShortcut(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "account required")
 		return
 	}
+	existing, err := s.db.GetShortcutTokenByAccount(r.Context(), accountID)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "shortcut upload is not enabled")
+		return
+	}
 	var body struct {
-		FolderID   string `json:"folderId"`
-		FolderName string `json:"folderName"`
+		FolderID       *string `json:"folderId"`
+		FolderName     *string `json:"folderName"`
+		DuplicateMode  *string `json:"duplicateMode"`
+		DuplicateScope *string `json:"duplicateScope"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid payload")
 		return
 	}
-	if err := s.db.UpdateShortcutFolder(r.Context(), accountID, body.FolderID, body.FolderName); err != nil {
+	folderID := existing.FolderID
+	folderName := existing.FolderName
+	dupMode := existing.DuplicateMode
+	dupScope := existing.DuplicateScope
+	if body.FolderID != nil {
+		folderID = strings.TrimSpace(*body.FolderID)
+	}
+	if body.FolderName != nil {
+		folderName = strings.TrimSpace(*body.FolderName)
+	}
+	if body.DuplicateMode != nil {
+		dupMode = db.NormalizeShortcutDuplicateMode(*body.DuplicateMode)
+	}
+	if body.DuplicateScope != nil {
+		dupScope = db.NormalizeShortcutDuplicateScope(*body.DuplicateScope)
+	}
+	if err := s.db.UpdateShortcutSettings(r.Context(), accountID, folderID, folderName, dupMode, dupScope); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":         true,
-		"folderId":   strings.TrimSpace(body.FolderID),
-		"folderName": strings.TrimSpace(body.FolderName),
+		"ok":             true,
+		"folderId":       folderID,
+		"folderName":     folderName,
+		"duplicateMode":  dupMode,
+		"duplicateScope": dupScope,
 	})
 }
 
@@ -296,6 +334,8 @@ func (s *Server) ingestShortcutReader(
 	ctx context.Context,
 	accountID int64,
 	parentID string,
+	dupMode string,
+	dupScope string,
 	rawName string,
 	declaredMime string,
 	src io.Reader,
@@ -335,8 +375,19 @@ func (s *Server) ingestShortcutReader(
 	mimeType := sniffMimeType(declaredMime, rawName, headBuf)
 	finalName = cleanShortcutFilename(rawName, mimeType)
 
-	if dup, err := s.db.HasDuplicateInFolder(ctx, accountID, parentID, md5Hex, finalName, size); err == nil && dup {
-		return false, true, finalName, nil
+	dupMode = db.NormalizeShortcutDuplicateMode(dupMode)
+	dupScope = db.NormalizeShortcutDuplicateScope(dupScope)
+
+	var replaceID string
+	if dupMode != "keep_both" {
+		if existingID, found, err := s.db.FindShortcutDuplicate(ctx, accountID, parentID, dupScope, dupMode, md5Hex, finalName, size); err == nil && found {
+			if dupMode == "skip" {
+				return false, true, finalName, nil
+			}
+			if dupMode == "replace" {
+				replaceID = existingID
+			}
+		}
 	}
 
 	var capturedAt *time.Time
@@ -420,6 +471,10 @@ func (s *Server) ingestShortcutReader(
 		if latPtr != nil && lonPtr != nil {
 			_ = s.db.UpdateMediaLocation(ctx, accountID, uploadedFileID, latPtr, lonPtr)
 		}
+		if replaceID != "" && replaceID != uploadedFileID {
+			trashed := true
+			_, _ = s.provider.UpdateFile(ctx, accountID, replaceID, storage.UpdatePatch{Trashed: &trashed})
+		}
 	}
 
 	return true, false, finalName, nil
@@ -446,6 +501,19 @@ func (s *Server) handleShortcutUpload(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "destination folder unavailable")
 		return
+	}
+
+	dupMode := tok.DuplicateMode
+	if ov := strings.TrimSpace(r.Header.Get("X-Duplicate-Mode")); ov != "" {
+		dupMode = db.NormalizeShortcutDuplicateMode(ov)
+	} else if ov := strings.TrimSpace(r.URL.Query().Get("duplicate")); ov != "" {
+		dupMode = db.NormalizeShortcutDuplicateMode(ov)
+	}
+	dupScope := tok.DuplicateScope
+	if ov := strings.TrimSpace(r.Header.Get("X-Duplicate-Scope")); ov != "" {
+		dupScope = db.NormalizeShortcutDuplicateScope(ov)
+	} else if ov := strings.TrimSpace(r.URL.Query().Get("scope")); ov != "" {
+		dupScope = db.NormalizeShortcutDuplicateScope(ov)
 	}
 
 	ct := strings.ToLower(r.Header.Get("Content-Type"))
@@ -476,6 +544,8 @@ func (s *Server) handleShortcutUpload(w http.ResponseWriter, r *http.Request) {
 				r.Context(),
 				tok.AccountID,
 				parentID,
+				dupMode,
+				dupScope,
 				part.FileName(),
 				part.Header.Get("Content-Type"),
 				part,
@@ -508,6 +578,8 @@ func (s *Server) handleShortcutUpload(w http.ResponseWriter, r *http.Request) {
 			r.Context(),
 			tok.AccountID,
 			parentID,
+			dupMode,
+			dupScope,
 			rawName,
 			r.Header.Get("Content-Type"),
 			r.Body,

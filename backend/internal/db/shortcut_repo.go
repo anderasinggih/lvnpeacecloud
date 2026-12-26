@@ -9,13 +9,33 @@ import (
 )
 
 type ShortcutToken struct {
-	AccountID   int64      `json:"accountId"`
-	TokenHash   string     `json:"-"`
-	FolderID    string     `json:"folderId"`
-	FolderName  string     `json:"folderName"`
-	LastUsedAt  *time.Time `json:"lastUsedAt"`
-	UploadCount int        `json:"uploadCount"`
-	CreatedAt   time.Time  `json:"createdAt"`
+	AccountID      int64      `json:"accountId"`
+	TokenHash      string     `json:"-"`
+	FolderID       string     `json:"folderId"`
+	FolderName     string     `json:"folderName"`
+	DuplicateMode  string     `json:"duplicateMode"`
+	DuplicateScope string     `json:"duplicateScope"`
+	LastUsedAt     *time.Time `json:"lastUsedAt"`
+	UploadCount    int        `json:"uploadCount"`
+	CreatedAt      time.Time  `json:"createdAt"`
+}
+
+func NormalizeShortcutDuplicateMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "replace":
+		return "replace"
+	case "keep_both":
+		return "keep_both"
+	default:
+		return "skip"
+	}
+}
+
+func NormalizeShortcutDuplicateScope(raw string) string {
+	if strings.EqualFold(strings.TrimSpace(raw), "drive") {
+		return "drive"
+	}
+	return "folder"
 }
 
 func (d *DB) UpsertShortcutToken(ctx context.Context, accountID int64, tokenHash, folderID, folderName string) error {
@@ -46,20 +66,38 @@ func (d *DB) UpdateShortcutFolder(ctx context.Context, accountID int64, folderID
 	return err
 }
 
+func (d *DB) UpdateShortcutSettings(ctx context.Context, accountID int64, folderID, folderName, duplicateMode, duplicateScope string) error {
+	if strings.TrimSpace(folderName) == "" {
+		folderName = "Camera Roll"
+	}
+	mode := NormalizeShortcutDuplicateMode(duplicateMode)
+	scope := NormalizeShortcutDuplicateScope(duplicateScope)
+	_, err := d.sql.ExecContext(ctx, `
+		UPDATE shortcut_tokens
+		SET folder_id = ?, folder_name = ?, duplicate_mode = ?, duplicate_scope = ?
+		WHERE account_id = ?
+	`, strings.TrimSpace(folderID), strings.TrimSpace(folderName), mode, scope, accountID)
+	return err
+}
+
 func (d *DB) GetShortcutTokenByAccount(ctx context.Context, accountID int64) (*ShortcutToken, error) {
 	var t ShortcutToken
 	var lastUsed sql.NullTime
 	err := d.sql.QueryRowContext(ctx, `
-		SELECT account_id, token_hash, folder_id, folder_name, last_used_at, upload_count, created_at
+		SELECT account_id, token_hash, folder_id, folder_name,
+		       COALESCE(duplicate_mode, 'skip'), COALESCE(duplicate_scope, 'folder'),
+		       last_used_at, upload_count, created_at
 		FROM shortcut_tokens
 		WHERE account_id = ?
-	`, accountID).Scan(&t.AccountID, &t.TokenHash, &t.FolderID, &t.FolderName, &lastUsed, &t.UploadCount, &t.CreatedAt)
+	`, accountID).Scan(&t.AccountID, &t.TokenHash, &t.FolderID, &t.FolderName, &t.DuplicateMode, &t.DuplicateScope, &lastUsed, &t.UploadCount, &t.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
+	t.DuplicateMode = NormalizeShortcutDuplicateMode(t.DuplicateMode)
+	t.DuplicateScope = NormalizeShortcutDuplicateScope(t.DuplicateScope)
 	if lastUsed.Valid {
 		u := lastUsed.Time.UTC()
 		t.LastUsedAt = &u
@@ -71,16 +109,20 @@ func (d *DB) GetShortcutTokenByHash(ctx context.Context, tokenHash string) (*Sho
 	var t ShortcutToken
 	var lastUsed sql.NullTime
 	err := d.sql.QueryRowContext(ctx, `
-		SELECT account_id, token_hash, folder_id, folder_name, last_used_at, upload_count, created_at
+		SELECT account_id, token_hash, folder_id, folder_name,
+		       COALESCE(duplicate_mode, 'skip'), COALESCE(duplicate_scope, 'folder'),
+		       last_used_at, upload_count, created_at
 		FROM shortcut_tokens
 		WHERE token_hash = ?
-	`, tokenHash).Scan(&t.AccountID, &t.TokenHash, &t.FolderID, &t.FolderName, &lastUsed, &t.UploadCount, &t.CreatedAt)
+	`, tokenHash).Scan(&t.AccountID, &t.TokenHash, &t.FolderID, &t.FolderName, &t.DuplicateMode, &t.DuplicateScope, &lastUsed, &t.UploadCount, &t.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
+	t.DuplicateMode = NormalizeShortcutDuplicateMode(t.DuplicateMode)
+	t.DuplicateScope = NormalizeShortcutDuplicateScope(t.DuplicateScope)
 	if lastUsed.Valid {
 		u := lastUsed.Time.UTC()
 		t.LastUsedAt = &u
@@ -105,24 +147,72 @@ func (d *DB) DeleteShortcutToken(ctx context.Context, accountID int64) error {
 	return err
 }
 
-func (d *DB) HasDuplicateInFolder(ctx context.Context, accountID int64, parentID, md5Hex, name string, size int64) (bool, error) {
-	var hit int
-	err := d.sql.QueryRowContext(ctx, `
-		SELECT 1
-		FROM files
-		WHERE account_id = ? AND owned_by_me = 1 AND trashed = 0 AND is_folder = 0
-		  AND parent_id = ?
-		  AND (
-			(? <> '' AND md5_checksum = ?)
-			OR (LOWER(name) = LOWER(?) AND size = ?)
-		  )
-		LIMIT 1
-	`, accountID, parentID, md5Hex, md5Hex, name, size).Scan(&hit)
+func (d *DB) FindShortcutDuplicate(ctx context.Context, accountID int64, parentID, scope, mode, md5Hex, name string, size int64) (string, bool, error) {
+	scope = NormalizeShortcutDuplicateScope(scope)
+	mode = NormalizeShortcutDuplicateMode(mode)
+
+	var id string
+	var err error
+
+	if scope == "drive" {
+		if mode == "replace" {
+			err = d.sql.QueryRowContext(ctx, `
+				SELECT id
+				FROM files
+				WHERE account_id = ? AND owned_by_me = 1 AND trashed = 0 AND is_folder = 0
+				  AND (
+					(? <> '' AND md5_checksum = ?)
+					OR (parent_id = ? AND LOWER(name) = LOWER(?))
+				  )
+				ORDER BY (parent_id = ?) DESC, modified_time DESC
+				LIMIT 1
+			`, accountID, md5Hex, md5Hex, parentID, name, parentID).Scan(&id)
+		} else {
+			err = d.sql.QueryRowContext(ctx, `
+				SELECT id
+				FROM files
+				WHERE account_id = ? AND owned_by_me = 1 AND trashed = 0 AND is_folder = 0
+				  AND (
+					(? <> '' AND md5_checksum = ?)
+					OR (parent_id = ? AND LOWER(name) = LOWER(?) AND size = ?)
+				  )
+				LIMIT 1
+			`, accountID, md5Hex, md5Hex, parentID, name, size).Scan(&id)
+		}
+	} else {
+		if mode == "replace" {
+			err = d.sql.QueryRowContext(ctx, `
+				SELECT id
+				FROM files
+				WHERE account_id = ? AND owned_by_me = 1 AND trashed = 0 AND is_folder = 0
+				  AND parent_id = ?
+				  AND (
+					(? <> '' AND md5_checksum = ?)
+					OR LOWER(name) = LOWER(?)
+				  )
+				ORDER BY (LOWER(name) = LOWER(?)) DESC, modified_time DESC
+				LIMIT 1
+			`, accountID, parentID, md5Hex, md5Hex, name, name).Scan(&id)
+		} else {
+			err = d.sql.QueryRowContext(ctx, `
+				SELECT id
+				FROM files
+				WHERE account_id = ? AND owned_by_me = 1 AND trashed = 0 AND is_folder = 0
+				  AND parent_id = ?
+				  AND (
+					(? <> '' AND md5_checksum = ?)
+					OR (LOWER(name) = LOWER(?) AND size = ?)
+				  )
+				LIMIT 1
+			`, accountID, parentID, md5Hex, md5Hex, name, size).Scan(&id)
+		}
+	}
+
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return "", false, nil
 	}
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
-	return hit == 1, nil
+	return id, id != "", nil
 }
