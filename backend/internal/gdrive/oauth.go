@@ -76,21 +76,33 @@ func (m *OAuthManager) Configured() bool {
 	return m.driveCfg.ClientID != "" && m.driveCfg.ClientSecret != ""
 }
 
-func (m *OAuthManager) DriveConnectURL(state string) string {
-	return m.driveCfg.AuthCodeURL(state, oauth2.AccessTypeOffline, oauth2.ApprovalForce)
+func (m *OAuthManager) DriveConnectURL(state, redirectURL string) string {
+	opts := []oauth2.AuthCodeOption{oauth2.AccessTypeOffline, oauth2.ApprovalForce}
+	if redirectURL != "" {
+		opts = append(opts, oauth2.SetAuthURLParam("redirect_uri", redirectURL))
+	}
+	return m.driveCfg.AuthCodeURL(state, opts...)
 }
 
-func (m *OAuthManager) OwnerLoginURL(state string) string {
-	return m.loginCfg.AuthCodeURL(state, oauth2.SetAuthURLParam("prompt", "select_account"))
+func (m *OAuthManager) OwnerLoginURL(state, redirectURL string) string {
+	opts := []oauth2.AuthCodeOption{oauth2.SetAuthURLParam("prompt", "select_account")}
+	if redirectURL != "" {
+		opts = append(opts, oauth2.SetAuthURLParam("redirect_uri", redirectURL))
+	}
+	return m.loginCfg.AuthCodeURL(state, opts...)
 }
 
-func (m *OAuthManager) ExchangeCode(ctx context.Context, code string, isConnectDrive bool) (*oauth2.Token, GoogleUserInfo, error) {
+func (m *OAuthManager) ExchangeCode(ctx context.Context, code string, isConnectDrive bool, redirectURL string) (*oauth2.Token, GoogleUserInfo, error) {
 	if !m.Configured() {
 		return nil, GoogleUserInfo{}, errors.New("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are not configured")
 	}
-	cfg := m.loginCfg
+	base := m.loginCfg
 	if isConnectDrive {
-		cfg = m.driveCfg
+		base = m.driveCfg
+	}
+	cfg := *base
+	if redirectURL != "" {
+		cfg.RedirectURL = redirectURL
 	}
 	tok, err := cfg.Exchange(ctx, code)
 	if err != nil {

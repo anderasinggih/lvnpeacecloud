@@ -374,6 +374,27 @@ func (s *Server) handleFinishPasskeyLogin(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "owner"})
 }
 
+func (s *Server) resolveOAuthOrigins(r *http.Request) (callbackURL, frontendURL string) {
+	host := strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
+	if host == "" {
+		host = strings.TrimSpace(r.Host)
+	}
+	if idx := strings.IndexByte(host, ','); idx > 0 {
+		host = strings.TrimSpace(host[:idx])
+	}
+	if host == "" || strings.HasPrefix(host, "localhost") || strings.HasPrefix(host, "127.0.0.1") {
+		return s.cfg.GoogleRedirectURL, strings.TrimRight(s.cfg.FrontendURL, "/")
+	}
+	scheme := "https"
+	if proto := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))); proto == "http" || proto == "https" {
+		scheme = proto
+	} else if r.TLS == nil && !s.cfg.CookieSecure {
+		scheme = "http"
+	}
+	origin := scheme + "://" + host
+	return origin + "/auth/google/callback", origin
+}
+
 func (s *Server) handleGoogleOwnerLogin(w http.ResponseWriter, r *http.Request) {
 	if !s.oauth.Configured() {
 		writeError(w, http.StatusServiceUnavailable, "Google OAuth is not configured in .env")
@@ -385,8 +406,9 @@ func (s *Server) handleGoogleOwnerLogin(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	state := "login:" + nonce
+	callbackURL, _ := s.resolveOAuthOrigins(r)
 	s.auth.Sessions().SetOAuthState(w, state)
-	http.Redirect(w, r, s.oauth.OwnerLoginURL(state), http.StatusFound)
+	http.Redirect(w, r, s.oauth.OwnerLoginURL(state, callbackURL), http.StatusFound)
 }
 
 func (s *Server) handleGoogleConnectDrive(w http.ResponseWriter, r *http.Request) {
@@ -400,59 +422,61 @@ func (s *Server) handleGoogleConnectDrive(w http.ResponseWriter, r *http.Request
 		return
 	}
 	state := "connect:" + nonce
+	callbackURL, _ := s.resolveOAuthOrigins(r)
 	s.auth.Sessions().SetOAuthState(w, state)
-	http.Redirect(w, r, s.oauth.DriveConnectURL(state), http.StatusFound)
+	http.Redirect(w, r, s.oauth.DriveConnectURL(state, callbackURL), http.StatusFound)
 }
 
 func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
+	callbackURL, frontendURL := s.resolveOAuthOrigins(r)
 	expectedState := s.auth.Sessions().ConsumeOAuthState(w, r)
 	gotState := r.URL.Query().Get("state")
 	if expectedState == "" || gotState != expectedState {
-		http.Redirect(w, r, s.cfg.FrontendURL+"/?error=invalid_oauth_state", http.StatusFound)
+		http.Redirect(w, r, frontendURL+"/?error=invalid_oauth_state", http.StatusFound)
 		return
 	}
 	code := r.URL.Query().Get("code")
 	if code == "" {
-		http.Redirect(w, r, s.cfg.FrontendURL+"/?error=oauth_cancelled", http.StatusFound)
+		http.Redirect(w, r, frontendURL+"/?error=oauth_cancelled", http.StatusFound)
 		return
 	}
 
 	isConnect := strings.HasPrefix(gotState, "connect:")
-	tok, info, err := s.oauth.ExchangeCode(r.Context(), code, isConnect)
+	tok, info, err := s.oauth.ExchangeCode(r.Context(), code, isConnect, callbackURL)
 	if err != nil {
-		http.Redirect(w, r, s.cfg.FrontendURL+"/?error="+url.QueryEscape(err.Error()), http.StatusFound)
+		http.Redirect(w, r, frontendURL+"/?error="+url.QueryEscape(err.Error()), http.StatusFound)
 		return
 	}
 
 	if isConnect {
 		if _, ok := s.auth.Sessions().VerifyOwnerSession(r); !ok {
-			http.Redirect(w, r, s.cfg.FrontendURL+"/?error=session_expired", http.StatusFound)
+			http.Redirect(w, r, frontendURL+"/?error=session_expired", http.StatusFound)
 			return
 		}
 		acc, err := s.oauth.SaveAccountToken(r.Context(), info, tok)
 		if err != nil {
-			http.Redirect(w, r, s.cfg.FrontendURL+"/?error="+url.QueryEscape(err.Error()), http.StatusFound)
+			http.Redirect(w, r, frontendURL+"/?error="+url.QueryEscape(err.Error()), http.StatusFound)
 			return
 		}
 		go func(accountID int64) {
 			_ = s.provider.FullSync(context.Background(), accountID)
 		}(acc.ID)
-		http.Redirect(w, r, s.cfg.FrontendURL+"/?connected="+strconv.FormatInt(acc.ID, 10), http.StatusFound)
+		http.Redirect(w, r, frontendURL+"/?connected="+strconv.FormatInt(acc.ID, 10), http.StatusFound)
 		return
 	}
 
 	owner, err := s.db.GetOwner(r.Context())
 	if err != nil {
-		http.Redirect(w, r, s.cfg.FrontendURL+"/?error=setup_required", http.StatusFound)
+		http.Redirect(w, r, frontendURL+"/?error=setup_required", http.StatusFound)
 		return
 	}
 	if !strings.EqualFold(info.Email, owner.OwnerEmail) {
-		http.Redirect(w, r, s.cfg.FrontendURL+"/?error=unauthorized_google_account", http.StatusFound)
+		http.Redirect(w, r, frontendURL+"/?error=unauthorized_google_account", http.StatusFound)
 		return
 	}
 	if err := s.issueTrackedOwnerSession(w, r, owner.OwnerEmail, "Google"); err != nil {
-		http.Redirect(w, r, s.cfg.FrontendURL+"/?error=session_error", http.StatusFound)
+		http.Redirect(w, r, frontendURL+"/?error=session_error", http.StatusFound)
 		return
 	}
-	http.Redirect(w, r, s.cfg.FrontendURL+"/", http.StatusFound)
+	http.Redirect(w, r, frontendURL+"/", http.StatusFound)
 }
