@@ -188,7 +188,7 @@ export function TransferMiniPill({
       style={{ background: 'var(--card)' }}
       className="fixed ios-above-dock md:bottom-11 right-3 sm:right-4 z-40 w-[calc(100vw-24px)] max-w-[348px] rounded-2xl b-all shadow-2xl overflow-hidden flex flex-col"
     >
-      <div className="relative overflow-hidden px-3.5 py-2.5 b-b flex items-center justify-between gap-2">
+      <div className="relative overflow-hidden px-3 py-2 b-b flex items-center justify-between gap-2">
         {activeItems.length > 0 && (
           <TransferProgressFill
             progress={overallPct}
@@ -265,7 +265,7 @@ export function TransferMiniPill({
           const itemEta = isRunning ? formatEta(itemRemaining, item.speedBps) : '';
 
           return (
-            <div key={item.id} className="relative overflow-hidden px-3.5 py-2.5">
+            <div key={item.id} className="relative overflow-hidden px-3 py-1.5">
               {(isRunning || item.status === 'paused') && (
                 <TransferProgressFill
                   progress={item.progress}
@@ -276,7 +276,7 @@ export function TransferMiniPill({
               <div className="relative z-10 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
                   <span
-                    className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
+                    className="w-5.5 h-5.5 rounded-full flex items-center justify-center shrink-0"
                     style={{
                       background:
                         item.status === 'paused' ? 'rgba(255, 159, 10, 0.14)' : 'var(--primary-soft)',
@@ -284,19 +284,19 @@ export function TransferMiniPill({
                     }}
                   >
                     {item.status === 'waiting' ? (
-                      <Clock size={11.5} />
+                      <Clock size={11} />
                     ) : item.status === 'paused' ? (
-                      <PauseCircle size={11.5} />
+                      <PauseCircle size={11} />
                     ) : isUp ? (
-                      <ArrowUp size={11.5} />
+                      <ArrowUp size={11} />
                     ) : (
-                      <ArrowDown size={11.5} />
+                      <ArrowDown size={11} />
                     )}
                   </span>
 
                   <div className="min-w-0 flex-1">
-                    <div className="text-[12px] font-medium truncate">{item.name}</div>
-                    <div className="mono text-[10.5px] truncate" style={{ color: 'var(--ink-3)' }}>
+                    <div className="text-[11.5px] font-medium leading-tight truncate">{item.name}</div>
+                    <div className="mono text-[10px] leading-tight truncate mt-0.5" style={{ color: 'var(--ink-3)' }}>
                       {item.status === 'waiting' ? (
                         <>Waiting{item.totalBytes > 0 ? ` · ${formatBytes(item.totalBytes)}` : ''}</>
                       ) : item.status === 'paused' ? (

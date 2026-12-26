@@ -16,14 +16,14 @@ export function TransferProgressFill({
   const background = paused
     ? 'rgba(255, 159, 10, 0.11)'
     : subtle
-      ? 'rgba(10, 132, 255, 0.10)'
-      : 'rgba(10, 132, 255, 0.12)';
+      ? 'color-mix(in srgb, var(--primary) 10%, transparent)'
+      : 'color-mix(in srgb, var(--primary) 13%, transparent)';
   const borderRight = showEdge
     ? paused
       ? '1px solid rgba(255, 159, 10, 0.28)'
       : subtle
-        ? '1px solid rgba(10, 132, 255, 0.22)'
-        : '1px solid rgba(10, 132, 255, 0.25)'
+        ? '1px solid color-mix(in srgb, var(--primary) 22%, transparent)'
+        : '1px solid color-mix(in srgb, var(--primary) 28%, transparent)'
     : 'none';
 
   return (

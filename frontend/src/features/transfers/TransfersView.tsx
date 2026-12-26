@@ -69,7 +69,7 @@ function TransferRow({
           : 'var(--primary)';
 
   return (
-    <div className="relative overflow-hidden px-4 py-3">
+    <div className="relative overflow-hidden px-3 py-1.5 sm:px-3.5 sm:py-2">
       {(isRunning || item.status === 'paused') && (
         <TransferProgressFill
           progress={item.progress}
@@ -78,83 +78,67 @@ function TransferRow({
         />
       )}
 
-      <div className="relative z-10 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0 flex-1">
+      <div className="relative z-10 flex items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <div
-            className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
+            className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
             style={{ background: iconBg, color: iconColor }}
           >
             {item.status === 'done' ? (
-              <CheckCircle2 size={15} />
+              <CheckCircle2 size={13} />
             ) : item.status === 'error' ? (
-              <AlertCircle size={15} />
+              <AlertCircle size={13} />
             ) : item.status === 'skipped' ? (
-              <SkipForward size={15} />
+              <SkipForward size={13} />
             ) : item.status === 'waiting' ? (
-              <Clock size={15} />
+              <Clock size={13} />
             ) : item.status === 'paused' ? (
-              <PauseCircle size={15} />
+              <PauseCircle size={13} />
             ) : isUp ? (
-              <ArrowUp size={15} />
+              <ArrowUp size={13} />
             ) : (
-              <ArrowDown size={15} />
+              <ArrowDown size={13} />
             )}
           </div>
 
           <div className="min-w-0 flex-1 md:flex md:items-center md:justify-between md:gap-4">
             <div className="min-w-0 flex-1">
-              <div className="text-[13px] font-medium truncate">{item.name}</div>
+              <div className="text-[12.5px] font-medium leading-tight truncate">{item.name}</div>
               {item.status === 'error' && (
-                <div className="text-[11px] truncate" style={{ color: 'var(--error)' }}>
+                <div className="text-[10.5px] leading-tight truncate" style={{ color: 'var(--error)' }}>
                   {item.error || 'Failed'}
                 </div>
               )}
             </div>
 
             <div
-              className="mono text-[11px] flex flex-wrap items-center gap-1.5 md:justify-end md:shrink-0 mt-0.5 md:mt-0"
+              className="mono text-[10.5px] leading-tight truncate md:text-right md:shrink-0 mt-0.5 md:mt-0"
               style={{ color: 'var(--ink-3)' }}
             >
-              <span>{isUp ? 'Upload' : 'Download'}</span>
-              <span>·</span>
-              {item.status === 'waiting' ? (
-                <span>Waiting{item.totalBytes > 0 ? ` · ${formatBytes(item.totalBytes)}` : ''}</span>
-              ) : item.status === 'done' ? (
-                <span>{item.totalBytes > 0 ? formatBytes(item.totalBytes) : 'Complete'}</span>
-              ) : item.status === 'skipped' ? (
-                <span>
-                  Skipped{item.totalBytes > 0 ? ` · ${formatBytes(item.totalBytes)}` : ''}
-                </span>
-              ) : item.status === 'error' ? (
-                <span>{item.totalBytes > 0 ? formatBytes(item.totalBytes) : 'Failed'}</span>
-              ) : item.totalBytes > 0 ? (
-                <span>
-                  {formatBytes(item.transferredBytes)} / {formatBytes(item.totalBytes)}
-                </span>
-              ) : (
-                <span>{formatBytes(item.transferredBytes)}</span>
-              )}
-              {isRunning && item.speedBps && item.speedBps > 0 && (
-                <>
-                  <span>·</span>
-                  <span>
-                    {formatBytes(item.speedBps)}/s{eta ? ` · ~${eta} left` : ''}
-                  </span>
-                </>
-              )}
-              {timestamp && (
-                <>
-                  <span>·</span>
-                  <span>{timestamp}</span>
-                </>
-              )}
+              {item.status === 'waiting'
+                ? `Waiting${item.totalBytes > 0 ? ` · ${formatBytes(item.totalBytes)}` : ''}`
+                : item.status === 'done'
+                  ? `${item.totalBytes > 0 ? formatBytes(item.totalBytes) : 'Complete'}${timestamp ? ` · ${timestamp}` : ''}`
+                  : item.status === 'skipped'
+                    ? `Skipped${item.totalBytes > 0 ? ` · ${formatBytes(item.totalBytes)}` : ''}${timestamp ? ` · ${timestamp}` : ''}`
+                    : item.status === 'error'
+                      ? `${item.totalBytes > 0 ? formatBytes(item.totalBytes) : 'Failed'}${timestamp ? ` · ${timestamp}` : ''}`
+                      : `${
+                          item.totalBytes > 0
+                            ? `${formatBytes(item.transferredBytes)} / ${formatBytes(item.totalBytes)}`
+                            : formatBytes(item.transferredBytes)
+                        }${
+                          isRunning && item.speedBps && item.speedBps > 0
+                            ? ` · ${formatBytes(item.speedBps)}/s${eta ? ` · ~${eta}` : ''}`
+                            : ''
+                        }`}
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           {isRunning && (
-            <span className="mono text-xs font-medium w-9 text-right" style={{ color: 'var(--ink-2)' }}>
+            <span className="mono text-[11px] font-medium w-8 text-right" style={{ color: 'var(--ink-2)' }}>
               {item.totalBytes > 0 ? `${item.progress}%` : '…'}
             </span>
           )}
@@ -163,9 +147,9 @@ function TransferRow({
               type="button"
               onClick={() => onResumePaused(item.id)}
               style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
-              className="h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+              className="h-6 px-2 rounded-full text-[10.5px] font-medium inline-flex items-center gap-1 cursor-pointer"
             >
-              <RotateCw size={11} />
+              <RotateCw size={10} />
               <span>Resume</span>
             </button>
           )}
@@ -174,9 +158,9 @@ function TransferRow({
               type="button"
               onClick={() => onRetry(item.id)}
               style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
-              className="h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 hover:brightness-95 cursor-pointer"
+              className="h-6 px-2 rounded-full text-[10.5px] font-medium inline-flex items-center gap-1 hover:brightness-95 cursor-pointer"
             >
-              <RotateCw size={11} />
+              <RotateCw size={10} />
               <span>Retry</span>
             </button>
           )}
@@ -185,9 +169,9 @@ function TransferRow({
             title={isLogEntry ? 'Remove log entry (keeps Drive file)' : 'Cancel'}
             onClick={() => onCancel(item.id)}
             style={{ color: 'var(--ink-3)' }}
-            className="w-7 h-7 rounded-full hover:bg-[var(--hover)] flex items-center justify-center cursor-pointer"
+            className="w-6 h-6 rounded-full hover:bg-[var(--hover)] flex items-center justify-center cursor-pointer"
           >
-            <X size={14} />
+            <X size={13} />
           </button>
         </div>
       </div>
@@ -245,7 +229,7 @@ export function TransfersView({
   const totalEta = formatEtaSeconds(batchProgress?.etaSeconds);
 
   return (
-    <div className="w-full space-y-5 pb-6">
+    <div className="w-full space-y-3.5 pb-6">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-1.5 flex-wrap">
           {(
@@ -331,9 +315,9 @@ export function TransfersView({
           </div>
         </div>
       ) : (
-        <div className={splitDesktop ? 'grid grid-cols-1 xl:grid-cols-12 gap-5 items-start' : 'space-y-5'}>
+        <div className={splitDesktop ? 'grid grid-cols-1 xl:grid-cols-12 gap-4 items-start' : 'space-y-3.5'}>
           {hasLiveColumn && (
-            <div className={splitDesktop ? 'xl:col-span-7 space-y-5' : 'space-y-5'}>
+            <div className={splitDesktop ? 'xl:col-span-7 space-y-3.5' : 'space-y-3.5'}>
               {active.length > 0 && (
                 <section className="space-y-2">
                   <div className="flex items-center justify-between gap-2 px-1">
@@ -436,7 +420,7 @@ export function TransfersView({
           )}
 
           {hasLogColumn && (
-            <div className={splitDesktop ? 'xl:col-span-5 space-y-5' : 'space-y-5'}>
+            <div className={splitDesktop ? 'xl:col-span-5 space-y-3.5' : 'space-y-3.5'}>
               {failed.length > 0 && (
                 <section className="space-y-2">
                   <div className="flex items-center justify-between px-1 gap-2">
