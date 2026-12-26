@@ -1047,17 +1047,35 @@ export function SettingsPage({
                 )}
 
                 <div className="flex items-center justify-between gap-2">
-                  <span style={{ color: 'var(--ink-3)' }}>Upload URL</span>
+                  <span style={{ color: 'var(--ink-3)' }}>Direct Init URL</span>
                   <button
                     type="button"
                     onClick={() => {
-                      navigator.clipboard?.writeText(shortcut.endpointUrl).catch(() => {});
-                      onToast('Upload URL copied');
+                      const initUrl = shortcut.endpointUrl.replace(/\/upload$/, '/init');
+                      navigator.clipboard?.writeText(initUrl).catch(() => {});
+                      onToast('Init URL copied');
                     }}
                     className="mono font-medium inline-flex items-center gap-1.5 hover:opacity-80 cursor-pointer truncate"
                     style={{ color: 'var(--primary)' }}
                   >
-                    <span className="truncate">{shortcut.endpointUrl}</span>
+                    <span className="truncate">{shortcut.endpointUrl.replace(/\/upload$/, '/init')}</span>
+                    <Copy size={12} className="shrink-0" />
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span style={{ color: 'var(--ink-3)' }}>Direct Complete URL</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const completeUrl = shortcut.endpointUrl.replace(/\/upload$/, '/complete');
+                      navigator.clipboard?.writeText(completeUrl).catch(() => {});
+                      onToast('Complete URL copied');
+                    }}
+                    className="mono font-medium inline-flex items-center gap-1.5 hover:opacity-80 cursor-pointer truncate"
+                    style={{ color: 'var(--primary)' }}
+                  >
+                    <span className="truncate">{shortcut.endpointUrl.replace(/\/upload$/, '/complete')}</span>
                     <Copy size={12} className="shrink-0" />
                   </button>
                 </div>
@@ -1082,11 +1100,11 @@ export function SettingsPage({
 
                 <div className="pt-2.5 b-t space-y-1.5 leading-relaxed" style={{ color: 'var(--ink-2)' }}>
                   <div className="font-medium" style={{ color: 'var(--ink)' }}>
-                    iPhone Shortcuts Setup (once)
+                    Direct-to-Drive Shortcut (0% server bandwidth)
                   </div>
-                  <div>1. Open Apple Shortcuts → tap + → name it Save to LVN Cloud → tap (i) → turn on Show in Share Sheet.</div>
-                  <div>2. Add Repeat with Each (Shortcut Input), then add Get Contents of URL inside it.</div>
-                  <div>3. Set URL above, Method POST, Header X-Shortcut-Token = your token, Request Body = Form → File field &ldquo;file&rdquo; = Repeat Item.</div>
+                  <div>1. Repeat with Each (Shortcut Input) → POST Init URL (Header X-Shortcut-Token, JSON: name, ext, size, modifiedTime).</div>
+                  <div>2. If uploadUrl has any value → PUT uploadUrl directly to Google Drive (Request Body = File → Repeat Item).</div>
+                  <div>3. POST Complete URL (Header X-Shortcut-Token, JSON: uploadId, logId, replaceId, fileId = id from PUT response).</div>
                 </div>
               </div>
             )}

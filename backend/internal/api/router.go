@@ -196,6 +196,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/shortcut/transfers/{id}", s.requireOwner(s.handleDeleteShortcutTransfer))
 	mux.HandleFunc("DELETE /api/shortcut/transfers", s.requireOwner(s.handleClearShortcutTransfers))
 	mux.HandleFunc("POST /api/shortcut/upload", s.handleShortcutUpload)
+	mux.HandleFunc("POST /api/shortcut/init", s.handleShortcutDirectInit)
+	mux.HandleFunc("POST /api/shortcut/complete", s.handleShortcutDirectComplete)
 
 	mux.Handle("/", s.spaHandler())
 

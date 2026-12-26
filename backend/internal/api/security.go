@@ -107,8 +107,10 @@ func (s *Server) securityMiddleware(next http.Handler) http.Handler {
 		}
 
 		isWebDAV := r.URL.Path == "/webdav" || strings.HasPrefix(r.URL.Path, "/webdav/")
-		isShortcutUpload := r.URL.Path == "/api/shortcut/upload"
-		if isMutatingMethod(r.Method) && r.URL.Path != "/api/webhook/gdrive" && !isWebDAV && !isShortcutUpload {
+		isShortcutAPI := r.URL.Path == "/api/shortcut/upload" ||
+			r.URL.Path == "/api/shortcut/init" ||
+			r.URL.Path == "/api/shortcut/complete"
+		if isMutatingMethod(r.Method) && r.URL.Path != "/api/webhook/gdrive" && !isWebDAV && !isShortcutAPI {
 			fetchSite := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")))
 			if fetchSite != "" && fetchSite != "same-origin" && fetchSite != "same-site" && fetchSite != "none" {
 				writeError(w, http.StatusForbidden, "cross-site request blocked")
@@ -130,7 +132,7 @@ func (s *Server) securityMiddleware(next http.Handler) http.Handler {
 			limit := int64(maxJSONBodyBytes)
 			if strings.HasPrefix(r.URL.Path, "/api/uploads/") {
 				limit = int64(maxUploadChunkBody)
-			} else if isWebDAV || isShortcutUpload {
+			} else if isWebDAV || r.URL.Path == "/api/shortcut/upload" {
 				limit = int64(maxWebDAVBodyBytes)
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)

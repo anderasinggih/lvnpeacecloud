@@ -706,3 +706,282 @@ func (s *Server) handleShortcutUpload(w http.ResponseWriter, r *http.Request) {
 		"message":  msg,
 	})
 }
+
+func parseFlexibleInt64(raw json.RawMessage) int64 {
+	s := strings.TrimSpace(string(raw))
+	if s == "" || s == "null" {
+		return 0
+	}
+	s = strings.Trim(s, `"`)
+	if v, err := strconv.ParseInt(s, 10, 64); err == nil && v >= 0 {
+		return v
+	}
+	if f, err := strconv.ParseFloat(s, 64); err == nil && f >= 0 {
+		return int64(f)
+	}
+	return 0
+}
+
+func parseFlexibleDate(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	layouts := []string{
+		time.RFC3339,
+		time.RFC3339Nano,
+		"2006-01-02T15:04:05-0700",
+		"2006-01-02 15:04:05 -0700",
+		"2006-01-02 15:04:05",
+		"2006-01-02",
+	}
+	for _, layout := range layouts {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t.UTC().Format(time.RFC3339)
+		}
+	}
+	return ""
+}
+
+func (s *Server) authenticateShortcutRequest(w http.ResponseWriter, r *http.Request) (*db.ShortcutToken, bool) {
+	ip := clientIP(r)
+	rawToken := extractBearerToken(r)
+	if rawToken == "" {
+		writeError(w, http.StatusUnauthorized, "missing shortcut token")
+		return nil, false
+	}
+	tok, err := s.db.GetShortcutTokenByHash(r.Context(), hashShortcutToken(rawToken))
+	if err != nil {
+		if ok, _ := s.authLimiter.allow(ip); !ok {
+			writeError(w, http.StatusTooManyRequests, "too many invalid attempts")
+			return nil, false
+		}
+		writeError(w, http.StatusUnauthorized, "invalid shortcut token")
+		return nil, false
+	}
+	return tok, true
+}
+
+func (s *Server) handleShortcutDirectInit(w http.ResponseWriter, r *http.Request) {
+	tok, ok := s.authenticateShortcutRequest(w, r)
+	if !ok {
+		return
+	}
+
+	var body struct {
+		Name         string          `json:"name"`
+		Ext          string          `json:"ext"`
+		Size         json.RawMessage `json:"size"`
+		MimeType     string          `json:"mimeType"`
+		ModifiedTime string          `json:"modifiedTime"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json payload")
+		return
+	}
+
+	size := parseFlexibleInt64(body.Size)
+	rawName := strings.TrimSpace(body.Name)
+	ext := strings.TrimPrefix(strings.TrimSpace(body.Ext), ".")
+	if rawName != "" && ext != "" && filepath.Ext(rawName) == "" {
+		rawName = rawName + "." + ext
+	}
+	mimeType := sniffMimeType(body.MimeType, rawName, nil)
+	finalName := cleanShortcutFilename(rawName, mimeType)
+
+	parentID, folderName, err := s.resolveShortcutDestination(r.Context(), tok)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "destination folder unavailable")
+		return
+	}
+
+	dupMode := tok.DuplicateMode
+	if ov := strings.TrimSpace(r.Header.Get("X-Duplicate-Mode")); ov != "" {
+		dupMode = db.NormalizeShortcutDuplicateMode(ov)
+	} else if ov := strings.TrimSpace(r.URL.Query().Get("duplicate")); ov != "" {
+		dupMode = db.NormalizeShortcutDuplicateMode(ov)
+	}
+	dupScope := tok.DuplicateScope
+	if ov := strings.TrimSpace(r.Header.Get("X-Duplicate-Scope")); ov != "" {
+		dupScope = db.NormalizeShortcutDuplicateScope(ov)
+	} else if ov := strings.TrimSpace(r.URL.Query().Get("scope")); ov != "" {
+		dupScope = db.NormalizeShortcutDuplicateScope(ov)
+	}
+
+	publishTransfer := func(detail string) {
+		if s.broker != nil {
+			s.broker.Publish(realtime.Event{
+				Type:      "shortcut_transfer",
+				AccountID: tok.AccountID,
+				Detail:    detail,
+			})
+		}
+	}
+
+	var replaceID string
+	if dupMode != "keep_both" {
+		if existingID, found, err := s.db.FindShortcutDuplicate(r.Context(), tok.AccountID, parentID, dupScope, dupMode, "", finalName, size); err == nil && found {
+			if dupMode == "skip" {
+				logID, _ := s.db.CreateShortcutTransferLog(r.Context(), tok.AccountID, finalName, folderName, size)
+				s.db.FinishShortcutTransferLog(r.Context(), logID, finalName, size, 0, "skipped", "")
+				publishTransfer("skipped")
+				writeJSON(w, http.StatusOK, map[string]any{
+					"ok":        true,
+					"skip":      true,
+					"uploadId":  "",
+					"uploadUrl": "",
+					"logId":     logID,
+					"replaceId": "",
+					"folder":    folderName,
+					"fileName":  finalName,
+					"message":   fmt.Sprintf("Already backed up in %s", folderName),
+				})
+				return
+			}
+			if dupMode == "replace" {
+				replaceID = existingID
+			}
+		}
+	}
+
+	initReq := storage.UploadInitRequest{
+		Name:         finalName,
+		MimeType:     mimeType,
+		Size:         size,
+		ParentID:     parentID,
+		ModifiedTime: parseFlexibleDate(body.ModifiedTime),
+	}
+	uploadID, err := s.provider.InitUpload(r.Context(), tok.AccountID, initReq)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	sess, err := s.db.GetUploadSession(r.Context(), uploadID)
+	if err != nil || sess.UploadURL == "" {
+		s.provider.CancelUpload(uploadID)
+		writeError(w, http.StatusBadGateway, "failed to create direct upload url")
+		return
+	}
+
+	logID, _ := s.db.CreateShortcutTransferLog(r.Context(), tok.AccountID, finalName, folderName, size)
+	publishTransfer("started")
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":        true,
+		"skip":      false,
+		"uploadId":  uploadID,
+		"uploadUrl": sess.UploadURL,
+		"logId":     logID,
+		"replaceId": replaceID,
+		"folder":    folderName,
+		"fileName":  finalName,
+		"mimeType":  mimeType,
+	})
+}
+
+func (s *Server) handleShortcutDirectComplete(w http.ResponseWriter, r *http.Request) {
+	tok, ok := s.authenticateShortcutRequest(w, r)
+	if !ok {
+		return
+	}
+
+	var body struct {
+		UploadID      string          `json:"uploadId"`
+		LogID         json.RawMessage `json:"logId"`
+		ReplaceID     string          `json:"replaceId"`
+		FileID        string          `json:"fileId"`
+		FileMeta      json.RawMessage `json:"fileMeta"`
+		DriveResponse json.RawMessage `json:"driveResponse"`
+		Error         string          `json:"error"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json payload")
+		return
+	}
+
+	uploadID := strings.TrimSpace(body.UploadID)
+	logID := parseFlexibleInt64(body.LogID)
+	if uploadID == "" {
+		writeError(w, http.StatusBadRequest, "uploadId is required")
+		return
+	}
+
+	publishTransfer := func(detail string) {
+		if s.broker != nil {
+			s.broker.Publish(realtime.Event{
+				Type:      "shortcut_transfer",
+				AccountID: tok.AccountID,
+				Detail:    detail,
+			})
+		}
+	}
+
+	sess, err := s.db.GetUploadSession(r.Context(), uploadID)
+	if err == nil && sess.AccountID != tok.AccountID {
+		writeError(w, http.StatusForbidden, "upload session does not belong to this account")
+		return
+	}
+
+	if errMsg := strings.TrimSpace(body.Error); errMsg != "" {
+		s.provider.CancelUpload(uploadID)
+		s.db.FinishShortcutTransferLog(r.Context(), logID, "", 0, 0, "error", errMsg)
+		publishTransfer("error")
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": errMsg})
+		return
+	}
+
+	meta := body.FileMeta
+	if len(meta) == 0 && len(body.DriveResponse) > 0 {
+		meta = body.DriveResponse
+	}
+	fileID := strings.TrimSpace(body.FileID)
+	if fileID == "" && len(meta) > 0 {
+		var parsed struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(meta, &parsed) == nil && parsed.ID != "" {
+			fileID = parsed.ID
+		}
+	}
+
+	rec, err := s.provider.FinalizeUpload(r.Context(), uploadID, fileID, meta)
+	if err != nil {
+		s.db.FinishShortcutTransferLog(r.Context(), logID, "", 0, 0, "error", err.Error())
+		publishTransfer("error")
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+
+	replaceID := strings.TrimSpace(body.ReplaceID)
+	if replaceID != "" && rec != nil && replaceID != rec.ID {
+		trashed := true
+		_, _ = s.provider.UpdateFile(r.Context(), tok.AccountID, replaceID, storage.UpdatePatch{Trashed: &trashed})
+	}
+
+	finalName := ""
+	var finalSize int64
+	if rec != nil {
+		finalName = rec.Name
+		finalSize = rec.Size
+	}
+	s.db.FinishShortcutTransferLog(r.Context(), logID, finalName, finalSize, finalSize, "done", "")
+	s.db.TouchShortcutToken(r.Context(), tok.AccountID, 1)
+	s.logSecurityEvent(r, "Shortcut", "shortcut_upload", fmt.Sprintf("1 item (direct) to %s", tok.FolderName))
+	publishTransfer("done")
+
+	folderLabel := tok.FolderName
+	if folderLabel == "" {
+		folderLabel = "Camera Roll"
+	}
+	msg := fmt.Sprintf("Saved to %s", folderLabel)
+	if finalName != "" {
+		msg = fmt.Sprintf("Saved %s to %s", finalName, folderLabel)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":       true,
+		"uploaded": 1,
+		"file":     rec,
+		"folder":   folderLabel,
+		"message":  msg,
+	})
+}
