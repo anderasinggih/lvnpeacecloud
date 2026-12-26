@@ -2456,7 +2456,29 @@ function AuthenticatedApp() {
         transfers={mergedTransfers}
         batchProgress={batchProgress}
         preparing={preparing}
-        hidden={section === 'transfers'}
+        hidden={
+          section === 'transfers' ||
+          selectMode ||
+          Boolean(clipboard) ||
+          mobileSheetOpen ||
+          sidebarOpen ||
+          Boolean(previewFile) ||
+          scannerOpen ||
+          newFolderOpen ||
+          newTagOpen ||
+          memberPasskeyOpen ||
+          Boolean(renameFile) ||
+          batchRenameFiles.length > 0 ||
+          moveFiles.length > 0 ||
+          compressFiles.length > 0 ||
+          trashConfirmFiles.length > 0 ||
+          deleteConfirmFiles.length > 0 ||
+          Boolean(shareFile) ||
+          tagFiles.length > 0 ||
+          Boolean(organizeTarget) ||
+          Boolean(vaultModal) ||
+          Boolean(pendingConflict)
+        }
         onOpenTransfers={() => handleSelectSection('transfers')}
         onCancel={(id) => void handleCancelAnyTransfer(id)}
         onResumePaused={(id) => void resumePausedJob(id)}
