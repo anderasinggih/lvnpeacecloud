@@ -33,8 +33,11 @@ export function FinderPathBar({
   const [dropId, setDropId] = useState<string | null>(null);
 
   useEffect(() => {
-    const el = scrollRef.current;
-    if (el) el.scrollLeft = el.scrollWidth;
+    const raf = requestAnimationFrame(() => {
+      const el = scrollRef.current;
+      if (el) el.scrollTo({ left: el.scrollWidth, behavior: 'smooth' });
+    });
+    return () => cancelAnimationFrame(raf);
   }, [items]);
 
   if (items.length === 0) return null;

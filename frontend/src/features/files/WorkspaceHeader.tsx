@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { ChevronRight, FolderTree, Lock, Minus, Plus, Trash2 } from 'lucide-react';
 import { hapticTap } from '../../lib/haptics';
 import type { Breadcrumb, FileRecord, FileTypeFilter, Section, Tag, ViewMode } from '../../lib/types';
@@ -64,12 +65,25 @@ export function WorkspaceHeader({
   const isBrowserSection = section !== 'dashboard' && section !== 'shares' && section !== 'transfers';
   const showMobileBreadcrumb = isBrowserSection && section !== 'photos' && finderPathItems.length > 1;
   const currentFolderName = crumbs[crumbs.length - 1]?.name || 'My Drive';
+  const mobileCrumbRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showMobileBreadcrumb) return;
+    const raf = requestAnimationFrame(() => {
+      const el = mobileCrumbRef.current;
+      if (el) el.scrollTo({ left: el.scrollWidth, behavior: 'smooth' });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [showMobileBreadcrumb, finderPathItems]);
 
   return (
     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 mb-3.5">
       <div className="flex items-center justify-between gap-2 min-w-0">
         {showMobileBreadcrumb && (
-          <div className="md:hidden flex items-center gap-0.5 overflow-x-auto no-scrollbar whitespace-nowrap min-w-0 text-sm">
+          <div
+            ref={mobileCrumbRef}
+            className="md:hidden flex items-center gap-0.5 overflow-x-auto no-scrollbar whitespace-nowrap min-w-0 text-sm"
+          >
             {finderPathItems.map((seg, idx) => {
               const isLast = idx === finderPathItems.length - 1;
               const clickable = seg.isFolder && (!isLast || finderPathItems.length > 1);

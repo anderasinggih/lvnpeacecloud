@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { api } from '../../lib/api';
@@ -305,6 +305,7 @@ export function MoveModal({
   const [loading, setLoading] = useState(false);
   const [currentId, setCurrentId] = useState<string>('root');
   const [busy, setBusy] = useState(false);
+  const trailScrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -386,6 +387,15 @@ export function MoveModal({
     crumbs.unshift({ id: 'root', name: 'My Drive' });
     return crumbs;
   }, [currentId, folderById, rootFolderId]);
+
+  useEffect(() => {
+    if (!open || trail.length <= 1) return;
+    const raf = requestAnimationFrame(() => {
+      const el = trailScrollRef.current;
+      if (el) el.scrollTo({ left: el.scrollWidth, behavior: 'smooth' });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [open, trail]);
 
   if (!open) return null;
 
@@ -481,7 +491,10 @@ export function MoveModal({
         </header>
 
         {trail.length > 1 && (
-          <div className="shrink-0 px-4 py-2 b-b flex items-center gap-1 overflow-x-auto no-scrollbar text-[11.5px]">
+          <div
+            ref={trailScrollRef}
+            className="shrink-0 px-4 py-2 b-b flex items-center gap-1 overflow-x-auto no-scrollbar text-[11.5px]"
+          >
             {trail.map((c, idx) => {
               const isLast = idx === trail.length - 1;
               return (
