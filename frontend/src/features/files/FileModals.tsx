@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { api } from '../../lib/api';
 import { hapticTap } from '../../lib/haptics';
@@ -51,14 +51,19 @@ export function NewFolderModal({
           className="w-full h-10 px-3 rounded-xl b-all text-sm focus:outline-none focus:border-[var(--primary)]"
         />
         <div className="flex justify-end gap-2 text-xs">
-          <button type="button" onClick={onClose} className="px-3.5 py-2 rounded-lg b-all cursor-pointer">
+          <button
+            type="button"
+            onClick={onClose}
+            style={{ background: 'var(--surface)', color: 'var(--ink)' }}
+            className="h-9 px-3.5 rounded-xl font-medium whitespace-nowrap shrink-0 cursor-pointer"
+          >
             Cancel
           </button>
           <button
             type="submit"
             disabled={busy}
             style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-            className="px-4 py-2 rounded-lg font-medium cursor-pointer"
+            className="h-9 px-4 rounded-xl font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
           >
             {busy ? 'Creating...' : 'Create'}
           </button>
@@ -111,14 +116,19 @@ export function RenameModal({
           className="w-full h-10 px-3 rounded-xl b-all text-sm focus:outline-none focus:border-[var(--primary)]"
         />
         <div className="flex justify-end gap-2 text-xs">
-          <button type="button" onClick={onClose} className="px-3.5 py-2 rounded-lg b-all cursor-pointer">
+          <button
+            type="button"
+            onClick={onClose}
+            style={{ background: 'var(--surface)', color: 'var(--ink)' }}
+            className="h-9 px-3.5 rounded-xl font-medium whitespace-nowrap shrink-0 cursor-pointer"
+          >
             Cancel
           </button>
           <button
             type="submit"
             disabled={busy}
             style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-            className="px-4 py-2 rounded-lg font-medium cursor-pointer"
+            className="h-9 px-4 rounded-xl font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
           >
             {busy ? 'Saving...' : 'Save'}
           </button>
@@ -253,14 +263,19 @@ export function BatchRenameModal({
         </div>
 
         <div className="flex justify-end gap-2 text-xs">
-          <button type="button" onClick={onClose} className="px-3.5 py-2 rounded-lg b-all cursor-pointer">
+          <button
+            type="button"
+            onClick={onClose}
+            style={{ background: 'var(--surface)', color: 'var(--ink)' }}
+            className="h-9 px-3.5 rounded-xl font-medium whitespace-nowrap shrink-0 cursor-pointer"
+          >
             Cancel
           </button>
           <button
             type="submit"
             disabled={busy || !prefix.trim()}
             style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-            className="px-4 py-2 rounded-lg font-medium cursor-pointer disabled:opacity-50"
+            className="h-9 px-4 rounded-xl font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
           >
             {busy ? 'Renaming...' : `Rename ${files.length}`}
           </button>
@@ -595,26 +610,34 @@ export function NewTagModal({
           style={{ background: 'var(--bg)', color: 'var(--ink)' }}
           className="w-full h-10 px-3 rounded-xl b-all text-sm focus:outline-none"
         />
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           {TAG_COLORS.map((c) => (
             <button
               key={c}
               type="button"
               onClick={() => setColor(c)}
-              className={`w-6 h-6 rounded-full cursor-pointer ${color === c ? 'ring-2 ring-offset-2 ring-blue-500' : ''}`}
-              style={{ background: c }}
+              style={{
+                background: c,
+                boxShadow: color === c ? `0 0 0 2px var(--card), 0 0 0 3.5px ${c}` : undefined,
+              }}
+              className="w-6 h-6 rounded-full cursor-pointer transition-transform active:scale-90"
             />
           ))}
         </div>
         <div className="flex justify-end gap-2 text-xs">
-          <button type="button" onClick={onClose} className="px-3.5 py-2 rounded-lg b-all cursor-pointer">
+          <button
+            type="button"
+            onClick={onClose}
+            style={{ background: 'var(--surface)', color: 'var(--ink)' }}
+            className="h-9 px-3.5 rounded-xl font-medium whitespace-nowrap shrink-0 cursor-pointer"
+          >
             Cancel
           </button>
           <button
             type="submit"
             disabled={busy}
             style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-            className="px-4 py-2 rounded-lg font-medium cursor-pointer"
+            className="h-9 px-4 rounded-xl font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
           >
             Create Tag
           </button>
@@ -656,38 +679,43 @@ export function AssignTagsModal({
         <div className="text-sm font-semibold">
           {files.length > 1 ? `Edit Tags (${files.length} items)` : 'Edit Tags'}
         </div>
-        <div className="space-y-1.5">
-          {tags.map((t) => {
-            const checked = selected.includes(t.id);
-            return (
-              <label
-                key={t.id}
-                style={{ background: 'var(--bg)' }}
-                className="flex items-center justify-between px-3 py-2.5 rounded-xl b-all text-xs cursor-pointer"
-              >
-                <span className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full" style={{ background: t.color }} />
-                  <span>{t.name}</span>
-                </span>
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  onChange={() =>
-                    setSelected((prev) => (checked ? prev.filter((id) => id !== t.id) : [...prev, t.id]))
-                  }
-                  className="accent-blue-600"
-                />
-              </label>
-            );
-          })}
-          {tags.length === 0 && (
-            <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
-              Create a tag in Locations → Tags first.
-            </div>
-          )}
-        </div>
+        {tags.length > 0 ? (
+          <div style={{ background: 'var(--bg)' }} className="rounded-xl b-all divide-y divide-[var(--border)] overflow-hidden">
+            {tags.map((t) => {
+              const checked = selected.includes(t.id);
+              return (
+                <label
+                  key={t.id}
+                  className="flex items-center justify-between px-3 py-2.5 text-xs hover:bg-[var(--hover)] cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: t.color }} />
+                    <span className="truncate font-medium">{t.name}</span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() =>
+                      setSelected((prev) => (checked ? prev.filter((id) => id !== t.id) : [...prev, t.id]))
+                    }
+                    className="accent-[var(--primary)] shrink-0"
+                  />
+                </label>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
+            Create a tag in Locations → Tags first.
+          </div>
+        )}
         <div className="flex justify-end gap-2 text-xs">
-          <button type="button" onClick={onClose} className="px-3.5 py-2 rounded-lg b-all cursor-pointer">
+          <button
+            type="button"
+            onClick={onClose}
+            style={{ background: 'var(--surface)', color: 'var(--ink)' }}
+            className="h-9 px-3.5 rounded-xl font-medium whitespace-nowrap shrink-0 cursor-pointer"
+          >
             Cancel
           </button>
           <button
@@ -707,7 +735,7 @@ export function AssignTagsModal({
               }
             }}
             style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-            className="px-4 py-2 rounded-lg font-medium cursor-pointer disabled:opacity-60"
+            className="h-9 px-4 rounded-xl font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
           >
             {busy ? 'Saving...' : 'Save'}
           </button>
@@ -778,14 +806,19 @@ export function CompressModal({
           className="w-full h-10 px-3 rounded-xl b-all text-sm focus:outline-none focus:border-[var(--primary)]"
         />
         <div className="flex justify-end gap-2 text-xs">
-          <button type="button" onClick={onClose} className="px-3.5 py-2 rounded-lg b-all cursor-pointer">
+          <button
+            type="button"
+            onClick={onClose}
+            style={{ background: 'var(--surface)', color: 'var(--ink)' }}
+            className="h-9 px-3.5 rounded-xl font-medium whitespace-nowrap shrink-0 cursor-pointer"
+          >
             Cancel
           </button>
           <button
             type="submit"
             disabled={busy}
             style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-            className="px-4 py-2 rounded-lg font-medium whitespace-nowrap cursor-pointer disabled:opacity-60"
+            className="h-9 px-4 rounded-xl font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
           >
             {busy ? 'Compressing...' : 'Compress'}
           </button>
@@ -822,23 +855,15 @@ export function ConfirmDeleteModal({
   return (
     <Modal open={count > 0} onClose={() => !busy && onClose()} maxWidth="sm:max-w-sm">
       <div className="p-5 space-y-4">
-        <div className="flex items-start gap-3">
-          <div
-            className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-            style={{ background: 'rgba(255, 69, 58, 0.14)', color: 'var(--error)' }}
-          >
-            <AlertTriangle size={18} />
+        <div className="space-y-1.5">
+          <div className="text-[15px] font-semibold leading-snug">
+            {count === 1 ? 'Delete permanently?' : `Delete ${count} items?`}
           </div>
-          <div className="min-w-0 space-y-1">
-            <div className="text-sm font-semibold">
-              {count === 1 ? 'Delete permanently?' : `Delete ${count} items?`}
-            </div>
-            <p className="text-xs leading-relaxed break-words" style={{ color: 'var(--ink-2)' }}>
-              {count === 1
-                ? `"${filesToDelete[0]?.name}" can't be recovered.`
-                : `${count} items will be deleted permanently.`}
-            </p>
-          </div>
+          <p className="text-xs leading-relaxed break-words m-0" style={{ color: 'var(--ink-2)' }}>
+            {count === 1
+              ? `"${filesToDelete[0]?.name}" can't be recovered.`
+              : `${count} items will be deleted permanently.`}
+          </p>
         </div>
 
         {busy && (

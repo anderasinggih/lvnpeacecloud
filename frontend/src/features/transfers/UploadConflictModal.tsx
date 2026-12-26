@@ -1,4 +1,4 @@
-import { CopyPlus, FileWarning, RefreshCw, SkipForward } from 'lucide-react';
+import { CopyPlus, RefreshCw, SkipForward } from 'lucide-react';
 import { formatBytes } from '../../lib/format';
 import type { ConflictResolution } from '../../lib/types';
 import type { PendingUploadConflict } from '../../hooks/useTransferManager';
@@ -40,19 +40,11 @@ export function UploadConflictModal({
   return (
     <Modal open={Boolean(conflict)} onClose={onCancel} maxWidth="sm:max-w-md">
       <div className="p-5 space-y-4">
-        <div className="flex items-start gap-3">
-          <div
-            className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-            style={{ background: 'rgba(255, 159, 10, 0.14)', color: 'var(--warning)' }}
-          >
-            <FileWarning size={19} />
-          </div>
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <h3 className="text-[15px] font-semibold leading-snug break-words">{title}</h3>
-            <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-2)' }}>
-              {subtitle}
-            </p>
-          </div>
+        <div className="min-w-0 space-y-1">
+          <h3 className="text-[15px] font-semibold leading-snug break-words m-0">{title}</h3>
+          <p className="text-xs leading-relaxed m-0" style={{ color: 'var(--ink-2)' }}>
+            {subtitle}
+          </p>
         </div>
 
         <div
@@ -93,14 +85,10 @@ export function UploadConflictModal({
             type="button"
             onClick={() => onResolve('skip')}
             style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-            className="w-full h-10 px-4 rounded-xl text-xs font-medium inline-flex items-center justify-center gap-2 hover:brightness-95 cursor-pointer"
+            className="w-full h-9.5 px-4 rounded-xl text-xs font-medium whitespace-nowrap inline-flex items-center justify-center gap-2 hover:brightness-95 cursor-pointer"
           >
             <SkipForward size={14} />
-            <span>
-              {newCount > 0
-                ? `Skip Existing (upload ${newCount} new)`
-                : 'Skip Existing'}
-            </span>
+            <span>{newCount > 0 ? `Skip Existing (+${newCount} new)` : 'Skip Existing'}</span>
           </button>
 
           <div className="grid grid-cols-2 gap-2">
@@ -108,7 +96,7 @@ export function UploadConflictModal({
               type="button"
               onClick={() => onResolve('replace')}
               style={{ background: 'var(--surface)', color: 'var(--ink)' }}
-              className="h-9.5 px-3 rounded-xl b-all text-xs font-medium inline-flex items-center justify-center gap-1.5 hover:brightness-95 cursor-pointer"
+              className="h-9 px-3 rounded-xl text-xs font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 hover:brightness-95 cursor-pointer"
             >
               <RefreshCw size={13} />
               <span>Replace</span>
@@ -117,7 +105,7 @@ export function UploadConflictModal({
               type="button"
               onClick={() => onResolve('keep_both')}
               style={{ background: 'var(--surface)', color: 'var(--ink)' }}
-              className="h-9.5 px-3 rounded-xl b-all text-xs font-medium inline-flex items-center justify-center gap-1.5 hover:brightness-95 cursor-pointer"
+              className="h-9 px-3 rounded-xl text-xs font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5 hover:brightness-95 cursor-pointer"
             >
               <CopyPlus size={13} />
               <span>Keep Both</span>
@@ -128,7 +116,7 @@ export function UploadConflictModal({
             type="button"
             onClick={onCancel}
             style={{ color: 'var(--ink-3)' }}
-            className="w-full py-1.5 text-xs font-medium hover:opacity-80 cursor-pointer"
+            className="w-full py-1.5 text-xs font-medium whitespace-nowrap hover:opacity-80 cursor-pointer"
           >
             Cancel
           </button>

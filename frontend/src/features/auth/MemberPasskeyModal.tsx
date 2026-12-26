@@ -77,12 +77,7 @@ export function MemberPasskeyModal({ open, displayName, onClose, onToast }: Memb
             {passkeys.map((pk) => (
               <div key={pk.id} className="px-3 py-2.5 flex items-center justify-between gap-2.5">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div
-                    className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
-                    style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
-                  >
-                    <Fingerprint size={15} />
-                  </div>
+                  <Fingerprint size={16} style={{ color: 'var(--primary)' }} className="shrink-0" />
                   <div className="min-w-0">
                     <div className="text-xs font-medium truncate">{pk.name}</div>
                     <div className="text-[11px]" style={{ color: 'var(--ink-3)' }}>
@@ -119,7 +114,7 @@ export function MemberPasskeyModal({ open, displayName, onClose, onToast }: Memb
               disabled={busy}
               onClick={() => void handleAdd()}
               style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-              className="w-full h-10 rounded-xl text-xs font-medium inline-flex items-center justify-center gap-2 hover:brightness-95 disabled:opacity-60 cursor-pointer"
+              className="w-full h-10 rounded-xl text-xs font-medium inline-flex items-center justify-center gap-2 whitespace-nowrap hover:brightness-95 disabled:opacity-60 cursor-pointer"
             >
               <Fingerprint size={16} />
               <span>{busy ? 'Waiting for Face ID...' : 'Add Face ID / Touch ID'}</span>

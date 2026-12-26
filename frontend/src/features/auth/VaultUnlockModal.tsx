@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Fingerprint, KeyRound, Lock, X } from 'lucide-react';
+import { Fingerprint, KeyRound, X } from 'lucide-react';
 import { api } from '../../lib/api';
 import { getPasskeyAssertion, isWebAuthnSupported } from '../../lib/webauthn';
 import { Modal } from '../../ui/Modal';
@@ -74,27 +74,20 @@ export function VaultUnlockModal({
     <Modal open={open} onClose={onClose} maxWidth="sm:max-w-sm">
       <div className="p-5 space-y-4">
         <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-              style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
-            >
-              <Lock size={18} />
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-sm font-semibold truncate">{title}</h2>
-              <p className="text-xs truncate" style={{ color: 'var(--ink-2)' }}>
-                {subtitle}
-              </p>
-            </div>
+          <div className="min-w-0 space-y-0.5">
+            <h2 className="text-[15px] font-semibold truncate m-0">{title}</h2>
+            <p className="text-xs truncate m-0" style={{ color: 'var(--ink-3)' }}>
+              {subtitle}
+            </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg hover:opacity-70 cursor-pointer shrink-0"
-            style={{ color: 'var(--ink-3)' }}
+            aria-label="Close"
+            style={{ background: 'var(--surface)', color: 'var(--ink-2)' }}
+            className="w-7 h-7 rounded-full inline-flex items-center justify-center cursor-pointer shrink-0"
           >
-            <X size={16} />
+            <X size={14} />
           </button>
         </div>
 
@@ -147,7 +140,7 @@ export function VaultUnlockModal({
                 type="button"
                 onClick={onClose}
                 style={{ background: 'var(--surface)', color: 'var(--ink)' }}
-                className="px-3.5 py-2 rounded-lg text-xs cursor-pointer"
+                className="h-9 px-3.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Cancel
               </button>
@@ -155,7 +148,7 @@ export function VaultUnlockModal({
                 type="submit"
                 disabled={busy}
                 style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-                className="px-4 py-2 rounded-lg text-xs font-medium disabled:opacity-60 cursor-pointer"
+                className="h-9 px-4 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 disabled:opacity-60 cursor-pointer"
               >
                 {busy ? 'Verifying...' : 'Unlock'}
               </button>

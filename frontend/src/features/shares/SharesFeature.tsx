@@ -249,14 +249,19 @@ export function ShareCreateModal({ accountId, file, onClose, onCreated }: ShareC
         </div>
 
         <div className="flex justify-end gap-2 text-xs pt-1">
-          <button type="button" onClick={onClose} className="px-3.5 py-2 rounded-lg b-all cursor-pointer">
+          <button
+            type="button"
+            onClick={onClose}
+            style={{ background: 'var(--surface)', color: 'var(--ink)' }}
+            className="h-9 px-3.5 rounded-xl font-medium whitespace-nowrap shrink-0 cursor-pointer"
+          >
             Cancel
           </button>
           <button
             type="submit"
             disabled={busy}
             style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-            className="px-4 py-2 rounded-lg font-medium cursor-pointer disabled:opacity-60"
+            className="h-9 px-4 rounded-xl font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
           >
             {busy ? 'Creating...' : 'Create & Copy'}
           </button>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Check, FolderTree, RefreshCw } from 'lucide-react';
+import { ArrowRight, Check, RefreshCw } from 'lucide-react';
 import { api } from '../../lib/api';
 import type { OrganizePlan } from '../../lib/types';
 import { FileIcon, MacFolderIcon } from '../../ui/FileIcon';
@@ -78,18 +78,10 @@ export function OrganizeModal({ accountId, target, onClose, onApplied }: Organiz
   return (
     <Modal open={Boolean(target)} onClose={() => !busy && onClose()} maxWidth="sm:max-w-lg">
       <div className="p-5 space-y-4">
-        <div className="flex items-start gap-3">
-          <div
-            className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-            style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}
-          >
-            <FolderTree size={17} />
-          </div>
-          <div className="min-w-0">
-            <div className="text-sm font-semibold truncate">Organize &ldquo;{target.folderName}&rdquo;</div>
-            <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
-              Move-only preview · No files are ever deleted
-            </div>
+        <div className="space-y-0.5 min-w-0">
+          <div className="text-[15px] font-semibold truncate">Organize &ldquo;{target.folderName}&rdquo;</div>
+          <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
+            Move-only preview · No files are deleted
           </div>
         </div>
 
@@ -212,7 +204,7 @@ export function OrganizeModal({ accountId, target, onClose, onApplied }: Organiz
             disabled={busy}
             onClick={onClose}
             style={{ background: 'var(--surface)', color: 'var(--ink)' }}
-            className="h-9 px-3.5 rounded-xl font-medium disabled:opacity-50 cursor-pointer"
+            className="h-9 px-3.5 rounded-xl font-medium whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
           >
             Cancel
           </button>
@@ -224,10 +216,10 @@ export function OrganizeModal({ accountId, target, onClose, onApplied }: Organiz
                 disabled={busy}
                 onClick={() => void handleApply()}
                 style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-                className="h-9 px-4 rounded-xl font-medium inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer hover:brightness-95"
+                className="h-9 px-4 rounded-xl font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer hover:brightness-95"
               >
                 <Check size={14} />
-                <span>{busy ? 'Moving...' : `Confirm Move (${selectedCount})`}</span>
+                <span>{busy ? 'Moving...' : `Confirm (${selectedCount})`}</span>
               </button>
             ) : (
               <button
@@ -235,7 +227,7 @@ export function OrganizeModal({ accountId, target, onClose, onApplied }: Organiz
                 disabled={busy}
                 onClick={() => setConfirmStep(true)}
                 style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }}
-                className="h-9 px-4 rounded-xl font-medium disabled:opacity-60 cursor-pointer hover:brightness-95"
+                className="h-9 px-4 rounded-xl font-medium whitespace-nowrap shrink-0 disabled:opacity-60 cursor-pointer hover:brightness-95"
               >
                 Apply ({selectedCount})
               </button>
