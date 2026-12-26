@@ -578,7 +578,6 @@ export function FileBrowser({
                   onMouseEnter={() => f.isFolder && onHoverFolder?.(f.id)}
                   style={{
                     background: isDrop ? 'var(--primary-soft)' : selectedIds.has(f.id) ? 'var(--selected)' : undefined,
-                    outline: isDrop ? '2px solid var(--primary)' : undefined,
                   }}
                   className={`${idx < files.length - 1 ? 'b-b' : ''} hover:bg-[var(--hover)] transition-colors cursor-pointer group`}
                 >
@@ -795,7 +794,6 @@ export function FileBrowser({
                   onMouseEnter={() => onHoverFolder?.(f.id)}
                   style={{
                     background: isDrop ? 'var(--primary-soft)' : undefined,
-                    outline: isDrop ? '2px solid var(--primary)' : undefined,
                   }}
                   className="group flex flex-col items-center gap-1 px-1 py-1.5 sm:p-2 rounded-xl cursor-pointer transition-colors hover:bg-[var(--hover)]"
                 >

@@ -45,6 +45,84 @@ html.dark {
   --lq-accent: #0a84ff;
 }
 
+:root[data-accent="indigo"] {
+  --primary: #5856d6;
+  --primary-soft: rgba(88, 86, 214, 0.12);
+  --selected: rgba(88, 86, 214, 0.13);
+  --lq-accent: #5856d6;
+}
+html.dark[data-accent="indigo"] {
+  --primary: #5e5ce6;
+  --primary-soft: rgba(94, 92, 230, 0.20);
+  --selected: rgba(94, 92, 230, 0.24);
+  --lq-accent: #5e5ce6;
+}
+
+:root[data-accent="purple"] {
+  --primary: #af52de;
+  --primary-soft: rgba(175, 82, 222, 0.12);
+  --selected: rgba(175, 82, 222, 0.13);
+  --lq-accent: #af52de;
+}
+html.dark[data-accent="purple"] {
+  --primary: #bf5af2;
+  --primary-soft: rgba(191, 90, 242, 0.20);
+  --selected: rgba(191, 90, 242, 0.24);
+  --lq-accent: #bf5af2;
+}
+
+:root[data-accent="pink"] {
+  --primary: #ff2d55;
+  --primary-soft: rgba(255, 45, 85, 0.11);
+  --selected: rgba(255, 45, 85, 0.13);
+  --lq-accent: #ff2d55;
+}
+html.dark[data-accent="pink"] {
+  --primary: #ff375f;
+  --primary-soft: rgba(255, 55, 95, 0.20);
+  --selected: rgba(255, 55, 95, 0.24);
+  --lq-accent: #ff375f;
+}
+
+:root[data-accent="orange"] {
+  --primary: #e87a00;
+  --primary-soft: rgba(255, 149, 0, 0.13);
+  --selected: rgba(255, 149, 0, 0.15);
+  --lq-accent: #e87a00;
+}
+html.dark[data-accent="orange"] {
+  --primary: #ff9f0a;
+  --primary-soft: rgba(255, 159, 10, 0.20);
+  --selected: rgba(255, 159, 10, 0.24);
+  --lq-accent: #ff9f0a;
+}
+
+:root[data-accent="green"] {
+  --primary: #248a3d;
+  --primary-soft: rgba(36, 138, 61, 0.12);
+  --selected: rgba(36, 138, 61, 0.14);
+  --lq-accent: #248a3d;
+}
+html.dark[data-accent="green"] {
+  --primary: #30d158;
+  --primary-soft: rgba(48, 209, 88, 0.20);
+  --selected: rgba(48, 209, 88, 0.24);
+  --lq-accent: #30d158;
+}
+
+:root[data-accent="graphite"] {
+  --primary: #636366;
+  --primary-soft: rgba(99, 99, 102, 0.13);
+  --selected: rgba(99, 99, 102, 0.14);
+  --lq-accent: #636366;
+}
+html.dark[data-accent="graphite"] {
+  --primary: #8e8e93;
+  --primary-soft: rgba(142, 142, 147, 0.22);
+  --selected: rgba(142, 142, 147, 0.24);
+  --lq-accent: #8e8e93;
+}
+
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;

@@ -111,7 +111,7 @@ func (d *DB) CreateMember(ctx context.Context, m model.Member) (*model.Member, e
 
 func (d *DB) GetMemberByID(ctx context.Context, id int64) (*model.Member, error) {
 	row := d.sql.QueryRowContext(ctx, `
-		SELECT m.id, m.account_id, m.display_name, m.home_folder_id, COALESCE(f.name, ''),
+		SELECT m.id, m.account_id, m.display_name, COALESCE(m.accent_color, 'blue'), m.home_folder_id, COALESCE(f.name, ''),
 		       m.writable_folder_ids, m.access_mode, m.can_trash_own, m.passphrase_hash, m.active, m.created_at, m.last_login_at
 		FROM members m
 		LEFT JOIN files f ON f.account_id = m.account_id AND f.id = m.home_folder_id
@@ -125,13 +125,16 @@ func (d *DB) GetMemberByID(ctx context.Context, id int64) (*model.Member, error)
 		lastLogin   sql.NullTime
 	)
 	if err := row.Scan(
-		&m.ID, &m.AccountID, &m.DisplayName, &m.HomeFolderID, &m.HomeFolderName,
+		&m.ID, &m.AccountID, &m.DisplayName, &m.AccentColor, &m.HomeFolderID, &m.HomeFolderName,
 		&writableRaw, &m.AccessMode, &canTrashOwn, &m.PassphraseHash, &active, &m.CreatedAt, &lastLogin,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, err
+	}
+	if m.AccentColor == "" {
+		m.AccentColor = "blue"
 	}
 	m.WritableFolderIDs = decodeFolderIDs(writableRaw, m.HomeFolderID)
 	m.CanTrashOwn = canTrashOwn == 1
@@ -158,7 +161,7 @@ func (d *DB) queryMembers(ctx context.Context, onlyActive bool) ([]model.Member,
 		where = "WHERE m.active = 1"
 	}
 	rows, err := d.sql.QueryContext(ctx, `
-		SELECT m.id, m.account_id, m.display_name, m.home_folder_id, COALESCE(f.name, ''),
+		SELECT m.id, m.account_id, m.display_name, COALESCE(m.accent_color, 'blue'), m.home_folder_id, COALESCE(f.name, ''),
 		       m.writable_folder_ids, m.access_mode, m.can_trash_own, m.passphrase_hash, m.active, m.created_at, m.last_login_at
 		FROM members m
 		LEFT JOIN files f ON f.account_id = m.account_id AND f.id = m.home_folder_id
@@ -180,10 +183,13 @@ func (d *DB) queryMembers(ctx context.Context, onlyActive bool) ([]model.Member,
 			lastLogin   sql.NullTime
 		)
 		if err := rows.Scan(
-			&m.ID, &m.AccountID, &m.DisplayName, &m.HomeFolderID, &m.HomeFolderName,
+			&m.ID, &m.AccountID, &m.DisplayName, &m.AccentColor, &m.HomeFolderID, &m.HomeFolderName,
 			&writableRaw, &m.AccessMode, &canTrashOwn, &m.PassphraseHash, &active, &m.CreatedAt, &lastLogin,
 		); err != nil {
 			return nil, err
+		}
+		if m.AccentColor == "" {
+			m.AccentColor = "blue"
 		}
 		m.WritableFolderIDs = decodeFolderIDs(writableRaw, m.HomeFolderID)
 		m.CanTrashOwn = canTrashOwn == 1
@@ -230,6 +236,11 @@ func (d *DB) UpdateMember(ctx context.Context, id int64, displayName, homeFolder
 
 func (d *DB) TouchMemberLogin(ctx context.Context, id int64) error {
 	_, err := d.sql.ExecContext(ctx, `UPDATE members SET last_login_at = UTC_TIMESTAMP() WHERE id = ?`, id)
+	return err
+}
+
+func (d *DB) UpdateMemberAccent(ctx context.Context, id int64, accent string) error {
+	_, err := d.sql.ExecContext(ctx, `UPDATE members SET accent_color = ? WHERE id = ?`, accent, id)
 	return err
 }
 

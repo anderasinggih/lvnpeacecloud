@@ -12,14 +12,17 @@ import (
 func (d *DB) GetOwner(ctx context.Context) (*model.Owner, error) {
 	var o model.Owner
 	err := d.sql.QueryRowContext(ctx, `
-		SELECT id, user_handle, owner_email, display_name, passphrase_hash, created_at
+		SELECT id, user_handle, owner_email, display_name, COALESCE(accent_color, 'blue'), passphrase_hash, created_at
 		FROM owner WHERE id = 1
-	`).Scan(&o.ID, &o.UserHandle, &o.OwnerEmail, &o.DisplayName, &o.PassphraseHash, &o.CreatedAt)
+	`).Scan(&o.ID, &o.UserHandle, &o.OwnerEmail, &o.DisplayName, &o.AccentColor, &o.PassphraseHash, &o.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
+	}
+	if o.AccentColor == "" {
+		o.AccentColor = "blue"
 	}
 	return &o, nil
 }
@@ -37,6 +40,11 @@ func (d *DB) CreateOwner(ctx context.Context, userHandle []byte, email, displayN
 
 func (d *DB) UpdateOwnerPassphrase(ctx context.Context, passphraseHash string) error {
 	_, err := d.sql.ExecContext(ctx, `UPDATE owner SET passphrase_hash = ? WHERE id = 1`, passphraseHash)
+	return err
+}
+
+func (d *DB) UpdateOwnerAccent(ctx context.Context, accent string) error {
+	_, err := d.sql.ExecContext(ctx, `UPDATE owner SET accent_color = ? WHERE id = 1`, accent)
 	return err
 }
 

@@ -85,6 +85,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /auth/logout", s.handleLogout)
 
 	mux.HandleFunc("POST /api/auth/recovery-phrase/regenerate", s.requireOwner(s.handleRegenerateRecoveryPhrase))
+	mux.HandleFunc("PUT /api/auth/preferences", s.requireAuth(s.handleUpdatePreferences))
 	mux.HandleFunc("GET /api/auth/passkeys", s.requireAuth(s.handleListPasskeys))
 	mux.HandleFunc("POST /api/auth/passkeys/register/begin", s.requireAuth(s.handleBeginPasskeyRegister))
 	mux.HandleFunc("POST /api/auth/passkeys/register/finish", s.requireAuth(s.handleFinishPasskeyRegister))

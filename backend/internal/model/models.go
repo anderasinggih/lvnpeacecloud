@@ -9,6 +9,7 @@ type Owner struct {
 	UserHandle     []byte    `json:"-"`
 	OwnerEmail     string    `json:"ownerEmail"`
 	DisplayName    string    `json:"displayName"`
+	AccentColor    string    `json:"accentColor"`
 	PassphraseHash string    `json:"-"`
 	CreatedAt      time.Time `json:"createdAt"`
 }
@@ -129,6 +130,7 @@ type Member struct {
 	ID                  int64      `json:"id"`
 	AccountID           int64      `json:"accountId"`
 	DisplayName         string     `json:"displayName"`
+	AccentColor         string     `json:"accentColor"`
 	HomeFolderID        string     `json:"homeFolderId"`
 	HomeFolderName      string     `json:"homeFolderName,omitempty"`
 	WritableFolderIDs   []string   `json:"writableFolderIds"`

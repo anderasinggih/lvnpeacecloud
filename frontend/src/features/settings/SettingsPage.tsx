@@ -26,12 +26,14 @@ import {
 } from '../../lib/offlineVault';
 import { isSoundsEnabled, playDrop, setSoundsEnabled } from '../../lib/sounds';
 import type {
+  AccentColor,
   Account,
   AuthStatus,
   SettingsTab,
   ThemeMode,
   ViewMode,
 } from '../../lib/types';
+import { AccentPicker } from '../../ui/AccentPicker';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
 import { FamilyAccessDeck } from './FamilyAccessDeck';
 import { SecuritySettingsTab } from './SecuritySettingsTab';
@@ -42,6 +44,8 @@ interface SettingsPageProps {
   authStatus: AuthStatus;
   theme: ThemeMode;
   onThemeChange: (t: ThemeMode) => void;
+  accent: AccentColor;
+  onAccentChange: (a: AccentColor) => void;
   view: ViewMode;
   onViewChange: (v: ViewMode) => void;
   sortBy: string;
@@ -65,6 +69,8 @@ export function SettingsPage({
   authStatus,
   theme,
   onThemeChange,
+  accent,
+  onAccentChange,
   view,
   onViewChange,
   sortBy,
@@ -364,6 +370,16 @@ export function SettingsPage({
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div className="text-[13px] font-medium">Accent Color</div>
+              <div className="text-xs" style={{ color: 'var(--ink-3)' }}>
+                Saved for your account
+              </div>
+            </div>
+            <AccentPicker value={accent} onChange={onAccentChange} />
           </div>
 
           <div className="p-4 flex items-center justify-between gap-3">

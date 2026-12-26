@@ -2,13 +2,14 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Cloud, Lock, RefreshCw, X } from 'lucide-react';
 import { ApiError, api } from './lib/api';
+import { applyAccentColor, normalizeAccent } from './lib/accent';
 import { copyFileToOSClipboard, type ClipboardBuffer } from './lib/clipboard';
 import { extractInputFiles } from './lib/folderUpload';
 import { shareNativeFiles } from './lib/nativeShare';
 import { playDrop, playTrash } from './lib/sounds';
 import { buildRouteUrl, parseRoute, type AppRoute } from './lib/route';
 import { getPasskeyAssertion, isWebAuthnSupported } from './lib/webauthn';
-import type { Breadcrumb, FileRecord, Section, SettingsTab, ThemeMode, ViewMode } from './lib/types';
+import type { AccentColor, Breadcrumb, FileRecord, Section, SettingsTab, ThemeMode, ViewMode } from './lib/types';
 import { useBodyScrollLock } from './hooks/useBodyScrollLock';
 import { useFinderKeyboard } from './hooks/useFinderKeyboard';
 import { useMobileEdgeSwipe } from './hooks/useMobileEdgeSwipe';
@@ -80,6 +81,7 @@ function AuthenticatedApp() {
   const qc = useQueryClient();
 
   const [theme, setTheme] = useState<ThemeMode>(() => (localStorage.getItem('lvn-theme') as ThemeMode) || 'system');
+  const [accent, setAccent] = useState<AccentColor>(() => normalizeAccent(localStorage.getItem('lvn-accent')));
   const [view, setView] = useState<ViewMode>(() => (localStorage.getItem('lvn-view') as ViewMode) || 'grid');
   const [gridScale, setGridScale] = useState<number>(() => {
     const saved = Number(localStorage.getItem('lvn-gridScale'));
@@ -243,6 +245,35 @@ function AuthenticatedApp() {
   const vaultUnlocked = Boolean(authQuery.data?.vaultUnlocked);
   const isMember = authQuery.data?.role === 'member';
   const memberInfo = authQuery.data?.member || null;
+
+  useEffect(() => {
+    applyAccentColor(accent);
+  }, [accent]);
+
+  useEffect(() => {
+    if (authQuery.data?.authenticated && authQuery.data.accentColor) {
+      const serverAccent = normalizeAccent(authQuery.data.accentColor);
+      setAccent(serverAccent);
+      applyAccentColor(serverAccent);
+    }
+  }, [authQuery.data?.authenticated, authQuery.data?.accentColor]);
+
+  const handleAccentChange = useCallback(
+    async (next: AccentColor) => {
+      const prev = accent;
+      setAccent(next);
+      applyAccentColor(next);
+      try {
+        await api.updatePreferences(next);
+        void qc.invalidateQueries({ queryKey: ['auth-status'] });
+      } catch (err) {
+        setAccent(prev);
+        applyAccentColor(prev);
+        showToast(err instanceof Error ? err.message : 'Failed to save accent color');
+      }
+    },
+    [accent, qc, showToast]
+  );
 
   useEffect(() => {
     if (!authenticated || !isMember) return;
@@ -1261,6 +1292,8 @@ function AuthenticatedApp() {
             authStatus={authQuery.data}
             theme={theme}
             onThemeChange={setTheme}
+            accent={accent}
+            onAccentChange={(a) => void handleAccentChange(a)}
             view={view}
             onViewChange={(v) => {
               setView(v);
@@ -1334,13 +1367,14 @@ function AuthenticatedApp() {
       />
 
       {draggingExternal && (
-        <div
-          className="fixed inset-0 z-50 pointer-events-none"
-          style={{
-            boxShadow: 'inset 0 0 0 2.5px var(--primary)',
-            background: 'rgba(10, 132, 255, 0.04)',
-          }}
-        />
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-none ios-pop-in">
+          <div
+            style={{ background: 'var(--card)', color: 'var(--ink)' }}
+            className="px-4 py-2 rounded-full b-all shadow-lg text-xs font-medium"
+          >
+            Drop to upload
+          </div>
+        </div>
       )}
 
       <div className="flex flex-1 min-h-0 relative">
@@ -1358,6 +1392,8 @@ function AuthenticatedApp() {
           vaultUnlocked={vaultUnlocked}
           isMember={isMember}
           canWrite={canWriteHere}
+          accent={accent}
+          onAccentChange={(a) => void handleAccentChange(a)}
           onUploadClick={() => {
             if (guardWrite()) fileInputRef.current?.click();
           }}
@@ -1389,6 +1425,8 @@ function AuthenticatedApp() {
           tags={tags}
           vaultUnlocked={vaultUnlocked}
           isMember={isMember}
+          accent={accent}
+          onAccentChange={(a) => void handleAccentChange(a)}
           onNewTagClick={() => setNewTagOpen(true)}
           onOpenSettings={() => openSettings('general')}
           onOpenPasskeys={() => setMemberPasskeyOpen(true)}

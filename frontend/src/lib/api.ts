@@ -175,6 +175,11 @@ export const api = {
     request<{ recoveryPhrase: string }>('/api/auth/recovery-phrase/regenerate', {
       method: 'POST',
     }),
+  updatePreferences: (accentColor: string) =>
+    request<{ accentColor: string }>('/api/auth/preferences', {
+      method: 'PUT',
+      body: JSON.stringify({ accentColor }),
+    }),
   listMembers: () => request<{ members: MemberProfile[] }>('/api/members'),
   createMember: (
     accountId: number,

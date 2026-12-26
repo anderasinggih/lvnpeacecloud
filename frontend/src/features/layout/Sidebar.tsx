@@ -19,7 +19,8 @@ import {
 } from 'lucide-react';
 import { getDraggedFileIds, isInternalDrag } from '../../lib/folderUpload';
 import { formatBytes } from '../../lib/format';
-import type { Account, FolderCounts, Section, Tag } from '../../lib/types';
+import type { AccentColor, Account, FolderCounts, Section, Tag } from '../../lib/types';
+import { AccentPicker } from '../../ui/AccentPicker';
 
 interface SidebarProps {
   accounts: Account[];
@@ -35,6 +36,8 @@ interface SidebarProps {
   vaultUnlocked: boolean;
   isMember?: boolean;
   canWrite?: boolean;
+  accent?: AccentColor;
+  onAccentChange?: (next: AccentColor) => void;
   onUploadClick: () => void;
   onNewFolderClick: () => void;
   onNewTagClick: () => void;
@@ -59,6 +62,8 @@ export function Sidebar({
   vaultUnlocked,
   isMember = false,
   canWrite = true,
+  accent = 'blue',
+  onAccentChange,
   onUploadClick,
   onNewFolderClick,
   onNewTagClick,
@@ -185,7 +190,7 @@ export function Sidebar({
                   }}
                   style={
                     isDrop
-                      ? { background: 'var(--primary-soft)', color: 'var(--primary)', outline: '1.5px solid var(--primary)', fontWeight: 600 }
+                      ? { background: 'var(--primary-soft)', color: 'var(--primary)', fontWeight: 600 }
                       : active
                         ? { background: 'var(--primary-soft)', color: 'var(--primary)', fontWeight: 500 }
                         : { color: 'var(--ink-2)' }
@@ -273,27 +278,37 @@ export function Sidebar({
           )}
 
           {isMember ? (
-            <div className="space-y-1">
-              {onOpenPasskeys && (
+            <div className="space-y-2">
+              {onAccentChange && (
+                <div className="px-2 py-1 space-y-1.5">
+                  <div className="text-[11px] font-medium" style={{ color: 'var(--ink-3)' }}>
+                    Accent
+                  </div>
+                  <AccentPicker value={accent} onChange={onAccentChange} size="sm" />
+                </div>
+              )}
+              <div className="space-y-1">
+                {onOpenPasskeys && (
+                  <button
+                    type="button"
+                    onClick={onOpenPasskeys}
+                    style={{ color: 'var(--ink-2)' }}
+                    className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[var(--hover)] cursor-pointer"
+                  >
+                    <Fingerprint size={15} style={{ color: 'var(--primary)' }} />
+                    <span className="font-medium">Face ID / Touch ID</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={onOpenPasskeys}
-                  style={{ color: 'var(--ink-2)' }}
-                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[var(--hover)] cursor-pointer"
+                  onClick={onLogout}
+                  style={{ color: 'var(--error)' }}
+                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-red-500/10 cursor-pointer"
                 >
-                  <Fingerprint size={15} style={{ color: 'var(--primary)' }} />
-                  <span className="font-medium">Face ID / Touch ID</span>
+                  <LogOut size={15} />
+                  <span className="font-medium">Sign Out</span>
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={onLogout}
-                style={{ color: 'var(--error)' }}
-                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-red-500/10 cursor-pointer"
-              >
-                <LogOut size={15} />
-                <span className="font-medium">Sign Out</span>
-              </button>
+              </div>
             </div>
           ) : (
             <button

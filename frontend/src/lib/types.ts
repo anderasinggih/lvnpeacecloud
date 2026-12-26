@@ -1,4 +1,5 @@
 export type ThemeMode = 'light' | 'dark' | 'system';
+export type AccentColor = 'blue' | 'indigo' | 'purple' | 'pink' | 'orange' | 'green' | 'graphite';
 export type ViewMode = 'grid' | 'list';
 export type Section = 'drive' | 'photos' | 'dashboard' | 'transfers' | 'recent' | 'starred' | 'shares' | 'trash';
 export type SettingsTab = 'general' | 'storage' | 'family' | 'security';
@@ -13,6 +14,7 @@ export interface MemberProfile {
   id: number;
   accountId: number;
   displayName: string;
+  accentColor?: AccentColor;
   homeFolderId: string;
   homeFolderName?: string;
   writableFolderIds: string[];
@@ -28,6 +30,7 @@ export interface AuthStatus {
   setupRequired: boolean;
   authenticated: boolean;
   role?: 'owner' | 'member' | '';
+  accentColor?: AccentColor;
   vaultUnlocked: boolean;
   passkeyCount: number;
   googleOAuthConfigured: boolean;

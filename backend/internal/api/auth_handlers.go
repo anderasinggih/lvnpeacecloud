@@ -39,10 +39,20 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	accentColor := "blue"
+	if authed && !setupRequired {
+		if principal.IsOwner && owner != nil && owner.AccentColor != "" {
+			accentColor = owner.AccentColor
+		} else if !principal.IsOwner && principal.Member != nil && principal.Member.AccentColor != "" {
+			accentColor = principal.Member.AccentColor
+		}
+	}
+
 	resp := map[string]any{
 		"setupRequired":         setupRequired,
 		"authenticated":         authed && !setupRequired,
 		"role":                  role,
+		"accentColor":           accentColor,
 		"vaultUnlocked":         authed && !setupRequired && principal.IsOwner && s.auth.Sessions().VerifyVaultUnlock(r),
 		"passkeyCount":          passkeyCount,
 		"googleOAuthConfigured": s.oauth.Configured(),
@@ -137,6 +147,50 @@ func (s *Server) handleRegenerateRecoveryPhrase(w http.ResponseWriter, r *http.R
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"recoveryPhrase": phrase})
+}
+
+func normalizeAccentColor(raw string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "blue", "indigo", "purple", "pink", "orange", "green", "graphite":
+		return strings.ToLower(strings.TrimSpace(raw)), true
+	default:
+		return "", false
+	}
+}
+
+func (s *Server) handleUpdatePreferences(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		AccentColor string `json:"accentColor"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	accent, ok := normalizeAccentColor(body.AccentColor)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "unsupported accent color")
+		return
+	}
+	principal, authed := s.resolveSessionPrincipal(r)
+	if !authed {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	if principal.IsOwner {
+		if err := s.db.UpdateOwnerAccent(r.Context(), accent); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	} else if principal.Member != nil {
+		if err := s.db.UpdateMemberAccent(r.Context(), principal.Member.ID, accent); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	} else {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"accentColor": accent})
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {

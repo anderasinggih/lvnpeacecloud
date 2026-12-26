@@ -15,7 +15,8 @@ import {
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { formatBytes } from '../../lib/format';
 import { hapticTap } from '../../lib/haptics';
-import type { Account, FolderCounts, Section, Tag } from '../../lib/types';
+import type { AccentColor, Account, FolderCounts, Section, Tag } from '../../lib/types';
+import { AccentPicker } from '../../ui/AccentPicker';
 
 interface MobileBrowseSheetProps {
   open: boolean;
@@ -32,6 +33,8 @@ interface MobileBrowseSheetProps {
   tags: Tag[];
   vaultUnlocked: boolean;
   isMember?: boolean;
+  accent?: AccentColor;
+  onAccentChange?: (next: AccentColor) => void;
   onNewTagClick: () => void;
   onOpenSettings: () => void;
   onOpenPasskeys?: () => void;
@@ -53,6 +56,8 @@ export function MobileBrowseSheet({
   tags,
   vaultUnlocked,
   isMember = false,
+  accent = 'blue',
+  onAccentChange,
   onNewTagClick,
   onOpenSettings,
   onOpenPasskeys,
@@ -245,6 +250,15 @@ export function MobileBrowseSheet({
                   style={{ width: `${Math.max(1.5, usedPct)}%`, background: 'var(--primary)' }}
                 />
               </div>
+            </div>
+          )}
+
+          {isMember && onAccentChange && (
+            <div className="pt-2 b-t flex items-center justify-between gap-2">
+              <span className="text-xs" style={{ color: 'var(--ink-3)' }}>
+                Accent
+              </span>
+              <AccentPicker value={accent} onChange={onAccentChange} size="sm" />
             </div>
           )}
         </div>
