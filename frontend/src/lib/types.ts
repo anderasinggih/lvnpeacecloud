@@ -2,7 +2,7 @@ export type ThemeMode = 'light' | 'dark' | 'system';
 export type AccentColor = 'blue' | 'indigo' | 'purple' | 'pink' | 'orange' | 'green' | 'graphite';
 export type ViewMode = 'grid' | 'list';
 export type Section = 'drive' | 'photos' | 'dashboard' | 'transfers' | 'recent' | 'starred' | 'shares' | 'trash';
-export type SettingsTab = 'general' | 'storage' | 'family' | 'security';
+export type SettingsTab = 'general' | 'storage' | 'family' | 'security' | 'about';
 export type FileTypeFilter = 'all' | 'image' | 'video' | 'audio' | 'pdf' | 'code' | 'doc' | 'archive';
 
 export interface OwnerProfile {

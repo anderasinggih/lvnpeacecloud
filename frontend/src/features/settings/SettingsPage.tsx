@@ -6,6 +6,7 @@ import {
   CloudDownload,
   Copy,
   HardDrive,
+  Info,
   Plus,
   RefreshCw,
   Shield,
@@ -35,6 +36,7 @@ import type {
 } from '../../lib/types';
 import { AccentPicker } from '../../ui/AccentPicker';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
+import { AboutSettingsTab } from './AboutSettingsTab';
 import { FamilyAccessDeck } from './FamilyAccessDeck';
 import { SecuritySettingsTab } from './SecuritySettingsTab';
 
@@ -336,6 +338,7 @@ export function SettingsPage({
     { id: 'storage', label: 'Storage', desc: 'Google Drive & Finder', icon: HardDrive },
     { id: 'family', label: 'Family', desc: 'Partner & folder access', icon: Users },
     { id: 'security', label: 'Security', desc: 'Face ID, phrase & lock', icon: Shield },
+    { id: 'about', label: 'About', desc: 'LVN Cloud · 2026–2100', icon: Info },
   ];
 
   const preferencesDeck = (
@@ -1243,6 +1246,7 @@ export function SettingsPage({
                   onToast={onToast}
                 />
               )}
+              {activeTab === 'about' && <AboutSettingsTab />}
             </div>
           </div>
         </div>

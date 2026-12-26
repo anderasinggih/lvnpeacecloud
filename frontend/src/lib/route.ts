@@ -11,7 +11,7 @@ export interface AppRoute {
 }
 
 const VALID_TYPES = new Set<FileTypeFilter>(['all', 'image', 'video', 'audio', 'pdf', 'code', 'doc', 'archive']);
-const VALID_SETTINGS_TABS = new Set<SettingsTab>(['general', 'storage', 'family', 'security']);
+const VALID_SETTINGS_TABS = new Set<SettingsTab>(['general', 'storage', 'family', 'security', 'about']);
 
 function parseSettingsTab(seg?: string): SettingsTab {
   if (!seg) return 'general';
